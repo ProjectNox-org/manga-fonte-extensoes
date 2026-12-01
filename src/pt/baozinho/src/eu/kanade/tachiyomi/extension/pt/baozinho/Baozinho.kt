@@ -149,9 +149,12 @@ abstract class Baozinho :
         description = document.selectFirst(".obra-sinopse-inline")?.text()
         genre = document.select("li.obra-topo-tag").joinToString { it.text() }
 
-        val fields = document.select(".obra-ficha-linha").associate {
-            it.selectFirst(".obra-ficha-rotulo")!!.text() to it.selectFirst(".obra-ficha-valor")!!.text()
-        }
+        // Rows such as "Também conhecida como" carry a list instead of a valor, so skip anything unpaired.
+        val fields = document.select(".obra-ficha-linha").mapNotNull { row ->
+            val label = row.selectFirst(".obra-ficha-rotulo")?.text() ?: return@mapNotNull null
+            val value = row.selectFirst(".obra-ficha-valor")?.text() ?: return@mapNotNull null
+            label to value
+        }.toMap()
         author = fields["Estúdio"]
         status = when (fields["Status"]) {
             "Em lançamento", "Em andamento" -> SManga.ONGOING
