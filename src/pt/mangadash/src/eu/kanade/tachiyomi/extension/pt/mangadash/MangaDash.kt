@@ -20,12 +20,14 @@ import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
+import keiyoushi.network.post
 import keiyoushi.source.KeiSource
 import keiyoushi.source.SMangaUpdate
 import keiyoushi.utils.applicationContext
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
+import keiyoushi.utils.getTurnstileToken
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.tryParseDate
 import kotlinx.serialization.json.JsonElement
@@ -310,8 +312,29 @@ abstract class MangaDash :
     )
 
     // =============================== Pages ===============================
+
+    /** The chapter page hides the viewer behind a Turnstile form until the challenge is solved. */
+    private suspend fun chapterDocument(chapter: SChapter): Document {
+        val chapterUrl = getChapterUrl(chapter)
+        val document = client.get(chapterUrl, Fetch.DOCUMENT).asJsoup()
+
+        val gate = document.selectFirst("form#chapter-turnstile-form") ?: return document
+        val siteKey = document.selectFirst(".cf-turnstile")?.attr("data-sitekey")
+            ?.takeIf { it.isNotBlank() }
+            ?: throw Exception("Desafio de segurança sem sitekey, tente novamente mais tarde")
+
+        val action = gate.absUrl("action").ifBlank { chapterUrl }
+        val token = getTurnstileToken(action, siteKey, action = "chapter")
+        val body = FormBody.Builder()
+            .add("csrf_token", gate.selectFirst("input[name=csrf_token]")?.attr("value").orEmpty())
+            .add("cf-turnstile-response", token)
+            .build()
+
+        return client.post(action, headers, Fetch.DOCUMENT.from(chapterUrl), body).asJsoup()
+    }
+
     override suspend fun getPageList(chapter: SChapter): List<Page> {
-        val document = client.get(getChapterUrl(chapter), Fetch.DOCUMENT).asJsoup()
+        val document = chapterDocument(chapter)
         val dataElement = document.selectFirst("script#chapterViewerData")
             ?: throw Exception("Dados do capítulo não encontrados")
 
@@ -375,6 +398,9 @@ abstract class MangaDash :
             }
         }
 
+        if (!dto.userLoggedIn) {
+            throw Exception("Faça login nas configurações da extensão para ler este capítulo.")
+        }
         throw Exception("Nenhuma imagem encontrada para este capítulo.")
     }
 

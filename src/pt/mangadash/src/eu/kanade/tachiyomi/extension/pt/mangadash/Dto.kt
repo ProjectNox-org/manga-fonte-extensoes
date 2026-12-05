@@ -38,6 +38,7 @@ class ChapterDataDto(
     private val images: List<String>? = null,
     private val imagens: List<String>? = null,
     private val pages: List<String>? = null,
+    @SerialName("isUserLoggedIn") val userLoggedIn: Boolean = true,
 ) {
     val resolvedImages get() = images ?: imagens ?: pages
     val resolvedPdfUrl get() = pdfUrl ?: pdfUrlSnake
