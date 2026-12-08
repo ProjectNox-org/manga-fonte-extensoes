@@ -31,6 +31,21 @@ INFRA_EXACT_PATHS = {
     "settings.gradle.kts",
 }
 INFRA_PREFIXES = ("core/", "common/", "compiler/", "gradle/", "lint-rules/")
+# Fork-owned build infrastructure restored from the pre-merge HEAD after
+# applying upstream units.  Upstream may evolve its own build-logic, but Nox
+# sources are compiled against the fork's version, so these must never move.
+PRESERVED_INFRA_EXACT_PATHS = {
+    "gradle/libs.versions.toml",
+    "gradlew",
+    "gradlew.bat",
+}
+PRESERVED_INFRA_PREFIXES = (
+    "gradle/build-logic/",
+    "gradle/wrapper/",
+    "core/",
+    "compiler/",
+    "common/",
+)
 
 
 def git(*args: str, check: bool = True) -> str:
@@ -1366,6 +1381,40 @@ def is_infra_path(path: str, upstream_ref: str | None = None) -> bool:
     if top in local_tops or top in discover_upstream_top_level_modules(upstream_ref):
         return True
     return False
+
+
+def is_preserved_infra_path(path: str) -> bool:
+    """Return True for fork-owned infrastructure that must stay at HEAD after a merge."""
+    normalized = path.strip("/")
+    return (
+        normalized in PRESERVED_INFRA_EXACT_PATHS
+        or normalized.startswith(PRESERVED_INFRA_PREFIXES)
+    )
+
+
+def preserve_infra_paths(base: str, upstream_ref: str) -> list[str]:
+    """Restore fork build infrastructure changed upstream back to the pre-merge HEAD."""
+    changed = sorted({
+        path
+        for _, paths in changed_entries(base, upstream_ref)
+        for path in paths
+        if is_preserved_infra_path(path)
+    })
+    if not changed:
+        return []
+
+    existing = [path for path in changed if path_exists("HEAD", path)]
+    added_upstream = [path for path in changed if path not in existing]
+    if existing:
+        git("restore", "--source=HEAD", "--staged", "--worktree", "--", *existing)
+    for path in added_upstream:
+        if Path(path).exists():
+            git("rm", "-r", "-f", "--ignore-unmatch", "--quiet", "--", path)
+        else:
+            git("rm", "--cached", "--ignore-unmatch", "--quiet", "--", path)
+    for path in changed:
+        print(f"INFRA_PRESERVED: {path}")
+    return changed
 
 
 def _strip_comments_preserving_newlines(text: str, strip_strings: bool = False) -> str:
@@ -2846,6 +2895,8 @@ def _apply_units(
             print(f"Version guard: {unit} unchanged")
         if merge_structural_metadata(unit, upstream_ref):
             git("add", "--", f"{unit}/build.gradle.kts")
+
+    preserve_infra_paths(base, upstream_ref)
 
     if write_deferred_migrations(deferred):
         git("add", "--", str(DEFERRED_MIGRATIONS_FILE))
