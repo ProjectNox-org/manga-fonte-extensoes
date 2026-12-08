@@ -4,23 +4,33 @@ import eu.kanade.tachiyomi.source.model.Filter
 
 internal class CheckBox(name: String, val value: String) : Filter.CheckBox(name)
 
-internal class SortFilter : Filter.Select<String>("Ordenar por", arrayOf("Mais Recente", "Título", "Nº de Capítulos")) {
+internal class SortFilter :
+    Filter.Select<String>(
+        "Ordenar por",
+        arrayOf("Atualizadas", "Novas", "Mais Lidas", "Nota", "Nº de Capítulos", "A-Z", "Z-A"),
+    ) {
     fun toQuery() = when (state) {
-        0 -> "updated_at"
-        1 -> "title"
-        2 -> "chapters_count"
-        else -> "updated_at"
+        0 -> "atualizadas"
+        1 -> "novas"
+        2 -> "vistas"
+        3 -> "nota"
+        4 -> "capitulos"
+        5 -> "az"
+        6 -> "za"
+        else -> "atualizadas"
     }
 }
 
-internal class StatusFilter : Filter.Select<String>("Status", arrayOf("Todo Status", "Em dia", "Em andamento", "Completo", "Cancelado", "Hiato", "Dropado")) {
+internal class StatusFilter :
+    Filter.Select<String>(
+        "Status",
+        arrayOf("Todo Status", "Em andamento", "Completo", "Hiato", "Cancelado"),
+    ) {
     fun toQuery() = when (state) {
-        1 -> "em dia"
-        2 -> "em andamento"
-        3 -> "completo"
-        4 -> "cancelado"
-        5 -> "hiato"
-        6 -> "dropado"
+        1 -> "OG"
+        2 -> "CP"
+        3 -> "HT"
+        4 -> "CL"
         else -> ""
     }
 }
@@ -29,10 +39,9 @@ internal class TypeFilter :
     Filter.Group<CheckBox>(
         "Tipos",
         listOf(
-            CheckBox("Manga", "Manga"),
-            CheckBox("Manhwa", "Manhwa"),
-            CheckBox("Manhua", "Manhua"),
-            CheckBox("Webtoon", "Webtoon"),
+            CheckBox("Manhwa", "MH"),
+            CheckBox("Manhua", "MU"),
+            CheckBox("Webtoon", "WT"),
         ),
     )
 
@@ -75,6 +84,5 @@ internal class TagFilter :
             CheckBox("Viagem no tempo", "viagem-no-tempo"),
             CheckBox("Vida Cotidiana", "vida-cotidiana"),
             CheckBox("Vida Escolar", "vida-escolar"),
-            CheckBox("Zumbis", "zumbis"),
         ),
     )
