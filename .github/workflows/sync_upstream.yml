@@ -14,6 +14,8 @@ on:
           - watchdog
   schedule:
     - cron: "*/15 * * * *"
+    # Fallback: GitHub frequently delays */15 by hours, so guarantee a daily run.
+    - cron: "0 3 * * *"
 
 concurrency:
   group: sync-upstream
@@ -189,11 +191,18 @@ jobs:
           done
 
       - name: Trigger next check (24/7 cloud pulse)
-        if: always() && !cancelled() && steps.guard.conclusion == 'success' && steps.guard.outputs.should_run_sync == 'true' && steps.sync.conclusion == 'success'
+        if: always() && !cancelled() && steps.guard.conclusion == 'success' && steps.guard.outputs.should_run_sync == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           DISPATCH_TOKEN: ${{ secrets.SYNC_PAT }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           TRIGGER_SOURCE: ${{ github.event.inputs.trigger_source || 'manual' }}
           CURRENT_RUN_ID: ${{ github.run_id }}
-        run: python .github/scripts/pulse_guard.py --defer-transient pulse-dispatch --sleep-seconds 300
+          SYNC_CONCLUSION: ${{ steps.sync.conclusion }}
+        run: |
+          # Back off after a failed sync instead of breaking the 24/7 chain.
+          PULSE_SLEEP=300
+          if [ "$SYNC_CONCLUSION" != "success" ]; then
+            PULSE_SLEEP=900
+          fi
+          python .github/scripts/pulse_guard.py --defer-transient pulse-dispatch --sleep-seconds "$PULSE_SLEEP"

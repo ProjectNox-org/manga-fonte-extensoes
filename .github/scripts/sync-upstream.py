@@ -1142,9 +1142,27 @@ def bump_after_structural_change(unit: str, previous_info: ExtensionVersion | No
     return True
 
 
+def unit_is_deferred_or_protected(
+    unit: str,
+    theme: str | None,
+    deferred: dict[str, dict[str, object]],
+    protected_units: set[str],
+) -> bool:
+    """Whether a unit belongs to a deferred migration or is explicitly protected."""
+    if unit in protected_units:
+        return True
+    if theme and theme in deferred:
+        return True
+    if unit.startswith("lib-multisrc/") and unit.split("/", 1)[1] in deferred:
+        return True
+    return any(str(u) == unit for entry in deferred.values() for u in entry.get("units", []))
+
+
 def validate_multisrc_compatibility() -> list[str]:
     """Return extension units whose selected multisrc and libVersion cannot build."""
     errors = []
+    deferred = load_deferred_migrations()
+    protected_units = set(get_protected_nox_units("HEAD", "HEAD"))
     for gradle_path in sorted(Path("src").glob("*/*/build.gradle.kts")):
         unit = "/".join(gradle_path.parts[:3])
         content = gradle_path.read_text()
@@ -1175,14 +1193,26 @@ def validate_multisrc_compatibility() -> list[str]:
         extension_lib = lib_match.group(1)
         multisrc_path = Path(f"lib-multisrc/{theme}/build.gradle.kts")
         if not multisrc_path.exists():
-            errors.append(f"{unit}: multisrc '{theme}' não existe")
+            error = f"{unit}: multisrc '{theme}' removido (não existe)"
+        else:
+            multisrc_text = multisrc_path.read_text()
+            multisrc_match = _LIB_VERSION_RE.search(multisrc_text)
+            multisrc_lib = multisrc_match.group(1) if multisrc_match else None
+            # Upstream migrated shared themes from libVersion to keiyoushi
+            # baseVersionCode; presence of the base code is the compatibility proof.
+            if not multisrc_match and _BASE_VERSION_CODE_RE.search(multisrc_text):
+                continue
+            if not multisrc_match:
+                error = f"{unit}: multisrc {theme} sem libVersion/baseVersionCode"
+            elif multisrc_lib == extension_lib:
+                continue
+            else:
+                error = f"{unit}: extensão libVersion {extension_lib} != multisrc {theme} {multisrc_lib}"
+
+        if unit_is_deferred_or_protected(unit, theme, deferred, protected_units):
+            print(f"SKIPPED: {error} (migração deferida ou unidade protegida)")
             continue
-        multisrc_match = _LIB_VERSION_RE.search(multisrc_path.read_text())
-        multisrc_lib = multisrc_match.group(1) if multisrc_match else None
-        if multisrc_lib != extension_lib:
-            errors.append(
-                f"{unit}: extensão libVersion {extension_lib} != multisrc {theme} {multisrc_lib or 'ausente'}",
-            )
+        errors.append(error)
     return errors
 
 
@@ -3099,10 +3129,27 @@ def main() -> None:
         print(f"Failure scope unchanged (local={code_sha[:10]}, upstream={upstream_head[:10]}). Skip count: {skip_count}")
         print("Skipping redundant full build to avoid CI failure loops.")
         print("==================================================")
-        print_observability_footer(recorded_state, "SKIPPED", "SKIPPED")
-        if not args.dry_run and (args.push or args.apply_no_push) and str(recorded_state).startswith("BLOCKED"):
-            sys.exit(1)
-        return
+        deferred = load_deferred_migrations()
+        protected_units = set(get_protected_nox_units("HEAD", "HEAD"))
+        all_failed_deferred = bool(failed_units_list) and all(
+            unit_is_deferred_or_protected(
+                unit,
+                unit.split("/", 1)[1] if unit.startswith("lib-multisrc/") else None,
+                deferred,
+                protected_units,
+            )
+            for unit in failed_units_list
+        )
+        if all_failed_deferred:
+            # Deferred/protected units must not freeze the whole pipeline: let the
+            # sync publish unaffected units, then exit normally.
+            print("All failed units are deferred/protected; continuing sync for publishable units.")
+            print_observability_footer(recorded_state, "SKIPPED", "SKIPPED")
+        else:
+            print_observability_footer(recorded_state, "SKIPPED", "SKIPPED")
+            if not args.dry_run and (args.push or args.apply_no_push) and str(recorded_state).startswith("BLOCKED"):
+                sys.exit(1)
+            return
 
     base = git("merge-base", "HEAD", upstream_ref).strip()
 
