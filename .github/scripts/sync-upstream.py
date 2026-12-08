@@ -19,6 +19,9 @@ SYNC_BRANCH = "sync"
 DEFERRED_MIGRATIONS_FILE = Path(".github/sync-deferred-migrations.json")
 DEFERRED_INCOMPATIBILITIES_FILE = Path(".github/sync-deferred-incompatibilities.json")
 FAILURE_SIGNATURES_FILE = Path(".github/sync-failure-signatures.json")
+# Upstream omits libVersion (build-logic defaults to the current library);
+# mirror that so metadata comparisons treat a missing value as 1.6.
+DEFAULT_LIB_VERSION = "1.6"
 LIBS_CATALOG_FILE = Path("gradle/libs.versions.toml")
 KEI_CATALOG_FILE = Path("gradle/kei.versions.toml")
 INFRA_EXACT_PATHS = {
@@ -313,9 +316,7 @@ def effective_version_code(ref: str | None, unit: str) -> ExtensionVersion | Non
     theme = t_match.group(1) if t_match else None
     base_vc = read_base_version_code(ref, theme) if theme else 0
     lib_match = _LIB_VERSION_RE.search(content)
-    if lib_match is None:
-        return None
-    return ExtensionVersion(raw_vc, base_vc, raw_vc + base_vc, lib_match.group(1))
+    return ExtensionVersion(raw_vc, base_vc, raw_vc + base_vc, lib_match.group(1) if lib_match else DEFAULT_LIB_VERSION)
 
 
 def local_version_ahead_of_upstream(
@@ -519,7 +520,7 @@ def structural_metadata(ref: str | None, unit: str) -> tuple[str | None, str | N
     lib_version = _LIB_VERSION_RE.search(content)
     return (
         theme.group(1) if theme else None,
-        lib_version.group(1) if lib_version else None,
+        lib_version.group(1) if lib_version else DEFAULT_LIB_VERSION,
     )
 
 
@@ -530,7 +531,7 @@ def multisrc_metadata(ref: str | None, theme: str) -> tuple[str | None, int] | N
         return None
     lib = _LIB_VERSION_RE.search(content)
     base = _BASE_VERSION_CODE_RE.search(content)
-    return (lib.group(1) if lib else None, int(base.group(1)) if base else 0)
+    return (lib.group(1) if lib else DEFAULT_LIB_VERSION, int(base.group(1)) if base else 0)
 
 
 def dependency_map(ref: str | None) -> dict[str, list[str]]:
