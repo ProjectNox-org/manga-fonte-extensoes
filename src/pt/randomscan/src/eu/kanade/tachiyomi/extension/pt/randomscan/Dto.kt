@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.pt.randomscan
 
-import keiyoushi.source.model.SChapter
-import keiyoushi.source.model.SManga
+import eu.kanade.tachiyomi.source.model.SChapter
+import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -33,11 +33,11 @@ class MangaDto(
     @SerialName("is_adult")
     val isAdult: Boolean,
 ) {
-    fun toSManga(baseUrl: String) = SManga(
-        url = "/$slug/",
-        title = title,
-        thumbnailUrl = baseUrl + capa,
-    )
+    fun toSManga(baseUrl: String) = SManga.create().apply {
+        url = "/$slug/"
+        this.title = title
+        thumbnail_url = baseUrl + capa
+    }
 }
 
 @Serializable
@@ -57,28 +57,28 @@ class MangaDetail(
     private val generos: List<GenreDto>,
     val caps: List<ChapterDto>,
 ) {
-    fun toSManga(baseUrl: String, slug: String) = SManga(
-        url = "/$slug/",
-        title = titulo,
-        thumbnailUrl = baseUrl + capa,
-        author = autor?.ifEmpty { null },
-        artist = artista?.ifEmpty { null },
-        status = when (status) {
-            "Em Lançamento" -> SManga.Status.ONGOING
-            "Finalizado" -> SManga.Status.COMPLETED
-            "Hiato" -> SManga.Status.ON_HIATUS
-            "Dropado", "Cancelada" -> SManga.Status.CANCELLED
-            else -> SManga.Status.UNKNOWN
-        },
+    fun toSManga(baseUrl: String, slug: String) = SManga.create().apply {
+        url = "/$slug/"
+        title = titulo
+        thumbnail_url = baseUrl + capa
+        author = autor?.ifEmpty { null }
+        artist = artista?.ifEmpty { null }
+        status = when (this@MangaDetail.status) {
+            "Em Lançamento" -> SManga.ONGOING
+            "Finalizado" -> SManga.COMPLETED
+            "Hiato" -> SManga.ON_HIATUS
+            "Dropado", "Cancelada" -> SManga.CANCELLED
+            else -> SManga.UNKNOWN
+        }
         description = MarkdownDescription.Builder()
             .info(tipo, rank?.let { "$it° rank" }, ano?.toString())
             .description(sinopse)
             .field("Estúdio", estudio)
             .field("Dia de lançamento", dia?.takeUnless { it == "Não Definido" })
             .altTitles(alternativo?.split(", ").orEmpty(), "Alternativo")
-            .build(),
-        genre = (listOf(tipo) + generos.map { it.name }).joinToString(),
-    )
+            .build()
+        genre = (listOf(tipo) + generos.map { it.name }).joinToString()
+    }
 }
 
 @Serializable
@@ -92,13 +92,13 @@ class ChapterDto(
     private val data: String?,
     private val slug: String,
 ) {
-    fun toSChapter(mangaSlug: String) = SChapter(
-        url = slug,
-        name = "Capítulo ${num.toString().removeSuffix(".0")}",
-        chapterNumber = num.toFloat(),
-        dateUpload = Instant.tryParse(data),
-        memo = buildJsonObject { put("mangaSlug", mangaSlug) },
-    )
+    fun toSChapter(mangaSlug: String) = SChapter.create().apply {
+        url = slug
+        name = "Capítulo ${num.toString().removeSuffix(".0")}"
+        chapter_number = num.toFloat()
+        date_upload = Instant.tryParse(data)
+        memo = buildJsonObject { put("mangaSlug", mangaSlug) }
+    }
 }
 
 @Serializable
