@@ -1,14 +1,14 @@
 {
-  "cause": "Build infrastructure validation failed (src/pt/xxxyaoi): -extensoes/manga-fonte-extensoes/src/pt/xxxyaoi/src/eu/kanade/tachiyomi/extension/pt/xxxyaoi/XXXYaoi.kt:193:5 'fetchRelatedMangaList' in 'KeiSource' is final and cannot be overridden.\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':src:pt:xxxyaoi:compileReleaseKotlin' (registered by plugin 'com.android.internal.application').\n> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.btapi.BuildToolsApiCompilationWork\n   > Compilation error. See log for more details\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights from a Build Scan (powered by Develocity).\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 2m 31s\n",
-  "code_sha": "617c35d1d54152a1a6e4101670ab67140ad9a988",
-  "error_signature": "cc788556d5313710ef9af383eb9861ba234dad49f7f3558f5fd6864b9998288d",
+  "cause": "Build infrastructure validation failed (build-logic): e 'EXTENSION_LIB_VERSION'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/gradle/build-logic/src/main/kotlin/ExtensionPlugin.kt:327:40 Unresolved reference 'EXTENSION_LIB_VERSION'.\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':build-logic:compileKotlin' (registered by plugin 'org.jetbrains.kotlin.jvm').\n> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.btapi.BuildToolsApiCompilationWork\n   > Compilation error. See log for more details\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights from a Build Scan (powered by Develocity).\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 3s\n",
+  "code_sha": "0411a7427a02a96f56c6a9a4b330f2d03ba3f5d2",
+  "error_signature": "04a2af158529c0df8c3d5e87411c300bb7f3f42a070659ed769ab5e76b5b14c1",
   "failed_units": [
-    "src/pt/xxxyaoi"
+    "build-logic"
   ],
-  "last_signature": "bcdb138e8c2db8ee22f227feb2821e411fbd22f9a9f5accd7a3e4e443b3534a0",
-  "local_head": "617c35d1d54152a1a6e4101670ab67140ad9a988",
-  "recorded_at": "2026-12-06T11:38:45.425219+00:00",
+  "last_signature": "7dda4994ed4d0528a6beef5d2e2e337aba3e9ee3b7c902ac84a0ff243b9453bb",
+  "local_head": "0411a7427a02a96f56c6a9a4b330f2d03ba3f5d2",
+  "recorded_at": "2026-12-08T21:45:19.698190+00:00",
   "skip_count": 0,
   "state": "BLOCKED_STRUCTURAL",
-  "upstream_head": "2dab4900268129aa054494d80f87b995c70527d2"
+  "upstream_head": "36b742c6656364358d0da3b154fbe6173e06580f"
 }
