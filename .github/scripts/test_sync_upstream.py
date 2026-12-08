@@ -490,6 +490,52 @@ class StructuralMetadataTest(unittest.TestCase):
             finally:
                 os.chdir(prev)
 
+    def test_case_5b_base_version_code_is_compatible_without_lib_version(self):
+        """Upstream themes using baseVersionCode only must be accepted."""
+        with tempfile.TemporaryDirectory() as directory:
+            prev = Path.cwd()
+            try:
+                os.chdir(directory)
+                m = Path("lib-multisrc/theme1/build.gradle.kts")
+                m.parent.mkdir(parents=True)
+                m.write_text('baseVersionCode = 62\n')
+                e = Path("src/pt/theme1_ext/build.gradle.kts")
+                e.parent.mkdir(parents=True)
+                e.write_text('versionCode = 1\ntheme = "theme1"\nlibVersion = "1.6"\n')
+                self.assertEqual(sync_upstream.validate_multisrc_compatibility(), [])
+            finally:
+                os.chdir(prev)
+
+    def test_case_5c_deferred_or_protected_multisrc_mismatch_is_skipped(self):
+        """Deferred/protected units report SKIPPED instead of a hard error."""
+        with tempfile.TemporaryDirectory() as directory:
+            prev = Path.cwd()
+            try:
+                os.chdir(directory)
+                github = Path(".github")
+                github.mkdir()
+                (github / "sync-deferred-migrations.json").write_text(
+                    json.dumps({"themes": {"theme1": {"units": ["src/pt/theme1_ext"]}}})
+                )
+                (github / "nox-protected.txt").write_text("src/pt/protected\n")
+                for name, theme in (("theme1_ext", "theme1"), ("protected", "theme1")):
+                    m = Path(f"lib-multisrc/{theme}/build.gradle.kts")
+                    m.parent.mkdir(parents=True, exist_ok=True)
+                    m.write_text('libVersion = "1.4"\n')
+                    e = Path(f"src/pt/{name}/build.gradle.kts")
+                    e.parent.mkdir(parents=True)
+                    e.write_text(f'versionCode = 1\ntheme = "{theme}"\nlibVersion = "1.6"\n')
+                self.assertEqual(sync_upstream.validate_multisrc_compatibility(), [])
+            finally:
+                os.chdir(prev)
+
+    def test_unit_is_deferred_or_protected(self):
+        deferred = {"theme1": {"units": ["src/pt/deferred"]}}
+        self.assertTrue(sync_upstream.unit_is_deferred_or_protected("src/pt/deferred", None, deferred, set()))
+        self.assertTrue(sync_upstream.unit_is_deferred_or_protected("src/pt/other", "theme1", deferred, set()))
+        self.assertTrue(sync_upstream.unit_is_deferred_or_protected("src/pt/protected", None, {}, {"src/pt/protected"}))
+        self.assertFalse(sync_upstream.unit_is_deferred_or_protected("src/pt/live", "theme2", deferred, set()))
+
 
 class GitFixture(unittest.TestCase):
     def setUp(self):
