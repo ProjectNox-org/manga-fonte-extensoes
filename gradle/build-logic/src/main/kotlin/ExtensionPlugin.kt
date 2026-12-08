@@ -10,6 +10,7 @@ import io.github.keiyoushi.gradle.api.dsl.ExtensionDeeplink
 import io.github.keiyoushi.gradle.api.dsl.KeiyoushiExtension
 import io.github.keiyoushi.gradle.api.dsl.KeiyoushiThemeExtension
 import io.github.keiyoushi.gradle.internal.ExtensionMetadata
+import io.github.keiyoushi.gradle.internal.EXTENSION_LIB_VERSION
 import io.github.keiyoushi.gradle.internal.ResolvedSource
 import io.github.keiyoushi.gradle.internal.SourceMetadata
 import io.github.keiyoushi.gradle.internal.VALID_LIB_VERSIONS
@@ -56,6 +57,9 @@ class ExtensionPlugin : Plugin<Project> {
         }
 
         val keiyoushi = extensions.create<KeiyoushiExtension>("keiyoushi")
+        // Upstream units migrated to baseVersionCode omit libVersion; default to
+        // the fork's current library without changing units that declare one.
+        keiyoushi.libVersion.convention(EXTENSION_LIB_VERSION)
         val dirSuffix = "${project.parent?.name}.${project.name}"
         val pkgName = keiyoushi.pkgName.orElse(dirSuffix)
 

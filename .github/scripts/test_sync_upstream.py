@@ -536,6 +536,26 @@ class StructuralMetadataTest(unittest.TestCase):
         self.assertTrue(sync_upstream.unit_is_deferred_or_protected("src/pt/protected", None, {}, {"src/pt/protected"}))
         self.assertFalse(sync_upstream.unit_is_deferred_or_protected("src/pt/live", "theme2", deferred, set()))
 
+    def test_preserved_infra_predicate_covers_fork_build_paths(self):
+        preserved = (
+            "gradle/build-logic/src/main/kotlin/ExtensionPlugin.kt",
+            "gradle/wrapper/gradle-wrapper.properties",
+            "gradle/libs.versions.toml",
+            "gradlew",
+            "gradlew.bat",
+            "core/src/main/kotlin/Foo.kt",
+            "compiler/src/main/kotlin/Bar.kt",
+            "common/AndroidManifest.xml",
+        )
+        for path in preserved:
+            self.assertTrue(sync_upstream.is_preserved_infra_path(path), path)
+        for path in (
+            "src/pt/randomscan/build.gradle.kts",
+            "lib-multisrc/aesir/build.gradle.kts",
+            "gradle/kei.versions.toml",
+        ):
+            self.assertFalse(sync_upstream.is_preserved_infra_path(path), path)
+
 
 class GitFixture(unittest.TestCase):
     def setUp(self):
@@ -563,6 +583,52 @@ class GitFixture(unittest.TestCase):
         self.git("add", ".")
         self.git("commit", "-qm", message)
         return self.git("rev-parse", "HEAD")
+
+
+class PreservedInfraTest(GitFixture):
+    def test_upstream_infra_changes_are_restored_from_head(self):
+        for path, content in (
+            ("gradle/build-logic/src/main/kotlin/ExtensionPlugin.kt", "local build logic\n"),
+            ("core/src/main/kotlin/Foo.kt", "local core\n"),
+            ("src/pt/foo/build.gradle.kts", "local unit\n"),
+        ):
+            self.write(path, content)
+        self.commit("base")
+        branch = self.git("rev-parse", "--abbrev-ref", "HEAD")
+        self.git("checkout", "-q", "-b", "upstream")
+        for path in (
+            "gradle/build-logic/src/main/kotlin/ExtensionPlugin.kt",
+            "core/src/main/kotlin/Foo.kt",
+            "src/pt/foo/build.gradle.kts",
+        ):
+            self.write(path, "upstream\n")
+        self.commit("upstream")
+        self.git("checkout", "-q", branch)
+
+        import contextlib
+        import io
+
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            changed = sync_upstream.preserve_infra_paths("HEAD", "upstream")
+
+        self.assertEqual(
+            changed,
+            [
+                "core/src/main/kotlin/Foo.kt",
+                "gradle/build-logic/src/main/kotlin/ExtensionPlugin.kt",
+            ],
+        )
+        self.assertEqual(Path("core/src/main/kotlin/Foo.kt").read_text(), "local core\n")
+        self.assertEqual(
+            Path("gradle/build-logic/src/main/kotlin/ExtensionPlugin.kt").read_text(),
+            "local build logic\n",
+        )
+        self.assertIn("INFRA_PRESERVED: core/src/main/kotlin/Foo.kt", stdout.getvalue())
+        self.assertIn(
+            "INFRA_PRESERVED: gradle/build-logic/src/main/kotlin/ExtensionPlugin.kt",
+            stdout.getvalue(),
+        )
 
 
 class LocalProjectDependencyTest(GitFixture):
@@ -961,7 +1027,9 @@ class StandaloneMigrationTest(GitFixture):
             sync_upstream.apply_units("upstream", ["core", unit], {unit}, [], [], set(), {})
         validate.assert_called_once_with([unit])
         self.assertEqual(Path(f"{unit}/src/Source.kt").read_text(), "KeiSource; source.rc4(key)\n")
-        self.assertEqual(Path("core/utils/RC4.kt").read_text(), "Source.rc4(key)\n")
+        # Fork build infrastructure (core/) is restored from HEAD; upstream API
+        # migrations arrive through Nox's compatibility shims, not by overwriting.
+        self.assertEqual(Path("core/utils/RC4.kt").read_text(), "rc4(key, bytes)\n")
         self.assertEqual(sync_upstream.effective_version_code(None, unit).android_code, 106001)
 
     def test_multisrc_base_replacement_does_not_change_downgrade_comparison(self):

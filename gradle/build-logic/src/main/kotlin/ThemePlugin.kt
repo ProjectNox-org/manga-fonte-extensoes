@@ -1,5 +1,6 @@
 import com.android.build.api.dsl.LibraryExtension
 import io.github.keiyoushi.gradle.api.dsl.KeiyoushiThemeExtension
+import io.github.keiyoushi.gradle.internal.EXTENSION_LIB_VERSION
 import io.github.keiyoushi.gradle.internal.VALID_LIB_VERSIONS
 import io.github.keiyoushi.gradle.internal.extensions.alias
 import io.github.keiyoushi.gradle.internal.extensions.compileOnly
@@ -27,6 +28,8 @@ class ThemePlugin : Plugin<Project> {
         }
 
         val keiyoushi = extensions.create<KeiyoushiThemeExtension>("keiyoushi")
+        // Upstream themes omit libVersion; default it while keeping explicit values.
+        keiyoushi.libVersion.convention(EXTENSION_LIB_VERSION)
 
         android {
             namespace = "eu.kanade.tachiyomi.multisrc.${project.name}"
