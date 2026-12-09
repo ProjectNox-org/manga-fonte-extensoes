@@ -3283,6 +3283,17 @@ class ParkIncompatibleUnitsTest(GitFixture):
         self.assertEqual(Path(".github/sync-parked-units.json").read_text(), before)
 
 
+class MissingExtensionLibTest(unittest.TestCase):
+    def test_widespread_unresolved_model_is_dependency_corruption(self) -> None:
+        output = "\n".join(f"e: file:///x{i}.kt:7:25 Unresolved reference 'model'." for i in range(30))
+        self.assertTrue(sync_upstream.is_missing_extension_lib_failure(output))
+
+    def test_single_unresolved_reference_is_real_code_error(self) -> None:
+        output = "e: file:///x.kt:7:25 Unresolved reference 'model'."
+        self.assertFalse(sync_upstream.is_missing_extension_lib_failure(output))
+        self.assertFalse(sync_upstream.is_missing_extension_lib_failure(""))
+
+
 if __name__ == "__main__":
     unittest.main()
 

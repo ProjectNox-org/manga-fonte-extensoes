@@ -149,6 +149,8 @@ jobs:
               RETRY_DECISION="RETRY: Falha temporária no download de dependências"
             elif grep -qi -E "(HTTP|status code:?)[[:space:]]*(429|500|502|503|504)|Too Many Requests|Could not resolve (all files for configuration|dependencies)" "$SYNC_LOG"; then
               RETRY_DECISION="RETRY: Falha temporária no download de dependências"
+            elif [ "$(grep -c "Unresolved reference" "$SYNC_LOG" || echo 0)" -ge 20 ]; then
+              RETRY_DECISION="RETRY: Artefato extensions-lib vazio (JitPack)"
             elif grep -q "Push origin/main: PASS" "$SYNC_LOG"; then
               RETRY_DECISION="NO_RETRY: Tentativa já publicada em origin/main"
             elif grep -q "DEDUPLICATED DETERMINISTIC FAILURE DETECTED" "$SYNC_LOG"; then
