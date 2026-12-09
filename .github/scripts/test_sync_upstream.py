@@ -3313,3 +3313,15 @@ class TransientBuildClassificationTest(unittest.TestCase):
     def test_transient_error_is_not_structural(self):
         self.assertTrue(issubclass(sync_upstream.TransientBuildError, RuntimeError))
         self.assertFalse(issubclass(sync_upstream.TransientBuildError, sync_upstream.StructuralIncompatibilityError))
+
+
+class DeferIncompatibleThemeTest(unittest.TestCase):
+    def test_theme_module_is_extracted_from_gradle_failure(self):
+        out = "\n".join(
+            ["e: Unresolved reference 'model'"] * 25
+            + ["Execution failed for task ':lib-multisrc:hentaithai:compileDebugKotlin'."],
+        )
+        self.assertEqual(sync_upstream.INCOMPATIBLE_THEME_RE.findall(out), ["hentaithai"])
+
+    def test_unrelated_error_defers_nothing(self):
+        self.assertEqual(sync_upstream.defer_incompatible_themes("e: Unresolved reference 'foo'"), set())
