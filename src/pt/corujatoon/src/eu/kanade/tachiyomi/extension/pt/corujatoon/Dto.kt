@@ -17,6 +17,22 @@ internal class SeriesListDto(
 )
 
 @Serializable
+internal class LatestFeedDto(val updates: List<LatestSeriesDto> = emptyList())
+
+// The /api/series/latest payload names the relation "chapters" (lowercase), unlike /api/series/list.
+@Serializable
+internal class LatestSeriesDto(
+    val id: String,
+    val title: String,
+    val slug: String,
+    val cover: String? = null,
+    val type: String? = null,
+    val chapters: List<ChapterDto> = emptyList(),
+) {
+    fun toSeries() = SeriesDto(id = id, title = title, slug = slug, cover = cover, type = type, chapter = chapters)
+}
+
+@Serializable
 internal class PaginationDto(val page: Int, val totalPages: Int)
 
 @Serializable
@@ -47,6 +63,12 @@ internal class SeriesDto(
 
 @Serializable
 internal class SeriesGenreDto(val Genre: GenreDto? = null)
+
+internal fun List<SeriesDto>.orderedByNewestChapter() = distinctBy { it.id }.sortedByDescending { series ->
+    series.chapter.maxOfOrNull { it.publishedAt.orEmpty() }.orEmpty()
+}
+
+internal fun List<SeriesDto>.selectSeries(slug: String, id: String): SeriesDto? = firstOrNull { it.id == id } ?: firstOrNull { it.slug == slug }
 
 @Serializable
 internal class GenreDto(val name: String? = null)

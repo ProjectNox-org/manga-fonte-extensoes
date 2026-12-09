@@ -29,6 +29,8 @@ import keiyoushi.source.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import okhttp3.Cookie
@@ -50,9 +52,38 @@ abstract class CorujaToon :
 
     private val authExecutor = Executors.newSingleThreadExecutor()
 
+    private var latestCache: List<SeriesDto>? = null
+    private var latestAt = 0L
+
     override suspend fun getPopularManga(page: Int): MangasPage = getSeries(page, sort = "popular")
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getSeries(page, sort = "recent")
+    // /api/series/latest pins boosted series first; re-sort by the newest chapter date.
+    override suspend fun getLatestUpdates(page: Int): MangasPage {
+        val updates = latestFeed()
+        val from = (page - 1).coerceAtLeast(0) * PAGE_SIZE
+        if (from >= updates.size) return MangasPage(emptyList(), false)
+        val items = updates.drop(from).take(PAGE_SIZE).map { it.toSManga() }
+        return MangasPage(items, from + items.size < updates.size)
+    }
+
+    private suspend fun latestFeed(): List<SeriesDto> {
+        val now = System.currentTimeMillis()
+        latestCache?.takeIf { now - latestAt < RECENT_CACHE_MS }?.let { return it }
+        val feed = withContext(Dispatchers.IO) {
+            runCatching {
+                client.newCall(GET("$baseUrl/api/series/latest", headers)).execute().use {
+                    it.parseAs<LatestFeedDto>().updates.map { series -> series.toSeries() }
+                }
+            }.getOrDefault(emptyList())
+        }
+        val ordered = feed.orderedByNewestChapter()
+        debug("latest feed=${ordered.size}")
+        if (ordered.isNotEmpty()) {
+            latestCache = ordered
+            latestAt = now
+        }
+        return ordered
+    }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val genre = filters.firstInstanceOrNull<GenreFilter>()?.selectedValue.orEmpty()
@@ -103,11 +134,38 @@ abstract class CorujaToon :
     ): SMangaUpdate {
         if (!fetchDetails && !fetchChapters) return SMangaUpdate(manga, chapters)
 
-        val parsed = parseSeriesPage(client.get(getMangaUrl(manga)).asJsoup(), manga)
+        val slug = manga.url.substringBefore('|')
+        val id = manga.url.substringAfter('|', "")
+        // O site passou a exigir login nas páginas HTML; a API pública segue aberta.
+        val apiSeries = runCatching { findSeries(slug, id) }.getOrNull()
+        val parsed = if (fetchChapters) {
+            runCatching { parseSeriesPage(client.get(getMangaUrl(manga)).asJsoup(), manga) }.getOrNull()
+        } else {
+            null
+        }
+
+        val details = apiSeries?.toSManga() ?: parsed?.details ?: manga
+        val apiChapters = apiSeries?.chapter.orEmpty()
+            .map { it.toSChapter(slug, id) }
+            .sortedByDescending { it.chapter_number }
+        val chapterList = parsed?.chapters?.takeIf(List<SChapter>::isNotEmpty)
+            ?: apiChapters.takeIf(List<SChapter>::isNotEmpty)
+            ?: chapters
+
         return SMangaUpdate(
-            if (fetchDetails) parsed.details else manga,
-            if (fetchChapters) parsed.chapters else chapters,
+            if (fetchDetails) details else manga,
+            if (fetchChapters) chapterList else chapters,
         )
+    }
+
+    private suspend fun findSeries(slug: String, id: String): SeriesDto? {
+        val url = "$baseUrl/api/series/list".toHttpUrl().newBuilder()
+            .addQueryParameter("page", "1")
+            .addQueryParameter("limit", PAGE_SIZE.toString())
+            .addQueryParameter("sort", "recent")
+            .addQueryParameter("search", slug)
+            .build()
+        return client.get(url).parseAs<SeriesListDto>().series.selectSeries(slug, id)
     }
 
     override fun getMangaUrl(manga: SManga): String {
@@ -207,11 +265,21 @@ abstract class CorujaToon :
             "$baseUrl/series/$slug"
         }
         syncWebViewCookies()
-        val documentPages = fetchChapterDocumentPages(chapterUrl, seriesUrl)
-        if (documentPages.isNotEmpty()) {
-            return documentPages.mapIndexed { index, url ->
+        val fetched = fetchChapterDocumentPages(chapterUrl, seriesUrl)
+        if (fetched.pages.isNotEmpty()) {
+            return fetched.pages.mapIndexed { index, url ->
                 Page(index, chapterUrl, imageUrl = url)
             }
+        }
+        if (fetched.login) {
+            throw IOException(
+                "A Coruja exige login para abrir capítulos. Abra as configurações da fonte e toque em Entrar na Coruja Toon.",
+            )
+        }
+        if (fetched.vipLocked) {
+            throw IOException(
+                "Este capítulo é exclusivo para assinantes VIP da Coruja Toon. Entre com uma conta com VIP no site e toque em Entrar na Coruja Toon.",
+            )
         }
 
         val requestHeaders = headers.newBuilder()
@@ -220,12 +288,13 @@ abstract class CorujaToon :
             .set("Referer", seriesUrl)
             .build()
         client.newCall(GET("$baseUrl/api/chapters/$id", requestHeaders)).execute().use { response ->
+            debug("api chapter HTTP ${response.code}")
             if (!response.isSuccessful) {
                 if (response.code == 404) {
                     val sessionValid = validateSession()
                     throw IOException(
                         if (sessionValid) {
-                            "A Coruja recusou o capítulo (HTTP 404) mesmo com a sessão válida. O servidor não liberou este ID."
+                            "A Coruja recusou o capítulo (HTTP 404) mesmo com a sessão válida. Confira se a conta tem acesso VIP em corujatoon.com."
                         } else {
                             "A Coruja exige login para abrir capítulos. Abra as configurações da fonte e toque em Entrar na Coruja Toon."
                         },
@@ -234,23 +303,44 @@ abstract class CorujaToon :
                 throw IOException("Coruja Toon: falha ao carregar páginas (HTTP ${response.code}).")
             }
             val parsed = response.parseAs<ChapterResponseDto>()
+            debug("api pages=${parsed.chapter.pages.size} first=${parsed.chapter.pages.firstOrNull()}")
             require(parsed.chapter.pages.isNotEmpty()) { "O servidor não retornou páginas para este capítulo." }
             return parsed.chapter.pages.mapIndexed { index, url -> Page(index, chapterUrl, imageUrl = url) }
         }
     }
 
-    private fun fetchChapterDocumentPages(chapterUrl: String, seriesUrl: String): List<String> = runCatching {
+    private data class ChapterHtml(
+        val pages: List<String>,
+        val login: Boolean,
+        val vipLocked: Boolean,
+    )
+
+    private fun fetchChapterDocumentPages(chapterUrl: String, seriesUrl: String): ChapterHtml = runCatching {
         val requestHeaders = headers.newBuilder()
             .removeAll("Origin")
             .set("Accept", "text/html,application/xhtml+xml")
             .set("Referer", seriesUrl)
             .build()
         client.newCall(GET(chapterUrl, requestHeaders)).execute().use { response ->
-            if (!response.isSuccessful) return@use emptyList()
+            if (!response.isSuccessful) {
+                debug("chapter html HTTP ${response.code}")
+                return@use ChapterHtml(emptyList(), false, false)
+            }
             val body = response.body.string()
-            parseChapterPageImages(Jsoup.parse(body), chapterUrl.toHttpUrl())
+            val pages = parseChapterPageImages(Jsoup.parse(body), chapterUrl.toHttpUrl(), body)
+            val result = ChapterHtml(
+                pages = pages,
+                login = body.contains("Entre com sua conta para continuar"),
+                vipLocked = isVipLocked(body),
+            )
+            debug("chapter html len=${body.length} pages=${pages.size} login=${result.login} vip=${result.vipLocked}")
+            result
         }
-    }.getOrDefault(emptyList())
+    }.getOrElse { ChapterHtml(emptyList(), false, false) }
+
+    private fun debug(message: String) {
+        if (DEBUG) android.util.Log.d(TAG, message)
+    }
 
     override fun getImageRequest(page: Page): Request = Request.Builder()
         .url(page.imageUrl!!)
@@ -374,7 +464,10 @@ abstract class CorujaToon :
     )
 
     private companion object {
+        const val TAG = "CorujaToon"
+        const val DEBUG = true
         const val PAGE_SIZE = 24
+        const val RECENT_CACHE_MS = 10 * 60 * 1000L
         const val SESSION_POLL_MS = 1_000L
         val SESSION_COOKIE_NAMES = setOf(
             "next-auth.session-token",
