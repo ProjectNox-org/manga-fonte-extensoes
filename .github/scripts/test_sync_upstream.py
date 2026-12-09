@@ -3212,5 +3212,75 @@ class SyncRecoveryRegressionTest(unittest.TestCase):
         self.assertNotIn("madara", deferred)
 
 
+class ParkIncompatibleUnitsTest(GitFixture):
+    def test_unit_requires_new_api_detects_signal_and_skips_legacy_unit(self):
+        new_api = Path("src/en/newapi")
+        new_api.mkdir(parents=True)
+        (new_api / "NewApi.kt").write_text(
+            "override fun getPopularMangaList(page: Int) = ...\n"
+        )
+        legacy = Path("src/en/legacy")
+        legacy.mkdir(parents=True)
+        (legacy / "Legacy.kt").write_text("override val name = \"Legacy\"\n")
+
+        self.assertEqual(sync_upstream.unit_requires_new_api(new_api), ["getPopularMangaList"])
+        self.assertEqual(sync_upstream.unit_requires_new_api(legacy), [])
+
+    def test_detect_parked_units_parks_new_api_and_reports_signals(self):
+        def needs_new_api(unit_dir, ref=None):
+            return ["getPopularMangaList"] if "newapi" in str(unit_dir) else []
+
+        with patch.object(sync_upstream, "unit_requires_new_api", side_effect=needs_new_api), patch.object(
+            sync_upstream, "effective_version_code", return_value=SimpleNamespace(name="1.6.3")
+        ), patch.object(sync_upstream, "git", return_value="abc123\n"):
+            parked = sync_upstream.detect_parked_units(
+                ["src/en/newapi", "src/en/legacy"], "upstream/main", set(),
+            )
+
+        self.assertEqual(list(parked), ["src/en/newapi"])
+        entry = parked["src/en/newapi"]
+        self.assertEqual(entry["signals"], ["getPopularMangaList"])
+        self.assertEqual(entry["upstream_version"], "1.6.3")
+        self.assertEqual(entry["local_version"], "1.6.3")
+        self.assertEqual(entry["detected_at_sha"], "abc123")
+
+    def test_parked_unit_does_not_block_sync_and_registry_is_idempotent(self):
+        unit = "src/en/legacy"
+        self.write(f"{unit}/build.gradle.kts", 'libVersion = "1.6"\nversionCode = 1\n')
+        self.commit("base")
+        base_branch = self.git("rev-parse", "--abbrev-ref", "HEAD")
+
+        self.git("checkout", "-q", "-b", "upstream")
+        self.write(f"{unit}/build.gradle.kts", 'libVersion = "1.6"\nversionCode = 2\n')
+        self.commit("upstream legacy")
+        self.git("checkout", "-q", base_branch)
+
+        parked = {
+            "src/en/newapi": {
+                "unit": "src/en/newapi",
+                "signals": ["getPopularMangaList"],
+                "upstream_version": "1.6.2",
+                "local_version": "1.6.1",
+                "detected_at_sha": "abc123",
+            }
+        }
+
+        with patch.object(sync_upstream, "validate_affected_builds", return_value=None):
+            result = sync_upstream.apply_units(
+                "upstream", [unit], set(), [], [], set(), {}, parked=parked,
+            )
+
+        self.assertEqual(result.state, "SYNCED")
+        self.assertIn("versionCode = 2", Path(f"{unit}/build.gradle.kts").read_text())
+        registry = json.loads(Path(".github/sync-parked-units.json").read_text())
+        self.assertEqual(sorted(registry["parked_units"]), ["src/en/newapi"])
+
+        # Re-running the reconcile is idempotent: one entry, same payload.
+        before = Path(".github/sync-parked-units.json").read_text()
+        with patch.object(sync_upstream, "unit_requires_new_api", return_value=["getPopularMangaList"]):
+            sync_upstream.reconcile_parked_registry(parked)
+        self.assertEqual(Path(".github/sync-parked-units.json").read_text(), before)
+
+
 if __name__ == "__main__":
     unittest.main()

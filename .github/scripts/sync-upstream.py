@@ -18,7 +18,17 @@ UPSTREAM_BRANCH = "main"
 SYNC_BRANCH = "sync"
 DEFERRED_MIGRATIONS_FILE = Path(".github/sync-deferred-migrations.json")
 DEFERRED_INCOMPATIBILITIES_FILE = Path(".github/sync-deferred-incompatibilities.json")
+PARKED_UNITS_FILE = Path(".github/sync-parked-units.json")
 FAILURE_SIGNATURES_FILE = Path(".github/sync-failure-signatures.json")
+# Upstream sources already migrated to the new Keiyoushi source API cannot
+# compile against this fork's frozen core, so they are parked (never merged).
+NEW_API_SIGNALS = (
+    "keiyoushi.source.model",
+    "getPopularMangaList",
+    "getLatestMangaList",
+    "getMangaUpdate(",
+    "initialized",
+)
 # Upstream omits libVersion (build-logic defaults to the current library);
 # mirror that so metadata comparisons treat a missing value as 1.6.
 DEFAULT_LIB_VERSION = "1.6"
@@ -597,6 +607,96 @@ def write_deferred_incompatibilities(incompatibilities: dict[str, dict[str, obje
         encoding="utf-8",
     )
     return True
+
+
+def unit_requires_new_api(unit_dir: str | Path, ref: str | None = None) -> list[str]:
+    """Return the new-Keiyoushi-API signals found in the unit's Kotlin sources."""
+    unit = str(unit_dir).replace(os.sep, "/")
+    if ref is None:
+        texts = [
+            path.read_text(encoding="utf-8", errors="ignore")
+            for path in Path(unit).glob("**/*.kt")
+            if path.is_file()
+        ]
+    else:
+        texts = [
+            _read_file_text(ref, path) or ""
+            for path in git("ls-tree", "-r", "--name-only", ref, "--", unit).splitlines()
+            if path.endswith(".kt")
+        ]
+    haystack = "\n".join(texts)
+    return [signal for signal in NEW_API_SIGNALS if signal in haystack]
+
+
+def load_parked_units() -> dict[str, dict[str, object]]:
+    """Load durable registry of units parked on the new Keiyoushi source API."""
+    if not PARKED_UNITS_FILE.exists():
+        return {}
+    try:
+        data = json.loads(PARKED_UNITS_FILE.read_text(encoding="utf-8"))
+        return data.get("parked_units", {})
+    except (json.JSONDecodeError, OSError):
+        return {}
+
+
+def write_parked_units(parked: dict[str, dict[str, object]]) -> bool:
+    if not parked:
+        if PARKED_UNITS_FILE.exists():
+            PARKED_UNITS_FILE.unlink()
+            return True
+        return False
+    PARKED_UNITS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    PARKED_UNITS_FILE.write_text(
+        json.dumps({"parked_units": parked}, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    return True
+
+
+def detect_parked_units(
+    units: list[str],
+    upstream_ref: str,
+    protected: set[str] | None = None,
+) -> dict[str, dict[str, object]]:
+    """Return units whose upstream sources require the new API (kept at local version)."""
+    protected = protected or set()
+    detected_sha = git("rev-parse", upstream_ref).strip()
+    parked: dict[str, dict[str, object]] = {}
+    for unit in units:
+        if unit in protected or not unit.startswith("src/"):
+            continue
+        signals = unit_requires_new_api(unit, ref=upstream_ref)
+        if not signals:
+            continue
+        upstream_info = effective_version_code(upstream_ref, unit)
+        local_info = effective_version_code(None, unit)
+        parked[unit] = {
+            "unit": unit,
+            "signals": signals,
+            "upstream_version": upstream_info.name if upstream_info else None,
+            "local_version": local_info.name if local_info else None,
+            "detected_at_sha": detected_sha,
+        }
+        print(f"PARKED_INCOMPATIBLE {unit} (signals: {', '.join(signals)})")
+    return parked
+
+
+def reconcile_parked_registry(
+    newly_parked: dict[str, dict[str, object]],
+) -> bool:
+    """Merge detected parks idempotently and drop entries no longer incompatible."""
+    registry = load_parked_units()
+    registry.update(newly_parked)
+    for unit in list(registry):
+        if unit in newly_parked:
+            continue
+        if not unit_requires_new_api(unit):
+            print(f"UNPARKED_COMPATIBLE: {unit} no longer requires the new Keiyoushi API")
+            del registry[unit]
+    if write_parked_units(registry):
+        git("add", "--", str(PARKED_UNITS_FILE))
+        return True
+    return False
 
 
 def load_failure_signatures() -> dict[str, dict[str, object]]:
@@ -2600,6 +2700,7 @@ def apply_units(
     blocked_themes: set[str],
     deferred: dict[str, dict[str, object]],
     proven_multisrc: dict[str, dict[str, object]] | None = None,
+    parked: dict[str, dict[str, object]] | None = None,
 ) -> list[str]:
     """Apply one sync as an atomic working-tree transaction.
 
@@ -2619,6 +2720,7 @@ def apply_units(
             blocked_themes,
             deferred,
             proven_multisrc,
+            parked,
         )
     except BaseException:
         if merge_in_progress():
@@ -2638,8 +2740,10 @@ def _apply_units(
     blocked_themes: set[str],
     deferred: dict[str, dict[str, object]],
     proven_multisrc: dict[str, dict[str, object]] | None = None,
+    parked: dict[str, dict[str, object]] | None = None,
 ) -> list[str]:
     proven_multisrc = proven_multisrc or {}
+    parked = parked or {}
     base = git("merge-base", "HEAD", upstream_ref).strip()
     for theme in protected_multisrc_bases(base, upstream_ref):
         if f"lib-multisrc/{theme}" in units and theme not in blocked_themes and theme not in proven_multisrc:
@@ -2984,6 +3088,8 @@ def _apply_units(
     if write_deferred_incompatibilities(all_incompatibilities):
         git("add", "--", str(DEFERRED_INCOMPATIBILITIES_FILE))
 
+    reconcile_parked_registry(parked)
+
     sync_state = "SYNCED"
     if newly_isolated:
         sync_state = "PARTIALLY_SYNCED" if valid_units else "DEFERRED_INCOMPATIBLE"
@@ -3100,11 +3206,13 @@ def print_observability_footer(
     sync_result: str,
     push_result: str,
     publication_result: str,
+    parked: int = 0,
 ) -> None:
     print("==================================================")
     print(f"SYNC_RESULT={sync_result}")
     print(f"PUSH_RESULT={push_result}")
     print(f"PUBLICATION_RESULT={publication_result}")
+    print(f"PARKED={parked}")
     print("==================================================")
 
 
@@ -3224,6 +3332,9 @@ def main() -> None:
     for unit in load_deferred_incompatibilities():
         if path_exists(upstream_ref, unit) or path_exists(None, unit):
             upstream_units.append(unit)
+    for unit in load_parked_units():
+        if path_exists(upstream_ref, unit):
+            upstream_units.append(unit)
     upstream_units = sorted(set(upstream_units))
     conflict_units = sorted(set(upstream_units) & set(main_units))
     conflict_set = set(conflict_units)
@@ -3312,6 +3423,20 @@ def main() -> None:
                 upstream_units.append(pu)
         upstream_units = sorted(set(upstream_units))
 
+    # Upstream units already on the new Keiyoushi API cannot compile against the
+    # frozen core: leave them at their local version and publish the rest.
+    parked_units = detect_parked_units(upstream_units, upstream_ref, set(protected_units))
+    if parked_units:
+        parked_set = set(parked_units)
+        upstream_units = [unit for unit in upstream_units if unit not in parked_set]
+        effective_diff = [unit for unit in effective_diff if unit not in parked_set]
+        new_units = [unit for unit in new_units if unit not in parked_set]
+        updated_units = [unit for unit in updated_units if unit not in parked_set]
+        removed_units = [unit for unit in removed_units if unit not in parked_set]
+        print(f"PARKED_LIST ({len(parked_units)}) awaiting manual port:")
+        for unit in sorted(parked_units):
+            print(f"  - {unit} (signals: {', '.join(parked_units[unit]['signals'])})")
+
     multisrc_changed = any(
         path.startswith("lib-multisrc/")
         for _, paths in upstream_entries
@@ -3322,6 +3447,7 @@ def main() -> None:
         and not load_deferred_migrations()
         and not load_deferred_incompatibilities()
         and not effective_diff
+        and not parked_units
         and not catalog_pending
         and not settings_pending
     )
@@ -3354,7 +3480,7 @@ def main() -> None:
 
     if args.dry_run or not (args.push or args.apply_no_push):
         print("Dry run only; no changes were applied")
-        print_observability_footer("SUCCESS", "SKIPPED", "SKIPPED")
+        print_observability_footer("SUCCESS", "SKIPPED", "SKIPPED", parked=len(parked_units))
         return
 
     proven, multisrc_deferred = prove_protected_multisrc(
@@ -3388,6 +3514,7 @@ def main() -> None:
             blocked,
             deferred,
             proven,
+            parked_units,
         )
     except StructuralIncompatibilityError as error:
         print(f"Structural incompatibility: {error}", file=sys.stderr)
@@ -3464,7 +3591,7 @@ def main() -> None:
         try:
             publish_sync(upstream_ref, start_main)
             out_result = "SUCCESS" if sync_state == "SYNCED" else sync_state
-            print_observability_footer(out_result, "SUCCESS", "TRIGGERED")
+            print_observability_footer(out_result, "SUCCESS", "TRIGGERED", parked=len(parked_units))
         except RuntimeError as error:
             print(f"Publish aborted: {error}", file=sys.stderr)
             print_observability_footer("FAILED", "FAILED", "FAILED")
@@ -3472,7 +3599,7 @@ def main() -> None:
     else:
         out_result = "SUCCESS" if sync_state == "SYNCED" else sync_state
         print("Applied and validated locally; no push requested")
-        print_observability_footer(out_result, "SKIPPED", "SKIPPED")
+        print_observability_footer(out_result, "SKIPPED", "SKIPPED", parked=len(parked_units))
 
 
 if __name__ == "__main__":
