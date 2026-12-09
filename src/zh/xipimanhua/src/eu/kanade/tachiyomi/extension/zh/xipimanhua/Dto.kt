@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.extension.zh.xipimanhua
 
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -10,8 +11,8 @@ import kotlin.time.Instant
 
 @Serializable
 class ApiResponse<T>(
-    val message: String? = null,
-    val data: T? = null,
+    val message: String?,
+    val data: T?,
 )
 
 @Serializable
@@ -25,7 +26,7 @@ class MangaListDto(
 class MangaListItemDto(
     private val mid: String,
     private val title: String,
-    @SerialName("vertical_image_url") private val cover: String? = null,
+    @SerialName("vertical_image_url") private val cover: String?,
 ) {
     fun toSManga() = mangaOf(mid, title, cover)
 }
@@ -41,7 +42,7 @@ class SearchDto(
 class SearchItemDto(
     private val id: String,
     private val title: String,
-    @SerialName("vertical_image_url") private val cover: String? = null,
+    @SerialName("vertical_image_url") private val cover: String?,
 ) {
     fun toSManga() = mangaOf(id, title, cover)
 }
@@ -56,18 +57,24 @@ private fun mangaOf(worksPath: String, title: String, cover: String?) = SManga.c
 @Serializable
 class MangaDto(
     private val title: String,
-    private val description: String? = null,
+    private val description: String?,
     private val authors: List<NameDto> = emptyList(),
     private val categories: List<NameDto> = emptyList(),
     private val genres: List<NameDto> = emptyList(),
-    private val status: String? = null,
-    @SerialName("vertical_image_url") private val cover: String? = null,
+    private val tags: List<NameDto> = emptyList(),
+    @SerialName("alt_titles") private val altTitles: List<String> = emptyList(),
+    private val status: String?,
+    @SerialName("vertical_image_url") private val cover: String?,
 ) {
-    fun toSManga() = SManga.create().apply {
-        title = this@MangaDto.title.trim()
-        description = this@MangaDto.description
+    fun toSManga(mid: String) = SManga.create().apply {
+        this.url = mid
+        this.title = this@MangaDto.title.trim()
+        description = MarkdownDescription.Builder()
+            .description(this@MangaDto.description)
+            .altTitles(altTitles.filter { it.trim() != this@MangaDto.title.trim() }, "別名")
+            .build()
         author = authors.joinToString { it.name.trim() }.ifEmpty { null }
-        genre = (categories + genres).joinToString { it.name.trim() }.ifEmpty { null }
+        genre = (categories + genres + tags).map { it.name.trim() }.distinct().joinToString().ifEmpty { null }
         status = when (this@MangaDto.status) {
             "ongoing" -> SManga.ONGOING
             "completed" -> SManga.COMPLETED
@@ -75,6 +82,7 @@ class MangaDto(
             else -> SManga.UNKNOWN
         }
         thumbnail_url = cover?.let { COVER_URL + it }
+        initialized = true
     }
 }
 
@@ -91,7 +99,7 @@ class ChapterListDto(
 class ChapterDto(
     private val hid: String,
     private val title: String,
-    @SerialName("updated_at") private val updatedAt: String? = null,
+    @SerialName("updated_at") private val updatedAt: String?,
 ) {
     fun toSChapter() = SChapter.create().apply {
         url = hid

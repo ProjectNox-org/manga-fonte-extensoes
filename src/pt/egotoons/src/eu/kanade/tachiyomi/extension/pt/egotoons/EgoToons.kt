@@ -67,7 +67,7 @@ abstract class EgoToons : KeiSource() {
         val mangaId = url.pathSegments.getOrNull(1)?.toIntOrNull() ?: return null
         val manga = SManga.create().apply { this.url = "/obra/$mangaId" }
 
-        return fetchMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false).manga().apply {
+        return getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false).manga.apply {
             initialized = true
         }
     }
@@ -77,23 +77,21 @@ abstract class EgoToons : KeiSource() {
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
+    ): SMangaUpdate {
         val mangaId = manga.url.mangaId()
-        val details = if (fetchDetails) {
-            async {
-                client.get("$baseUrl/api/obras/$mangaId", Fetch.XHR)
-                    .parseAs<MangaDetailsDto>()
-                    .manga
-                    .toSManga(baseUrl)
-            }
-        } else {
-            null
-        }
-        val chapterList = if (fetchChapters) async { getChapterList(mangaId) } else null
 
-        SMangaUpdate(
-            manga = details?.await() ?: manga,
-            chapters = chapterList?.await() ?: chapters,
+        return SMangaUpdate(
+            manga = {
+                if (fetchDetails) {
+                    client.get("$baseUrl/api/obras/$mangaId", Fetch.XHR)
+                        .parseAs<MangaDetailsDto>()
+                        .manga
+                        .toSManga(baseUrl)
+                } else {
+                    manga
+                }
+            },
+            chapters = { if (fetchChapters) getChapterList(mangaId) else chapters },
         )
     }
 
