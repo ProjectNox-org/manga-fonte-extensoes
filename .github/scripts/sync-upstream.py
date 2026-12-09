@@ -787,6 +787,63 @@ class StructuralIncompatibilityError(RuntimeError):
         self.failed_units = failed_units or []
 
 
+class TransientBuildError(RuntimeError):
+    """Dependency download/network failure (Maven Central 429/5xx). Retry later, never record as permanent."""
+
+
+# Gradle retries repository requests itself; these flags raise that ceiling.
+GRADLE_NETWORK_ARGS = [
+    "-Dorg.gradle.internal.repository.max.retries=5",
+    "-Dorg.gradle.internal.repository.initial.backoff=2000",
+]
+
+TRANSIENT_MARKERS = (
+    "too many requests",
+    "response code: 429",
+    "response code: 500",
+    "response code: 502",
+    "response code: 503",
+    "response code: 504",
+    "could not resolve",
+    "could not get ",
+    "could not head ",
+    "failed to download",
+    "connection reset",
+    "connection timed out",
+    "read timed out",
+    "temporary failure in name resolution",
+)
+
+
+def is_transient_gradle_failure(output: str) -> bool:
+    """True when a Gradle failure is a network/rate-limit problem, not a code incompatibility."""
+    text = (output or "").lower()
+    return any(marker in text for marker in TRANSIENT_MARKERS)
+
+
+def run_gradle_with_retries(
+    command: list[str],
+    label: str,
+    attempts: int = 3,
+    delays: tuple[int, ...] = (15, 45, 120),
+) -> subprocess.CompletedProcess:
+    """Runs Gradle, retrying only while the failure looks transient (429/5xx/timeouts)."""
+    result = subprocess.run(command, capture_output=True, text=True)
+    for index in range(1, attempts):
+        if result.returncode == 0:
+            return result
+        combined = f"{getattr(result, 'stdout', '') or ''}\n{getattr(result, 'stderr', '') or ''}"
+        if not is_transient_gradle_failure(combined):
+            return result
+        delay = delays[min(index - 1, len(delays) - 1)]
+        print(
+            f"TRANSIENT_DEPENDENCY_FAILURE: {label} attempt {index}/{attempts} hit a network/rate-limit error; retrying in {delay}s."
+        )
+        time.sleep(delay)
+        result = subprocess.run(command, capture_output=True, text=True)
+    return result
+
+
 class ApplyUnitsResult(list):
     """Result of apply_units containing bumped list, state, and deferred incompatibilities."""
     def __init__(
@@ -2122,7 +2179,10 @@ def validate_infra_builds() -> None:
     if not tasks:
         return
     print(f"Validating build infrastructure tasks: {' '.join(tasks)}")
-    result = subprocess.run([f"./{gradlew.name}", "--no-scan", "--console=plain", *tasks], capture_output=True, text=True)
+    result = run_gradle_with_retries(
+        [f"./{gradlew.name}", *GRADLE_NETWORK_ARGS, "--no-scan", "--console=plain", *tasks],
+        label="infra",
+    )
     stdout = getattr(result, "stdout", "") or ""
     stderr = getattr(result, "stderr", "") or ""
     if stdout:
@@ -2131,6 +2191,8 @@ def validate_infra_builds() -> None:
         print(stderr, file=sys.stderr)
     if result.returncode != 0:
         combined = f"{stdout}\n{stderr}"
+        if is_transient_gradle_failure(combined):
+            raise TransientBuildError(f"Dependency download failed (transient): {combined[-400:]}")
         failures = parse_gradle_failures(combined)
         failed_units = sorted(failures.keys()) or ["gradle-infra"]
         raise StructuralIncompatibilityError(
@@ -2152,7 +2214,10 @@ def validate_affected_builds(units: list[str]) -> None:
     if not tasks:
         return
     print(f"Validating affected extensions: {', '.join(units)}")
-    result = subprocess.run([f"./{gradlew.name}", "--continue", *tasks], capture_output=True, text=True)
+    result = run_gradle_with_retries(
+        [f"./{gradlew.name}", *GRADLE_NETWORK_ARGS, "--continue", *tasks],
+        label="affected",
+    )
     stdout = getattr(result, "stdout", "") or ""
     stderr = getattr(result, "stderr", "") or ""
     if stdout:
@@ -2160,6 +2225,9 @@ def validate_affected_builds(units: list[str]) -> None:
     if stderr:
         print(stderr, file=sys.stderr)
     if result.returncode != 0:
+        combined = f"{stdout}\n{stderr}"
+        if is_transient_gradle_failure(combined):
+            raise TransientBuildError(f"Dependency download failed (transient)\n{combined[-400:]}")
         raise RuntimeError(f"Build validation failed for affected extensions\n{stdout}\n{stderr}")
 
 
@@ -2188,6 +2256,8 @@ def validate_and_isolate_affected_builds(
             validate_affected_builds(sorted(candidate_units))
             print(f"Validation successful: {len(candidate_units)} extension(s) compiled without errors.")
             break
+        except TransientBuildError:
+            raise
         except RuntimeError as err:
             err_text = str(err)
             failures = parse_gradle_failures(err_text)
@@ -3064,13 +3134,17 @@ def _apply_units(
         sys.exit(1)
 
     infra_changed = catalog_changed or settings_changed or any(is_infra_path(unit, upstream_ref) for unit in units)
-    if infra_changed:
-        validate_infra_builds()
 
     try:
+        if infra_changed:
+            validate_infra_builds()
         valid_units, newly_isolated = validate_and_isolate_affected_builds(
             validation_units, protected_units, upstream_ref, bumped, previous_versions
         )
+    except TransientBuildError as error:
+        print(f"TRANSIENT_RETRY: {error}", file=sys.stderr)
+        git("merge", "--abort", check=False)
+        sys.exit(75)
     except StructuralIncompatibilityError:
         raise
     except RuntimeError as error:
@@ -3516,6 +3590,12 @@ def main() -> None:
             proven,
             parked_units,
         )
+    except TransientBuildError as error:
+        print(f"Transient dependency failure: {error}", file=sys.stderr)
+        if merge_in_progress():
+            git("merge", "--abort", check=False)
+        print_observability_footer("TRANSIENT_RETRY", "SKIPPED", "SKIPPED")
+        sys.exit(75)
     except StructuralIncompatibilityError as error:
         print(f"Structural incompatibility: {error}", file=sys.stderr)
         if merge_in_progress():
