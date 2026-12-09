@@ -172,8 +172,9 @@ abstract class MangaFlix :
 
         val chapterList = details.chapters.map { chapter ->
             SChapter.create().apply {
-                chapter_number = chapter.number.toFloatOrNull() ?: 0F
-                name = chapter.name?.ifBlank { null } ?: "Capítulo ${chapter.number}"
+                val number = chapter.number
+                chapter_number = number?.toFloatOrNull() ?: -1F
+                name = chapter.name?.ifBlank { null } ?: number?.let { "Capítulo $it" } ?: "Capítulo"
                 url = "/br/manga/${chapter._id}"
                 date_upload = dateFormat.tryParseDateTime(chapter.iso_date, ZoneId.of("America/Sao_Paulo"))
                 scanlator = chapter.owners.joinToString(separator = ",", transform = { it.name })
