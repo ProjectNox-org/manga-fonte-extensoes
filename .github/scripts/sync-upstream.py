@@ -831,6 +831,33 @@ def is_missing_extension_lib_failure(output: str) -> bool:
     return (output or "").lower().count(MISSING_EXTENSION_LIB_MARKER) >= 20
 
 
+INCOMPATIBLE_THEME_RE = re.compile(r":lib-multisrc:([A-Za-z0-9_.-]+):compile[A-Za-z]*Kotlin")
+
+
+def defer_incompatible_themes(err_text: str) -> set[str]:
+    """Keep the local copy of themes whose upstream sources need a newer extensions-lib.
+
+    Upstream migrated multisrc sources to `keiyoushi.source.model.*`, absent from our pinned
+    lib, so restoring those themes makes 70+ modules uncompilable. Restoring HEAD keeps the
+    sync publishable while the theme waits for a lib bump.
+    """
+    if not is_missing_extension_lib_failure(err_text):
+        return set()
+    themes = set(INCOMPATIBLE_THEME_RE.findall(err_text))
+    for theme in sorted(themes):
+        path = f"lib-multisrc/{theme}"
+        if path_exists("HEAD", path):
+            git("restore", "--source=HEAD", "--staged", "--worktree", "--", path)
+        else:
+            git("rm", "-r", "--cached", "--ignore-unmatch", "--quiet", "--", path)
+            shutil.rmtree(path, ignore_errors=True)
+        print(
+            f"DEFERRED_INCOMPATIBLE_THEME: {theme} requires a newer extensions-lib "
+            "(keiyoushi.source.model); keeping the local version.",
+        )
+    return themes
+
+
 def run_gradle_with_retries(
     command: list[str],
     label: str,
@@ -2275,6 +2302,8 @@ def validate_and_isolate_affected_builds(
             raise
         except RuntimeError as err:
             err_text = str(err)
+            if defer_incompatible_themes(err_text):
+                continue
             failures = parse_gradle_failures(err_text)
 
             if not failures:
