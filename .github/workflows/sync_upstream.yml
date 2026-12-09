@@ -42,6 +42,16 @@ jobs:
           token: ${{ github.token }}
           persist-credentials: false
 
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
       - name: Validate authentication & configure git push
         env:
           SYNC_PAT: ${{ secrets.SYNC_PAT }}
@@ -135,7 +145,11 @@ jobs:
             # Determina se a falha é elegível para recuperação controlada
             RETRY_DECISION="NO_RETRY: Falha não elegível para repetição automática"
 
-            if grep -q "Push origin/main: PASS" "$SYNC_LOG"; then
+            if grep -q -E "TRANSIENT_RETRY|TRANSIENT_DEPENDENCY_FAILURE" "$SYNC_LOG"; then
+              RETRY_DECISION="RETRY: Falha temporária no download de dependências"
+            elif grep -qi -E "(HTTP|status code:?)[[:space:]]*(429|500|502|503|504)|Too Many Requests|Could not resolve (all files for configuration|dependencies)" "$SYNC_LOG"; then
+              RETRY_DECISION="RETRY: Falha temporária no download de dependências"
+            elif grep -q "Push origin/main: PASS" "$SYNC_LOG"; then
               RETRY_DECISION="NO_RETRY: Tentativa já publicada em origin/main"
             elif grep -q "DEDUPLICATED DETERMINISTIC FAILURE DETECTED" "$SYNC_LOG"; then
               RETRY_DECISION="NO_RETRY: Falha determinística já diagnosticada"
@@ -180,8 +194,8 @@ jobs:
                 git reset --hard origin/main
                 git clean -ffdx
                 git worktree prune 2>/dev/null || true
-                echo "Aguardando 10 segundos antes da próxima tentativa..."
-                sleep 10
+                echo "Aguardando 45 segundos antes da próxima tentativa..."
+                sleep 45
                 ;;
               *)
                 echo "Falha não elegível para nova tentativa: $RETRY_DECISION"

@@ -991,7 +991,8 @@ class PublicationVersionTest(unittest.TestCase):
         ) as run:
             sync_upstream.validate_affected_builds([self.unit])
         self.assertEqual(run.call_args.args[0], [
-            "./gradlew", "--continue", ":src:ja:cycomi:generateSourceInfo", ":src:ja:cycomi:compileReleaseKotlin",
+            "./gradlew", *sync_upstream.GRADLE_NETWORK_ARGS, "--continue",
+            ":src:ja:cycomi:generateSourceInfo", ":src:ja:cycomi:compileReleaseKotlin",
         ])
 
 
@@ -3284,3 +3285,20 @@ class ParkIncompatibleUnitsTest(GitFixture):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TransientBuildClassificationTest(unittest.TestCase):
+    def test_rate_limited_dependency_download_is_transient(self):
+        output = (
+            "Could not resolve org.jetbrains.kotlin:kotlin-gradle-plugins-bom:2.4.10.\n"
+            "> Could not GET 'https://repo.maven.apache.org/...'. Received status code 429 from server: Too Many Requests"
+        )
+        self.assertTrue(sync_upstream.is_transient_gradle_failure(output))
+
+    def test_plain_compilation_error_is_not_transient(self):
+        output = "e: file:///repo/src/pt/foo/Foo.kt:12:5 Unresolved reference: bar"
+        self.assertFalse(sync_upstream.is_transient_gradle_failure(output))
+
+    def test_transient_error_is_not_structural(self):
+        self.assertTrue(issubclass(sync_upstream.TransientBuildError, RuntimeError))
+        self.assertFalse(issubclass(sync_upstream.TransientBuildError, sync_upstream.StructuralIncompatibilityError))
