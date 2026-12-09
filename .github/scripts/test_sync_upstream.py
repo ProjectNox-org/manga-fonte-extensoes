@@ -3325,3 +3325,25 @@ class DeferIncompatibleThemeTest(unittest.TestCase):
 
     def test_unrelated_error_defers_nothing(self):
         self.assertEqual(sync_upstream.defer_incompatible_themes("e: Unresolved reference 'foo'"), set())
+
+
+class RetryHelperTest(unittest.TestCase):
+    def test_retry_helper_sleeps_with_backoff_instead_of_raising(self):
+        attempts = []
+
+        class FakeResult:
+            returncode = 1
+            stdout = "Received status code 429 from server: Too Many Requests"
+            stderr = ""
+
+        def fake_run(*args, **kwargs):
+            attempts.append(args)
+            return FakeResult()
+
+        with patch.object(sync_upstream.subprocess, "run", side_effect=fake_run), \
+                patch.object(sync_upstream.time, "sleep") as sleeper:
+            result = sync_upstream.run_gradle_with_retries(["./gradlew", ":x:compile"], label="unit", delays=(1,))
+
+        self.assertEqual(3, len(attempts))
+        self.assertEqual(1, result.returncode)
+        self.assertEqual(2, sleeper.call_count)
