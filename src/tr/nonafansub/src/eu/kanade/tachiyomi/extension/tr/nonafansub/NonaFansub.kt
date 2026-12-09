@@ -38,3 +38,5 @@ abstract class NonaFansub : Madara() {
 private val WORDPRESS_SIZE_REGEX = Regex("""-\d+x\d+(?=\.\w+$)""")
 
 private fun String.withoutWordPressSize() = replace(WORDPRESS_SIZE_REGEX, "")
+
+// Publicado após liberação do deferimento madara (Aurora e demais 244 units seguem deferidas).
