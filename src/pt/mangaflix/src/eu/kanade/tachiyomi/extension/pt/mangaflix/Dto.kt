@@ -90,8 +90,8 @@ class MangaDetailsDto(
 @Serializable
 class ChapterDto(
     val _id: String,
-    val name: String? = "",
-    val number: String = "",
+    val name: String? = null,
+    val number: String? = null,
     val iso_date: String? = null,
     val owners: List<OwnerDto> = emptyList(),
 )
