@@ -815,10 +815,20 @@ TRANSIENT_MARKERS = (
 )
 
 
+MISSING_EXTENSION_LIB_MARKER = "unresolved reference 'model'"
+EXTENSION_LIB_CACHE = "~/.gradle/caches/modules-2/files-2.1/com.github.keiyoushi"
+
+
 def is_transient_gradle_failure(output: str) -> bool:
     """True when a Gradle failure is a network/rate-limit problem, not a code incompatibility."""
     text = (output or "").lower()
     return any(marker in text for marker in TRANSIENT_MARKERS)
+
+
+def is_missing_extension_lib_failure(output: str) -> bool:
+    """JitPack sometimes serves an empty extensions-lib artifact, so every module fails to
+    resolve eu.kanade.tachiyomi.source.model. Widespread = corrupted dependency, not our code."""
+    return (output or "").lower().count(MISSING_EXTENSION_LIB_MARKER) >= 20
 
 
 def run_gradle_with_retries(
@@ -833,11 +843,16 @@ def run_gradle_with_retries(
         if result.returncode == 0:
             return result
         combined = f"{getattr(result, 'stdout', '') or ''}\n{getattr(result, 'stderr', '') or ''}"
-        if not is_transient_gradle_failure(combined):
+        missing_lib = is_missing_extension_lib_failure(combined)
+        if not (is_transient_gradle_failure(combined) or missing_lib):
             return result
+        if missing_lib:
+            shutil.rmtree(os.path.expanduser(EXTENSION_LIB_CACHE), ignore_errors=True)
+            if "--refresh-dependencies" not in command:
+                command = [*command, "--refresh-dependencies"]
         delay = delays[min(index - 1, len(delays) - 1)]
         print(
-            f"TRANSIENT_DEPENDENCY_FAILURE: {label} attempt {index}/{attempts} hit a network/rate-limit error; retrying in {delay}s."
+            f"TRANSIENT_DEPENDENCY_FAILURE: {label} attempt {index}/{attempts} hit a dependency download/rate-limit error; retrying in {delay}s."
         )
         time.sleep(delay)
         result = subprocess.run(command, capture_output=True, text=True)
