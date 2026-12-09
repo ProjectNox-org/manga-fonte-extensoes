@@ -6,14 +6,12 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
-import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
 import keiyoushi.source.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import kotlinx.serialization.json.JsonElement
-import okhttp3.CacheControl
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -134,29 +132,9 @@ abstract class BlitzToons : KeiSource() {
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
         val chapterUrl = "$baseUrl${chapter.url}"
-        val doc = client.get(
-            chapterUrl,
-            Fetch.DOCUMENT,
-            cacheControl = CacheControl.FORCE_NETWORK,
-        ).asJsoup()
-
-        val dynamicPages = extractPagesApiDescriptor(doc, chapterUrl)?.let { descriptor ->
-            fetchDynamicPages(
-                client = client,
-                baseUrl = baseUrl,
-                chapterUrl = chapterUrl,
-                baseHeaders = headers,
-                descriptor = descriptor,
-                cachedKey = pagesHmacKey,
-                onKeyUpdated = { pagesHmacKey = it },
-            )
-        }.orEmpty()
-
-        val pages = dynamicPages.ifEmpty { parsePageList(doc) }
-        if (pages.isEmpty()) {
+        return fetchPagesThroughWebView(chapterUrl, baseUrl).ifEmpty {
             throw IOException("BlitzToons: nenhuma imagem válida encontrada para este capítulo.")
         }
-        return pages
     }
 
     override fun getFilterList(data: JsonElement?): FilterList = FilterList(
