@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.extension.pt.corujatoon
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.jsoup.nodes.Document
 
 internal data class CorujaParsedPage(
@@ -72,8 +73,11 @@ internal fun parseChapterLinks(document: Document): List<ChapterDto> = document
     .distinctBy { it.id }
     .sortedByDescending { it.number }
 
-internal fun parseChapterPageImages(document: Document, baseUrl: HttpUrl): List<String> {
-    val candidates = document.select("main img").mapNotNull { image ->
+internal fun parseChapterPageImages(document: Document, baseUrl: HttpUrl, body: String = ""): List<String> {
+    val payload = body.ifEmpty { document.data() }
+    parseChapterContent(payload, baseUrl).takeIf(List<String>::isNotEmpty)?.let { return it }
+
+    val domCandidates = document.select("main img").mapNotNull { image ->
         sequenceOf("data-src", "data-lazy-src", "data-original", "src", "srcset")
             .map { image.attr(it).substringBefore(',').substringBefore(' ').trim() }
             .filter(String::isNotBlank)
@@ -81,16 +85,48 @@ internal fun parseChapterPageImages(document: Document, baseUrl: HttpUrl): List<
             .firstOrNull { url -> !isNoiseImage(url) }
     }
 
-    val groups = candidates.groupBy { it.host to it.encodedPath.substringBeforeLast('/', "") }
-    val strongest = groups.maxByOrNull { it.value.size } ?: return emptyList()
-    if (strongest.value.size < 2 && !strongest.key.second.contains("/capitulo", ignoreCase = true)) {
-        return emptyList()
-    }
+    val payloadCandidates = READER_IMAGE.findAll(body)
+        .mapNotNull { match -> runCatching { match.value.replace("\\/", "/").toHttpUrl() }.getOrNull() }
+        .filter { !isNoiseImage(it) }
+        .toList()
 
-    return candidates.filter { it.host to it.encodedPath.substringBeforeLast('/', "") == strongest.key }
-        .distinct()
-        .map(HttpUrl::toString)
+    return pickPageGroup(domCandidates) ?: pickPageGroup(payloadCandidates) ?: emptyList()
 }
+
+// The reader renders only the chapter's own "content" array; anything else on the page is branding.
+internal fun parseChapterContent(body: String, baseUrl: HttpUrl): List<String> {
+    val normalized = body.replace("\\\"", "\"").replace("\\\\/", "/").replace("\\/", "/")
+    val array = CONTENT_ARRAY.find(normalized)?.groupValues?.get(1) ?: return emptyList()
+    return QUOTED_URL.findAll(array)
+        .map { it.groupValues[1] }
+        .mapNotNull { runCatching { baseUrl.resolve(it) }.getOrNull() }
+        .map(HttpUrl::toString)
+        .toList()
+}
+
+internal fun isVipLocked(body: String): Boolean = body.replace("\\\"", "\"").contains("\"lockedInfo\":{\"type\":\"VIP\"")
+
+private val CONTENT_ARRAY = Regex("\"content\"\\s*:\\s*\\[(.*?)]", RegexOption.DOT_MATCHES_ALL)
+private val QUOTED_URL = Regex("\"([^\"]*(?:https?:)?//[^\"]*)\"")
+
+// Page images of one chapter share a directory; covers share only /obras/<slug>, so the deepest
+// group with at least two images wins.
+private fun pickPageGroup(candidates: List<HttpUrl>): List<String>? {
+    val groups = candidates
+        .distinct()
+        .groupBy { it.host + it.encodedPath.substringBeforeLast('/', "") }
+        .filter { it.value.size >= 2 }
+    val strongest = groups.maxWithOrNull(
+        compareBy<Map.Entry<String, List<HttpUrl>>> { it.key.count { char -> char == '/' } }
+            .thenBy { it.value.size },
+    ) ?: return null
+    return strongest.value.distinct().map(HttpUrl::toString)
+}
+
+private val READER_IMAGE = Regex(
+    """https?:(?:\\/\\/|//)[^"'\\\s<>]+?\.(?:webp|jpe?g|png|avif)""",
+    RegexOption.IGNORE_CASE,
+)
 
 private fun isNoiseImage(url: HttpUrl): Boolean = Regex("(?i)(favicon|logo|mascot|avatar|banner|thumbnail|placeholder|advert|/ads?/)")
     .containsMatchIn(url.encodedPath)
