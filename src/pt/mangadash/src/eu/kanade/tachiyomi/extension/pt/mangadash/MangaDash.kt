@@ -218,7 +218,23 @@ abstract class MangaDash :
 
     // ============================== Latest ===============================
 
-    override suspend fun getLatestUpdates(page: Int) = getSearchMangaList(page, "", FilterList())
+    // O site não ordena "Últimas Atualizações" por mangá (/api/mangas/list?sort=recentes mistura
+    // obras recém-adicionadas): a seção é a lista de capítulos publicados em /capitulos.
+    override suspend fun getLatestUpdates(page: Int): MangasPage {
+        val document = client.get("$baseUrl/capitulos?page=$page", Fetch.DOCUMENT).asJsoup()
+        val list = document.select(".chapters-grid .card-new")
+            .mapNotNull { card ->
+                val link = card.selectFirst(".card-title a") ?: return@mapNotNull null
+                SManga.create().apply {
+                    title = link.text()
+                    url = link.attr("href")
+                    thumbnail_url = card.selectFirst("img")?.absUrl("src")
+                }
+            }
+            // o mesmo mangá pode aparecer em dois capítulos seguidos
+            .distinctBy { it.url }
+        return MangasPage(list, document.selectFirst(".pagination-new a.next") != null)
+    }
 
     // ============================== Search ===============================
 
