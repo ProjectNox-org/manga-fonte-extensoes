@@ -252,4 +252,10 @@ class BlitzToonsTest {
         val snippet = """const c=r("[data-reader]");const l=c.dataset.slug,h="NewDynamicSecretKey123456";await crypto.subtle.importKey("raw",f.encode(h),{name:"HMAC",hash:"SHA-256"},!1,["sign"])"""
         assertEquals("NewDynamicSecretKey123456", extractReaderJsHmacKey(snippet))
     }
+
+    @Test
+    fun extractReaderJsHmacKeyDetectsChunkedKey() {
+        val snippet = """const y=["FvVOu7M","z36y1wh3X","He0Yyk","W7cqaIc_r4"].join("");const b=await crypto.subtle.importKey("raw",u.encode(y),{name:"HMAC",hash:"SHA-256"},!1,["sign"])"""
+        assertEquals("FvVOu7Mz36y1wh3XHe0YykW7cqaIc_r4", extractReaderJsHmacKey(snippet))
+    }
 }
