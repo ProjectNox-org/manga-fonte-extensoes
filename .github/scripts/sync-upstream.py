@@ -7,6 +7,7 @@ import subprocess
 import sys
 import shutil
 import tempfile
+import time
 import tomllib
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -2302,7 +2303,15 @@ def validate_and_isolate_affected_builds(
             raise
         except RuntimeError as err:
             err_text = str(err)
-            if defer_incompatible_themes(err_text):
+            deferred = defer_incompatible_themes(err_text)
+            if deferred:
+                skipped = {
+                    unit for unit in candidate_units
+                    if any(theme in Path(unit, "build.gradle.kts").read_text(errors="ignore") for theme in deferred)
+                }
+                if skipped:
+                    print(f"Skipping {len(skipped)} extension(s) of deferred theme(s): {', '.join(sorted(skipped))}")
+                    candidate_units -= skipped
                 continue
             failures = parse_gradle_failures(err_text)
 
