@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "NhatTruyen"
-    versionCode = 23
+    versionCode = 24
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
     theme = "wpcomics"
 
     source {

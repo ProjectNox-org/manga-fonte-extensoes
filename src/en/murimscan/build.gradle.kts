@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "MurimScan"
-    versionCode = 37
+    versionCode = 38
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
     theme = "zeistmanga"
 
     source {

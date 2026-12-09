@@ -6,10 +6,9 @@ plugins {
 
 keiyoushi {
     name = "MangaK"
-    versionCode = 31
+    versionCode = 32
     contentWarning = ContentWarning.MIXED
     theme = "mangak"
-    libVersion = "1.6"
 
     source {
         lang = "en"

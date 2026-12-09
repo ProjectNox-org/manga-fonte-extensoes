@@ -7,9 +7,8 @@ plugins {
 keiyoushi {
     name = "Hot Manga"
     theme = "komiko"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
 
     source {
         lang = "fr"

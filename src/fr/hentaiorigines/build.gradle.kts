@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Hentai Origines"
-    versionCode = 54
+    versionCode = 55
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
     theme = "origines"
 
     source {

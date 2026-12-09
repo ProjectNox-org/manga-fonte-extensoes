@@ -7,9 +7,8 @@ plugins {
 keiyoushi {
     name = "Rackus"
     pkgName = "en.pmscans"
-    versionCode = 7
+    versionCode = 8
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
     theme = "mangathemesia"
 
     source {

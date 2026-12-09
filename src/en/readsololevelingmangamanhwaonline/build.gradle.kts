@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Read Solo Leveling Manga Manhwa Online"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
     theme = "mangacatalog"
 
     source {

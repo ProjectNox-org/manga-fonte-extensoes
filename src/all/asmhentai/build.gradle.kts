@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "AsmHentai"
-    versionCode = 3
+    versionCode = 4
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
     theme = "galleryadults"
 
     listOf("en", "ja", "zh", "all").forEach { language ->

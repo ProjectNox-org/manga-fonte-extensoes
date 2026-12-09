@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Lolivault"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
     theme = "foolslide"
 
     source {

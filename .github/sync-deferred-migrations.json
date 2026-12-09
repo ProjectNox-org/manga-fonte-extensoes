@@ -9,7 +9,55 @@
         "src/pt/mangasbrasuka",
         "src/pt/mugiwarasoficial"
       ],
-      "upstream_ref": "c0dca8a2a9865bb4a52a089fbd5ca4bdc5ed9948"
+      "upstream_ref": "36b742c6656364358d0da3b154fbe6173e06580f"
+    },
+    "hentaithai": {
+      "units": [
+        "src/th/hentaithaicom",
+        "src/th/hentaithainet"
+      ],
+      "upstream_ref": "upstream/main"
+    },
+    "initmanga": {
+      "patch_base": "c0dca8a2a9865bb4a52a089fbd5ca4bdc5ed9948",
+      "reason": "incompatible dependent selector: src/en/mangadrama",
+      "units": [
+        "src/en/mangadrama",
+        "src/en/mgreadio",
+        "src/tr/korelimanga",
+        "src/tr/mangaruhu",
+        "src/tr/merlinscans",
+        "src/tr/orimanga",
+        "src/tr/paradoxscans",
+        "src/tr/ragnarscans",
+        "src/tr/siyahmelek",
+        "src/vi/meosss",
+        "src/vi/sangchanhteam"
+      ],
+      "upstream_ref": "36b742c6656364358d0da3b154fbe6173e06580f"
+    },
+    "keyoapp": {
+      "patch_base": "c0dca8a2a9865bb4a52a089fbd5ca4bdc5ed9948",
+      "reason": "incompatible dependent selector: src/en/artlapsa",
+      "units": [
+        "src/en/artlapsa",
+        "src/en/asmotoon",
+        "src/en/erisscans",
+        "src/en/genztoons",
+        "src/en/grimscans",
+        "src/en/kaizenscan",
+        "src/en/kewnscans",
+        "src/en/kitsunedawn",
+        "src/en/lunatoons",
+        "src/en/meitoon",
+        "src/en/mistscans",
+        "src/en/nyanukafe",
+        "src/en/ritharscans",
+        "src/en/sirenscans",
+        "src/en/timelesstoons",
+        "src/en/writerscans"
+      ],
+      "upstream_ref": "36b742c6656364358d0da3b154fbe6173e06580f"
     },
     "madara": {
       "patch_base": "8d597e1bdbb0d9d961d941128703eaeb4bc8d1e3",
@@ -235,6 +283,7 @@
         "src/tr/milasub",
         "src/tr/mindafansub",
         "src/tr/niverafansub",
+        "src/tr/nonafansub",
         "src/tr/opiatoon",
         "src/tr/outcatsscans",
         "src/tr/ruyamanga",
@@ -260,7 +309,16 @@
         "src/vi/truyentuoitho",
         "src/zh/bakamh"
       ],
-      "upstream_ref": "c0dca8a2a9865bb4a52a089fbd5ca4bdc5ed9948"
+      "upstream_ref": "36b742c6656364358d0da3b154fbe6173e06580f"
+    },
+    "mangotheme": {
+      "patch_base": "c0dca8a2a9865bb4a52a089fbd5ca4bdc5ed9948",
+      "reason": "incompatible dependent selector: src/pt/bladetoons",
+      "units": [
+        "src/pt/bladetoons",
+        "src/pt/imperiodabritannia"
+      ],
+      "upstream_ref": "36b742c6656364358d0da3b154fbe6173e06580f"
     }
   }
 }

@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "HipercooL"
-    versionCode = 55
+    versionCode = 56
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
     theme = "hiper"
 
     source {

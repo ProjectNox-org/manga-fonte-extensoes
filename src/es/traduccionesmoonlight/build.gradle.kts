@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Traducciones Moonlight"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
     theme = "moonlighttl"
 
     source {

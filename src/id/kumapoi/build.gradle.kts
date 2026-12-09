@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "KumaPoi"
-    versionCode = 5
+    versionCode = 6
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
     theme = "mangathemesia"
 
     source {

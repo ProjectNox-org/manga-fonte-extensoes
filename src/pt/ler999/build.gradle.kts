@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Ler 999"
-    versionCode = 1
+    versionCode = 2
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
     theme = "zeistmanga"
 
     source {

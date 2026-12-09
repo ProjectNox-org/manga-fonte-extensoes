@@ -7,9 +7,8 @@ plugins {
 keiyoushi {
     name = "Oblivion Scans"
     theme = "duckscans"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
 
     source {
         lang = "tr"

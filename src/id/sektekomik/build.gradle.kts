@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Sekte Komik"
-    versionCode = 28
+    versionCode = 29
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
     theme = "colorlibanime"
 
     source {

@@ -7,9 +7,8 @@ plugins {
 keiyoushi {
     name = "Rosyscans"
     theme = "mangathemesia"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
 
     source {
         baseUrl = "https://rosyscans.com"

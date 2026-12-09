@@ -7,9 +7,8 @@ plugins {
 keiyoushi {
     name = "Emperor Scan"
     theme = "imperiomanhwa"
-    versionCode = 70
+    versionCode = 71
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
 
     source {
         lang = "es"

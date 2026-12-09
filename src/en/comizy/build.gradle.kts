@@ -6,10 +6,9 @@ plugins {
 
 keiyoushi {
     name = "Comizy"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.MIXED
     theme = "mangak"
-    libVersion = "1.6"
 
     source {
         lang = "en"

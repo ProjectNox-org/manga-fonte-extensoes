@@ -7,9 +7,8 @@ plugins {
 keiyoushi {
     name = "UnderTranslations"
     theme = "mangathemesia"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
 
     source {
         baseUrl = "https://undertranslations.com"

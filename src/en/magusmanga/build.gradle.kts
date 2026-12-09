@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Magus Manga"
-    versionCode = 46
+    versionCode = 47
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
     theme = "iken"
 
     source {

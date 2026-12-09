@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Qi Scans"
-    versionCode = 25
+    versionCode = 26
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
     theme = "ezmanhwa"
 
     source {

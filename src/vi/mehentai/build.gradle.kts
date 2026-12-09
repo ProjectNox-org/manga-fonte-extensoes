@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "MeHentai"
-    versionCode = 7
+    versionCode = 8
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
     theme = "manhwaz"
 
     source {

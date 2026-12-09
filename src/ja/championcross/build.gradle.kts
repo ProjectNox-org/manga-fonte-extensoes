@@ -7,9 +7,8 @@ plugins {
 keiyoushi {
     name = "Champion Cross"
     pkgName = "ja.mangacross"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
     theme = "comiciviewer"
 
     source {

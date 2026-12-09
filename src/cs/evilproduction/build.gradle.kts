@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Evil production"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.NSFW // or MIXED, please confirm
-    libVersion = "1.6"
     theme = "mangathemesia"
 
     source {

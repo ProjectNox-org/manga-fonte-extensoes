@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Zenon"
-    versionCode = 1
+    versionCode = 2
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
     theme = "gigaviewer"
 
     source {
