@@ -21,8 +21,9 @@ DEFERRED_MIGRATIONS_FILE = Path(".github/sync-deferred-migrations.json")
 DEFERRED_INCOMPATIBILITIES_FILE = Path(".github/sync-deferred-incompatibilities.json")
 PARKED_UNITS_FILE = Path(".github/sync-parked-units.json")
 FAILURE_SIGNATURES_FILE = Path(".github/sync-failure-signatures.json")
-# Upstream sources already migrated to the new Keiyoushi source API cannot
-# compile against this fork's frozen core, so they are parked (never merged).
+# Upstream sources migrated to the new Keiyoushi source API. The fork core ships
+# keiyoushi.source.model since the 2026-12 core migration, so these units compile
+# here and must no longer be parked (parking freezes them forever).
 NEW_API_SIGNALS = (
     "keiyoushi.source.model",
     "getPopularMangaList",
@@ -654,12 +655,17 @@ def write_parked_units(parked: dict[str, dict[str, object]]) -> bool:
     return True
 
 
+CORE_SUPPORTS_NEW_API = True
+
+
 def detect_parked_units(
     units: list[str],
     upstream_ref: str,
     protected: set[str] | None = None,
 ) -> dict[str, dict[str, object]]:
     """Return units whose upstream sources require the new API (kept at local version)."""
+    if CORE_SUPPORTS_NEW_API:
+        return {}
     protected = protected or set()
     detected_sha = git("rev-parse", upstream_ref).strip()
     parked: dict[str, dict[str, object]] = {}
@@ -686,6 +692,14 @@ def reconcile_parked_registry(
     newly_parked: dict[str, dict[str, object]],
 ) -> bool:
     """Merge detected parks idempotently and drop entries no longer incompatible."""
+    if CORE_SUPPORTS_NEW_API:
+        registry = load_parked_units()
+        if registry:
+            print(f"UNPARK_ALL: core supports the new Keiyoushi API, releasing {len(registry)} unit(s).")
+            write_parked_units({})
+            git("add", "--", str(PARKED_UNITS_FILE))
+            return True
+        return False
     registry = load_parked_units()
     registry.update(newly_parked)
     for unit in list(registry):
