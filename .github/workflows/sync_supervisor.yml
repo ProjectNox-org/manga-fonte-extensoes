@@ -59,3 +59,28 @@ jobs:
             gh workflow run sync_upstream.yml -R "$REPO" -f trigger_source=heartbeat
             echo "REVIVED sync chain (conclusion=$conc age=${age}s)"
           fi
+      # Novel has no PAT, so its own workflow_run events are suppressed; this
+      # chain watches it using an existing token and keeps recovery GitHub-native.
+      - name: Revive novel chain if stalled
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_PAT || secrets.BOT_PAT || github.token }}
+        run: |
+          set -uo pipefail
+          N=ProjectNox-org/novel-fonte-extensoes
+          if ! q=$(gh run list -R "$N" --workflow sync_upstream.yml --status queued -L 5 --json databaseId --jq length 2>&1); then
+            echo "NOVEL_SCOPE_ERR: $q"; exit 0
+          fi
+          r=$(gh run list -R "$N" --workflow sync_upstream.yml --status in_progress -L 5 --json databaseId --jq length)
+          if [ $((q + r)) -gt 0 ]; then
+            echo "NOVEL_ACTIVE=$((q + r))"; exit 0
+          fi
+          last=$(gh run list -R "$N" --workflow sync_upstream.yml -L1 --json conclusion,createdAt --jq '.[0]')
+          conc=$(printf '%s' "$last" | jq -r '.conclusion // "unknown"')
+          created=$(printf '%s' "$last" | jq -r '.createdAt')
+          age=$(( $(date +%s) - $(date -d "$created" +%s) ))
+          echo "NOVEL_LAST conclusion=$conc age=${age}s"
+          if [ "$conc" = "failure" ] || [ "$conc" = "cancelled" ] || [ "$age" -gt 2700 ]; then
+            gh workflow run sync_upstream.yml -R "$N" --ref main
+            echo "REVIVED novel chain (conclusion=$conc age=${age}s)"
+          fi
