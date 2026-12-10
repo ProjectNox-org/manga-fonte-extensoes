@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Kaizen Scan"
-    versionCode = 2
+    versionCode = 3
     contentWarning = ContentWarning.NSFW
     theme = "keyoapp"
 

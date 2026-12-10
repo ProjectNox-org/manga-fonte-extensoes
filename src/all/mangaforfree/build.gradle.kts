@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "MangaForFree.net"
-    versionCode = 5
+    versionCode = 6
     contentWarning = ContentWarning.NSFW
     theme = "madara"
 

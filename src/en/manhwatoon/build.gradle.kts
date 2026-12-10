@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Manhwa Toon"
-    versionCode = 5
+    versionCode = 6
     contentWarning = ContentWarning.MIXED
     theme = "madara"
 

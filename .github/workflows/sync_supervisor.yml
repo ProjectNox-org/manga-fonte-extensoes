@@ -25,7 +25,7 @@ jobs:
     steps:
       - name: Revive sync chain if no successor exists
         env:
-          GH_TOKEN: ${{ secrets.SYNC_PAT || secrets.BOT_PAT || github.token }}
+          GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
