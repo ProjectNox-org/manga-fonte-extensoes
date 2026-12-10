@@ -9,7 +9,16 @@
         "src/pt/mangasbrasuka",
         "src/pt/mugiwarasoficial"
       ],
-      "upstream_ref": "36b742c6656364358d0da3b154fbe6173e06580f"
+      "upstream_ref": "63529618ed3ade0065a03adca950abb17e1c51f6"
+    },
+    "dm5": {
+      "patch_base": "36b742c6656364358d0da3b154fbe6173e06580f",
+      "reason": "incompatible dependent selector: src/zh/dm5",
+      "units": [
+        "src/zh/dm5",
+        "src/zh/jisumanhua"
+      ],
+      "upstream_ref": "63529618ed3ade0065a03adca950abb17e1c51f6"
     },
     "initmanga": {
       "patch_base": "c0dca8a2a9865bb4a52a089fbd5ca4bdc5ed9948",
@@ -27,7 +36,7 @@
         "src/vi/meosss",
         "src/vi/sangchanhteam"
       ],
-      "upstream_ref": "36b742c6656364358d0da3b154fbe6173e06580f"
+      "upstream_ref": "63529618ed3ade0065a03adca950abb17e1c51f6"
     },
     "keyoapp": {
       "patch_base": "c0dca8a2a9865bb4a52a089fbd5ca4bdc5ed9948",
@@ -50,7 +59,7 @@
         "src/en/timelesstoons",
         "src/en/writerscans"
       ],
-      "upstream_ref": "36b742c6656364358d0da3b154fbe6173e06580f"
+      "upstream_ref": "63529618ed3ade0065a03adca950abb17e1c51f6"
     },
     "madara": {
       "patch_base": "8d597e1bdbb0d9d961d941128703eaeb4bc8d1e3",
@@ -302,7 +311,17 @@
         "src/vi/truyentuoitho",
         "src/zh/bakamh"
       ],
-      "upstream_ref": "36b742c6656364358d0da3b154fbe6173e06580f"
+      "upstream_ref": "63529618ed3ade0065a03adca950abb17e1c51f6"
+    },
+    "mangak": {
+      "patch_base": "36b742c6656364358d0da3b154fbe6173e06580f",
+      "reason": "add/delete conflict: lib-multisrc/mangak/src/eu/kanade/tachiyomi/multisrc/mangak/MangaKDto.kt",
+      "units": [
+        "src/en/comizy",
+        "src/en/mangabuddy",
+        "src/en/toonilyme"
+      ],
+      "upstream_ref": "63529618ed3ade0065a03adca950abb17e1c51f6"
     },
     "mangotheme": {
       "patch_base": "c0dca8a2a9865bb4a52a089fbd5ca4bdc5ed9948",
@@ -311,7 +330,20 @@
         "src/pt/bladetoons",
         "src/pt/imperiodabritannia"
       ],
-      "upstream_ref": "36b742c6656364358d0da3b154fbe6173e06580f"
+      "upstream_ref": "63529618ed3ade0065a03adca950abb17e1c51f6"
+    },
+    "vinetheme": {
+      "patch_base": "36b742c6656364358d0da3b154fbe6173e06580f",
+      "reason": "functional conflict: lib-multisrc/vinetheme/src/eu/kanade/tachiyomi/multisrc/vinetheme/Dto.kt",
+      "units": [
+        "src/en/divascans",
+        "src/en/drakescans",
+        "src/en/elftoon",
+        "src/en/kaynscans",
+        "src/en/noveldex",
+        "src/en/valirscans"
+      ],
+      "upstream_ref": "63529618ed3ade0065a03adca950abb17e1c51f6"
     }
   }
 }

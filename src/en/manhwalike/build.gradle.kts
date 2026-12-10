@@ -6,12 +6,11 @@ plugins {
 
 keiyoushi {
     name = "Manhwalike"
-    versionCode = 2
+    versionCode = 3
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
 
     source {
         lang = "en"
-        baseUrl = "https://manhwalike.com"
+        baseUrl = "https://manhwato.com"
     }
 }
