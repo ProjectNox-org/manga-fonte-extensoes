@@ -1,14 +1,14 @@
 {
   "incompatibilities": {
     "src/en/alphamanga": {
-      "attempts": 1,
+      "attempts": 2,
       "cause": "Unresolved reference 'setMobileUserAgent'.",
-      "compilation_evidence": "e: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/en/alphamanga/src/eu/kanade/tachiyomi/extension/en/alphamanga/AlphaManga.kt:12:26 Unresolved reference 'setDesktopUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/en/alphamanga/src/eu/kanade/tachiyomi/extension/en/alphamanga/AlphaManga.kt:13:26 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/en/alphamanga/src/eu/kanade/tachiyomi/extension/en/alphamanga/AlphaManga.kt:102:10 Unresolved reference 'setDesktopUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/en/alphamanga/src/eu/kanade/tachiyomi/extension/en/alphamanga/AlphaManga.kt:107:10 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/ikmmh/src/eu/kanade/tachiyomi/extension/zh/ikmmh/Ikmmh.kt:9:26 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/ikmmh/src/eu/kanade/tachiyomi/extension/zh/ikmmh/Ikmmh.kt:37:72 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/tencentcomics/src/eu/kanade/tachiyomi/extension/zh/tencentcomics/TencentComics.kt:11:26 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/tencentcomics/src/eu/kanade/tachiyomi/extension/zh/tencentcomics/TencentComics.kt:36:10 Unresolved reference 'setMobileUserAgent'.",
+      "compilation_evidence": "e: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/ikmmh/src/eu/kanade/tachiyomi/extension/zh/ikmmh/Ikmmh.kt:9:26 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/ikmmh/src/eu/kanade/tachiyomi/extension/zh/ikmmh/Ikmmh.kt:37:72 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/tencentcomics/src/eu/kanade/tachiyomi/extension/zh/tencentcomics/TencentComics.kt:11:26 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/tencentcomics/src/eu/kanade/tachiyomi/extension/zh/tencentcomics/TencentComics.kt:36:10 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/en/alphamanga/src/eu/kanade/tachiyomi/extension/en/alphamanga/AlphaManga.kt:12:26 Unresolved reference 'setDesktopUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/en/alphamanga/src/eu/kanade/tachiyomi/extension/en/alphamanga/AlphaManga.kt:13:26 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/en/alphamanga/src/eu/kanade/tachiyomi/extension/en/alphamanga/AlphaManga.kt:102:10 Unresolved reference 'setDesktopUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/en/alphamanga/src/eu/kanade/tachiyomi/extension/en/alphamanga/AlphaManga.kt:107:10 Unresolved reference 'setMobileUserAgent'.",
       "dependencies": [
         ":core"
       ],
       "incompatibility_type": "API_SIGNATURE_MISMATCH",
-      "last_attempt_at": "2026-12-10T18:26:43.973621+00:00",
+      "last_attempt_at": "2026-12-10T18:36:53.552203+00:00",
       "last_functional_version": {
         "android_code": 106004,
         "lib": "1.6",
@@ -16,19 +16,19 @@
         "raw": 4
       },
       "module": "src/en/alphamanga",
-      "next_attempt_at": "2026-12-10T18:41:43.973646+00:00",
+      "next_attempt_at": "2026-12-10T18:51:53.552219+00:00",
       "recovery_state": "DEFERRED_INCOMPATIBLE",
       "upstream_commit": "63529618ed"
     },
     "src/zh/ikmmh": {
-      "attempts": 1,
+      "attempts": 2,
       "cause": "Unresolved reference 'setMobileUserAgent'.",
-      "compilation_evidence": "e: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/en/alphamanga/src/eu/kanade/tachiyomi/extension/en/alphamanga/AlphaManga.kt:13:26 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/en/alphamanga/src/eu/kanade/tachiyomi/extension/en/alphamanga/AlphaManga.kt:107:10 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/ikmmh/src/eu/kanade/tachiyomi/extension/zh/ikmmh/Ikmmh.kt:9:26 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/ikmmh/src/eu/kanade/tachiyomi/extension/zh/ikmmh/Ikmmh.kt:37:72 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/tencentcomics/src/eu/kanade/tachiyomi/extension/zh/tencentcomics/TencentComics.kt:11:26 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/tencentcomics/src/eu/kanade/tachiyomi/extension/zh/tencentcomics/TencentComics.kt:36:10 Unresolved reference 'setMobileUserAgent'.",
+      "compilation_evidence": "e: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/ikmmh/src/eu/kanade/tachiyomi/extension/zh/ikmmh/Ikmmh.kt:9:26 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/ikmmh/src/eu/kanade/tachiyomi/extension/zh/ikmmh/Ikmmh.kt:37:72 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/tencentcomics/src/eu/kanade/tachiyomi/extension/zh/tencentcomics/TencentComics.kt:11:26 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/tencentcomics/src/eu/kanade/tachiyomi/extension/zh/tencentcomics/TencentComics.kt:36:10 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/en/alphamanga/src/eu/kanade/tachiyomi/extension/en/alphamanga/AlphaManga.kt:13:26 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/en/alphamanga/src/eu/kanade/tachiyomi/extension/en/alphamanga/AlphaManga.kt:107:10 Unresolved reference 'setMobileUserAgent'.",
       "dependencies": [
         ":core"
       ],
       "incompatibility_type": "API_SIGNATURE_MISMATCH",
-      "last_attempt_at": "2026-12-10T18:26:44.889938+00:00",
+      "last_attempt_at": "2026-12-10T18:36:51.562662+00:00",
       "last_functional_version": {
         "android_code": 106003,
         "lib": "1.6",
@@ -36,19 +36,19 @@
         "raw": 3
       },
       "module": "src/zh/ikmmh",
-      "next_attempt_at": "2026-12-10T18:41:44.889953+00:00",
+      "next_attempt_at": "2026-12-10T18:51:51.562687+00:00",
       "recovery_state": "DEFERRED_INCOMPATIBLE",
       "upstream_commit": "63529618ed"
     },
     "src/zh/kaobeimanhua": {
-      "attempts": 1,
+      "attempts": 2,
       "cause": "Unresolved reference 'setDesktopUserAgent'.",
-      "compilation_evidence": "e: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/en/alphamanga/src/eu/kanade/tachiyomi/extension/en/alphamanga/AlphaManga.kt:12:26 Unresolved reference 'setDesktopUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/en/alphamanga/src/eu/kanade/tachiyomi/extension/en/alphamanga/AlphaManga.kt:102:10 Unresolved reference 'setDesktopUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/kaobeimanhua/src/eu/kanade/tachiyomi/extension/zh/kaobeimanhua/Kaobeimanhua.kt:9:26 Unresolved reference 'setDesktopUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/kaobeimanhua/src/eu/kanade/tachiyomi/extension/zh/kaobeimanhua/Kaobeimanhua.kt:132:10 Unresolved reference 'setDesktopUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/tencentcomics/src/eu/kanade/tachiyomi/extension/zh/tencentcomics/TencentComics.kt:10:26 Unresolved reference 'setDesktopUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/tencentcomics/src/eu/kanade/tachiyomi/extension/zh/tencentcomics/TencentComics.kt:33:72 Unresolved reference 'setDesktopUserAgent'.",
+      "compilation_evidence": "e: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/tencentcomics/src/eu/kanade/tachiyomi/extension/zh/tencentcomics/TencentComics.kt:10:26 Unresolved reference 'setDesktopUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/tencentcomics/src/eu/kanade/tachiyomi/extension/zh/tencentcomics/TencentComics.kt:33:72 Unresolved reference 'setDesktopUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/kaobeimanhua/src/eu/kanade/tachiyomi/extension/zh/kaobeimanhua/Kaobeimanhua.kt:9:26 Unresolved reference 'setDesktopUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/kaobeimanhua/src/eu/kanade/tachiyomi/extension/zh/kaobeimanhua/Kaobeimanhua.kt:132:10 Unresolved reference 'setDesktopUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/en/alphamanga/src/eu/kanade/tachiyomi/extension/en/alphamanga/AlphaManga.kt:12:26 Unresolved reference 'setDesktopUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/en/alphamanga/src/eu/kanade/tachiyomi/extension/en/alphamanga/AlphaManga.kt:102:10 Unresolved reference 'setDesktopUserAgent'.",
       "dependencies": [
         ":core"
       ],
       "incompatibility_type": "API_SIGNATURE_MISMATCH",
-      "last_attempt_at": "2026-12-10T18:26:45.782979+00:00",
+      "last_attempt_at": "2026-12-10T18:36:52.890196+00:00",
       "last_functional_version": {
         "android_code": 106002,
         "lib": "1.6",
@@ -56,19 +56,19 @@
         "raw": 2
       },
       "module": "src/zh/kaobeimanhua",
-      "next_attempt_at": "2026-12-10T18:41:45.782996+00:00",
+      "next_attempt_at": "2026-12-10T18:51:52.890212+00:00",
       "recovery_state": "DEFERRED_INCOMPATIBLE",
       "upstream_commit": "63529618ed"
     },
     "src/zh/tencentcomics": {
-      "attempts": 1,
+      "attempts": 2,
       "cause": "Unresolved reference 'setMobileUserAgent'.",
-      "compilation_evidence": "e: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/en/alphamanga/src/eu/kanade/tachiyomi/extension/en/alphamanga/AlphaManga.kt:13:26 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/en/alphamanga/src/eu/kanade/tachiyomi/extension/en/alphamanga/AlphaManga.kt:107:10 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/ikmmh/src/eu/kanade/tachiyomi/extension/zh/ikmmh/Ikmmh.kt:9:26 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/ikmmh/src/eu/kanade/tachiyomi/extension/zh/ikmmh/Ikmmh.kt:37:72 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/tencentcomics/src/eu/kanade/tachiyomi/extension/zh/tencentcomics/TencentComics.kt:10:26 Unresolved reference 'setDesktopUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/tencentcomics/src/eu/kanade/tachiyomi/extension/zh/tencentcomics/TencentComics.kt:11:26 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/tencentcomics/src/eu/kanade/tachiyomi/extension/zh/tencentcomics/TencentComics.kt:33:72 Unresolved reference 'setDesktopUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/tencentcomics/src/eu/kanade/tachiyomi/extension/zh/tencentcomics/TencentComics.kt:36:10 Unresolved reference 'setMobileUserAgent'.",
+      "compilation_evidence": "e: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/ikmmh/src/eu/kanade/tachiyomi/extension/zh/ikmmh/Ikmmh.kt:9:26 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/ikmmh/src/eu/kanade/tachiyomi/extension/zh/ikmmh/Ikmmh.kt:37:72 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/tencentcomics/src/eu/kanade/tachiyomi/extension/zh/tencentcomics/TencentComics.kt:10:26 Unresolved reference 'setDesktopUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/tencentcomics/src/eu/kanade/tachiyomi/extension/zh/tencentcomics/TencentComics.kt:11:26 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/tencentcomics/src/eu/kanade/tachiyomi/extension/zh/tencentcomics/TencentComics.kt:33:72 Unresolved reference 'setDesktopUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/zh/tencentcomics/src/eu/kanade/tachiyomi/extension/zh/tencentcomics/TencentComics.kt:36:10 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/en/alphamanga/src/eu/kanade/tachiyomi/extension/en/alphamanga/AlphaManga.kt:13:26 Unresolved reference 'setMobileUserAgent'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/en/alphamanga/src/eu/kanade/tachiyomi/extension/en/alphamanga/AlphaManga.kt:107:10 Unresolved reference 'setMobileUserAgent'.",
       "dependencies": [
         ":core"
       ],
       "incompatibility_type": "API_SIGNATURE_MISMATCH",
-      "last_attempt_at": "2026-12-10T18:26:46.680665+00:00",
+      "last_attempt_at": "2026-12-10T18:36:52.225274+00:00",
       "last_functional_version": {
         "android_code": 106002,
         "lib": "1.6",
@@ -76,7 +76,7 @@
         "raw": 2
       },
       "module": "src/zh/tencentcomics",
-      "next_attempt_at": "2026-12-10T18:41:46.680679+00:00",
+      "next_attempt_at": "2026-12-10T18:51:52.225305+00:00",
       "recovery_state": "DEFERRED_INCOMPATIBLE",
       "upstream_commit": "63529618ed"
     }
