@@ -1,4 +1,4 @@
-name: CI
+name: Build and Publish Plugins v2
 
 on:
   push:
