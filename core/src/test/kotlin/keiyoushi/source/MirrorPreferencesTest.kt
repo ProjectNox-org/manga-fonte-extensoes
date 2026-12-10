@@ -77,7 +77,6 @@ class MirrorPreferencesTest {
         assertEquals(defaults.asList(), legacy.mirrors)
         assertEquals("https://b1.example", legacy.baseUrl)
     }
-
 }
 
 /** [SharedPreferences] kept in memory. */
