@@ -11,16 +11,9 @@
       ],
       "upstream_ref": "36b742c6656364358d0da3b154fbe6173e06580f"
     },
-    "hentaithai": {
-      "units": [
-        "src/th/hentaithaicom",
-        "src/th/hentaithainet"
-      ],
-      "upstream_ref": "upstream/main"
-    },
     "initmanga": {
       "patch_base": "c0dca8a2a9865bb4a52a089fbd5ca4bdc5ed9948",
-      "reason": "incompatible dependent selector: src/en/mangadrama",
+      "reason": "functional conflict: lib-multisrc/initmanga/src/eu/kanade/tachiyomi/multisrc/initmanga/Dto.kt",
       "units": [
         "src/en/mangadrama",
         "src/en/mgreadio",
@@ -38,7 +31,7 @@
     },
     "keyoapp": {
       "patch_base": "c0dca8a2a9865bb4a52a089fbd5ca4bdc5ed9948",
-      "reason": "incompatible dependent selector: src/en/artlapsa",
+      "reason": "functional conflict: lib-multisrc/keyoapp/src/eu/kanade/tachiyomi/multisrc/keyoapp/KeyoappV2.kt",
       "units": [
         "src/en/artlapsa",
         "src/en/asmotoon",
@@ -313,7 +306,7 @@
     },
     "mangotheme": {
       "patch_base": "c0dca8a2a9865bb4a52a089fbd5ca4bdc5ed9948",
-      "reason": "incompatible dependent selector: src/pt/bladetoons",
+      "reason": "functional conflict: lib-multisrc/mangotheme/src/eu/kanade/tachiyomi/multisrc/mangotheme/MangoThemeDTO.kt",
       "units": [
         "src/pt/bladetoons",
         "src/pt/imperiodabritannia"
