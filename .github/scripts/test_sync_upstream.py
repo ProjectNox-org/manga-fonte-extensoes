@@ -3231,7 +3231,10 @@ class ParkIncompatibleUnitsTest(GitFixture):
         def needs_new_api(unit_dir, ref=None):
             return ["getPopularMangaList"] if "newapi" in str(unit_dir) else []
 
-        with patch.object(sync_upstream, "unit_requires_new_api", side_effect=needs_new_api), patch.object(
+        # parking is disabled once the core ships the new API; force the legacy behaviour here
+        with patch.object(sync_upstream, "CORE_SUPPORTS_NEW_API", False), patch.object(
+            sync_upstream, "unit_requires_new_api", side_effect=needs_new_api
+        ), patch.object(
             sync_upstream, "effective_version_code", return_value=SimpleNamespace(name="1.6.3")
         ), patch.object(sync_upstream, "git", return_value="abc123\n"):
             parked = sync_upstream.detect_parked_units(
@@ -3266,7 +3269,9 @@ class ParkIncompatibleUnitsTest(GitFixture):
             }
         }
 
-        with patch.object(sync_upstream, "validate_affected_builds", return_value=None):
+        with patch.object(sync_upstream, "CORE_SUPPORTS_NEW_API", False), patch.object(
+            sync_upstream, "validate_affected_builds", return_value=None
+        ):
             result = sync_upstream.apply_units(
                 "upstream", [unit], set(), [], [], set(), {}, parked=parked,
             )
@@ -3278,7 +3283,9 @@ class ParkIncompatibleUnitsTest(GitFixture):
 
         # Re-running the reconcile is idempotent: one entry, same payload.
         before = Path(".github/sync-parked-units.json").read_text()
-        with patch.object(sync_upstream, "unit_requires_new_api", return_value=["getPopularMangaList"]):
+        with patch.object(sync_upstream, "CORE_SUPPORTS_NEW_API", False), patch.object(
+            sync_upstream, "unit_requires_new_api", return_value=["getPopularMangaList"]
+        ):
             sync_upstream.reconcile_parked_registry(parked)
         self.assertEqual(Path(".github/sync-parked-units.json").read_text(), before)
 
