@@ -10,7 +10,8 @@ Coordinates the 5-minute recursive pulse and the 15-minute watchdog cron:
    FAIL-CLOSED: if query fails, watchdog refuses to restart (WATCHDOG_ACTIVE_STATE_UNKNOWN=true).
 3. Pre-dispatch anti-split brain guard: queries GitHub API for other active runs before
    dispatching next pulse. If another run is queued/in_progress, skips dispatch (SKIPPED_ALREADY_ACTIVE).
-   FAIL-CLOSED: if query fails, heartbeat refuses to dispatch in the dark (SKIPPED_ACTIVE_STATE_UNKNOWN).
+   FAIL-OPEN: if querying active runs fails, dispatch a successor anyway;
+  concurrency (cancel-in-progress: false) serializes duplicates.
 4. Controlled retry backoff: retries dispatch up to 3 times (10s, 20s, 30s + jitter) with Retry-After respect.
 5. Error differentiation: distinguishes 401 (fatal auth) from 403/429 (rate limits) and 500/502/503 (server errors).
 6. Resilient continuity: optionally defers transient dispatch failures to the 15-min watchdog cron (--defer-transient).
@@ -446,18 +447,15 @@ def cmd_pulse_dispatch(args: argparse.Namespace) -> int:
     )
 
     if check_result.is_failed:
-        # FAIL-CLOSED: cannot confirm state, do NOT dispatch in the dark
+        # FAIL-OPEN: never leave the chain without a successor. Concurrency
+        # (cancel-in-progress: false) serializes a duplicate dispatch safely.
         err_msg = check_result.error or "Unknown active run query error"
-        err_type = check_result.error_type or classify_github_error(err_msg)[0]
 
         print(
             f"[Pulse Guard] Error: Failed to check active runs ({err_msg}). "
-            "Fail-closed: skipping dispatch to avoid split-brain duplication. Watchdog will recover if needed.",
+            "Fail-open: dispatching successor anyway; concurrency serializes duplicates.",
             file=sys.stderr,
         )
-
-        is_transient = err_type in ("RATE_LIMIT", "SERVER_ERROR") or "rate limit" in err_msg.lower()
-        can_defer = (getattr(args, "defer_transient", None) is True) and is_transient
 
         log_pulse_status(
             pulse_mode=pulse_mode,
@@ -468,17 +466,11 @@ def cmd_pulse_dispatch(args: argparse.Namespace) -> int:
             other_active_runs="UNKNOWN",
             next_pulse_required=True,
             trigger_attempt="NONE",
-            trigger_result="DEFERRED_TO_WATCHDOG" if can_defer else "SKIPPED_ACTIVE_STATE_UNKNOWN",
+            trigger_result="DISPATCH_WITH_UNKNOWN_STATE",
             watchdog_restart=watchdog_restart,
             watchdog_already_alive=False,
             watchdog_active_state_unknown=True if is_watchdog else None,
         )
-
-        if can_defer:
-            set_github_output("dispatch_result", "DEFERRED_TO_WATCHDOG")
-            print("[Pulse Guard] Active run check transient failure deferred to 15-minute watchdog cron. Exiting clean.", file=sys.stderr)
-            return 0
-        return 1
 
     if check_result.runs:
         print(f"[Pulse Guard] Pre-dispatch check detected active runs: {check_result.runs}. Skipping next pulse.")
@@ -574,12 +566,7 @@ def cmd_pulse_dispatch(args: argparse.Namespace) -> int:
                 print(f"[Pulse Guard] Backing off for {delay:.1f}s before retry...")
                 time.sleep(delay)
 
-    # All dispatch attempts exhausted
-    is_transient = last_err_type in ("RATE_LIMIT", "SERVER_ERROR") or any(
-        k in last_dispatch_err.lower() for k in ["500", "502", "503", "rate limit", "too many requests"]
-    )
-    can_defer = (getattr(args, "defer_transient", None) is True) and is_transient
-
+    # All dispatch attempts exhausted: fail loudly; the external watchdog revives the chain.
     print(f"[Pulse Guard] All dispatch attempts failed (last error: {last_dispatch_err})", file=sys.stderr)
     log_pulse_status(
         pulse_mode=pulse_mode,
@@ -590,15 +577,10 @@ def cmd_pulse_dispatch(args: argparse.Namespace) -> int:
         other_active_runs="0",
         next_pulse_required=True,
         trigger_attempt=str(max_attempts),
-        trigger_result="DEFERRED_TO_WATCHDOG" if can_defer else "FAILED",
+        trigger_result="DISPATCH_FAILED",
         watchdog_restart=watchdog_restart,
         watchdog_already_alive=False,
     )
-
-    if can_defer:
-        set_github_output("dispatch_result", "DEFERRED_TO_WATCHDOG")
-        print("[Pulse Guard] Dispatch failure deferred to 15-minute watchdog cron. Exiting clean.", file=sys.stderr)
-        return 0
 
     set_github_output("dispatch_result", "FAILED")
     return 1
