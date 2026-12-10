@@ -1,0 +1,14 @@
+{
+  "cause": "Build infrastructure validation failed (core): d.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/core/src/test/kotlin/keiyoushi/source/MirrorPreferencesTest.kt:75:13 No value passed for parameter 'defaultMirrors'.\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':core:compileDebugUnitTestKotlin' (registered by plugin 'com.android.internal.library').\n> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.btapi.BuildToolsApiCompilationWork\n   > Compilation error. See log for more details\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights from a Build Scan (powered by Develocity).\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1m 21s\n",
+  "code_sha": "aa6c00973344c00da98b6e96784c0157a87ee6a1",
+  "error_signature": "21f02dff5f4a7a556ce2f81f83000ff41294aaee1d801ac96bad368fa750a07d",
+  "failed_units": [
+    "core"
+  ],
+  "last_signature": "bd59a3ce3753421971053c68921886db4192e11178ef9697342cc8e27e01de7e",
+  "local_head": "aa6c00973344c00da98b6e96784c0157a87ee6a1",
+  "recorded_at": "2026-12-10T17:01:01.920379+00:00",
+  "skip_count": 0,
+  "state": "BLOCKED_STRUCTURAL",
+  "upstream_head": "63529618ed3ade0065a03adca950abb17e1c51f6"
+}
