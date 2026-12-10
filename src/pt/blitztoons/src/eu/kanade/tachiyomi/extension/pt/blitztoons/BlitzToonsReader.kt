@@ -643,3 +643,5 @@ internal suspend fun fetchPagesThroughWebView(chapterUrl: String, baseUrl: Strin
     if (captured.isNotEmpty()) pageListCache.put(chapterUrl, captured)
     return captured
 }
+
+// Chapters are read through the site reader in a hidden WebView when the CDN API is guarded.
