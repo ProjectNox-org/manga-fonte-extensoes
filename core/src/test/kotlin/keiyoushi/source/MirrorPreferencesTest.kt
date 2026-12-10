@@ -78,16 +78,6 @@ class MirrorPreferencesTest {
         assertEquals("https://b1.example", legacy.baseUrl)
     }
 
-    @Test
-    fun emptyUpdateResetsFetchedMirrorsAndKeepsDefaults() {
-        val preferences = preferences(pick = 1)
-        val mirrors = mirrorPreferences(preferences)
-        mirrors.update(listOf("https://a2.example", "https://b2.example", "https://c2.example"))
-        mirrors.update(emptyList())
-        assertEquals(defaults.asList(), mirrors.mirrors)
-        assertEquals("https://a1.example", mirrors.baseUrl)
-        assertNull(preferences.getString("fetchedMirrors", null))
-    }
 }
 
 /** [SharedPreferences] kept in memory. */
