@@ -20,14 +20,14 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.string
@@ -285,14 +285,14 @@ abstract class ArgosScan :
 
     // ============================== Popular ===============================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         if (!hasSession()) return loginCardPage()
         return client.get("$apiUrl/projects").parseAs<Projects>().toMangasPage()
     }
 
     // =============================== Latest ===============================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         if (!hasSession()) return loginCardPage()
         val projects = client.get("$apiUrl/projects").parseAs<Projects>().items
             .filter { !it.type.equals("Novel", ignoreCase = true) }
@@ -318,7 +318,7 @@ abstract class ArgosScan :
 
     // =========================== Manga Details ============================
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,

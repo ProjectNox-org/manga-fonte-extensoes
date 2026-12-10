@@ -2,13 +2,13 @@ package eu.kanade.tachiyomi.extension.pt.terceiroz
 
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.asJsoup
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -29,14 +29,14 @@ abstract class TerceiroZ : KeiSource() {
 
     override fun getChapterUrl(chapter: SChapter): String = chapter.url
 
-    override suspend fun getPopularManga(page: Int): MangasPage = client.get(
+    override suspend fun getPopularMangaList(page: Int): MangasPage = client.get(
         catalogUrl(page).newBuilder()
             .addQueryParameter("orderby", "meta_value_num")
             .addQueryParameter("meta_key", "views")
             .build(),
     ).asJsoup().toMangasPage(sortByViews = true)
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = client.get(catalogUrl(page)).asJsoup().toMangasPage()
+    override suspend fun getLatestMangaList(page: Int): MangasPage = client.get(catalogUrl(page)).asJsoup().toMangasPage()
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val url = baseUrl.toHttpUrl().newBuilder()
@@ -48,8 +48,8 @@ abstract class TerceiroZ : KeiSource() {
 
     override suspend fun getMangaByUrl(url: okhttp3.HttpUrl): SManga = parseMangaDetails(client.get(url).asJsoup(), url.toString())
 
-    override suspend fun fetchMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean) = client.get(getMangaUrl(manga)).asJsoup().let { doc ->
-        keiyoushi.source.SMangaUpdate(
+    override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean) = client.get(getMangaUrl(manga)).asJsoup().let { doc ->
+        keiyoushi.source.model.SMangaUpdate(
             if (fetchDetails) parseMangaDetails(doc, getMangaUrl(manga)) else manga,
             if (fetchChapters) listOf(chapterFromUrl(getMangaUrl(manga))) else chapters,
         )
@@ -64,10 +64,10 @@ abstract class TerceiroZ : KeiSource() {
             .firstOrNull { it.length > 30 && !it.contains("Ver mais", true) }
         return SManga.create().apply {
             this.title = title
-            thumbnail_url = cover
+            thumbnailUrl = cover
             this.description = description
             genre = doc.select(".post-tags a").joinToString { it.text().trim() }.ifBlank { null }
-            status = SManga.COMPLETED
+            status = SManga.Status.COMPLETED
             initialized = true
             setUrlWithoutDomain(url)
         }
@@ -76,7 +76,7 @@ abstract class TerceiroZ : KeiSource() {
     private fun chapterFromUrl(url: String) = SChapter.create().apply {
         this.url = url
         name = "Leitura completa"
-        chapter_number = 1f
+        chapterNumber = 1f
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
@@ -153,7 +153,7 @@ abstract class TerceiroZ : KeiSource() {
         return SManga.create().apply {
             this.url = url
             this.title = title
-            thumbnail_url = selectFirst("img.thumb")?.absUrl("src")
+            thumbnailUrl = selectFirst("img.thumb")?.absUrl("src")
         }
     }
 

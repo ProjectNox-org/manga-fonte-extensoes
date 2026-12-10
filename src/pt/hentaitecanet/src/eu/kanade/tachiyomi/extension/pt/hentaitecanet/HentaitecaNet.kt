@@ -1,15 +1,15 @@
 package eu.kanade.tachiyomi.extension.pt.hentaitecanet
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import kotlinx.serialization.json.JsonElement
 import okhttp3.Headers
@@ -43,7 +43,7 @@ abstract class HentaitecaNet : KeiSource() {
             .build()
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val path = if (page <= 1) "/obra/" else "/obra/page/$page/"
         val url = "$baseUrl$path".toHttpUrl().newBuilder()
             .addQueryParameter("m_orderby", "views")
@@ -53,7 +53,7 @@ abstract class HentaitecaNet : KeiSource() {
         return parseMangasPage(doc)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val path = if (page <= 1) "/obra/" else "/obra/page/$page/"
         val url = "$baseUrl$path".toHttpUrl().newBuilder()
             .addQueryParameter("m_orderby", "latest")
@@ -113,11 +113,11 @@ abstract class HentaitecaNet : KeiSource() {
             this.url = "/obra/$slug/"
         }
 
-        val update = fetchMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false)
+        val update = getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false)
         return update.manga()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -140,7 +140,7 @@ abstract class HentaitecaNet : KeiSource() {
             }
             val thumbnail = ogImage?.takeIf { it.isNotBlank() } ?: coverImg?.takeIf { it.isNotBlank() }
             if (thumbnail != null) {
-                manga.thumbnail_url = cleanThumbnail(thumbnail)
+                manga.thumbnailUrl = cleanThumbnail(thumbnail)
             }
 
             val descEl = doc.selectFirst("div.description-summary div.summary__content")
@@ -167,11 +167,11 @@ abstract class HentaitecaNet : KeiSource() {
 
             val statusText = doc.select(".post-content_item:contains(Status) .summary-content").text().trim()
             manga.status = when {
-                statusText.contains("Lançamento", ignoreCase = true) -> SManga.ONGOING
-                statusText.contains("Completo", ignoreCase = true) || statusText.contains("Completa", ignoreCase = true) -> SManga.COMPLETED
-                statusText.contains("Hiato", ignoreCase = true) || statusText.contains("Pausado", ignoreCase = true) -> SManga.ON_HIATUS
-                statusText.contains("Cancelado", ignoreCase = true) || statusText.contains("Cancelada", ignoreCase = true) -> SManga.CANCELLED
-                else -> SManga.UNKNOWN
+                statusText.contains("Lançamento", ignoreCase = true) -> SManga.Status.ONGOING
+                statusText.contains("Completo", ignoreCase = true) || statusText.contains("Completa", ignoreCase = true) -> SManga.Status.COMPLETED
+                statusText.contains("Hiato", ignoreCase = true) || statusText.contains("Pausado", ignoreCase = true) -> SManga.Status.ON_HIATUS
+                statusText.contains("Cancelado", ignoreCase = true) || statusText.contains("Cancelada", ignoreCase = true) -> SManga.Status.CANCELLED
+                else -> SManga.Status.UNKNOWN
             }
         }
 
@@ -236,7 +236,7 @@ abstract class HentaitecaNet : KeiSource() {
                 SManga.create().apply {
                     url = href.removePrefix(baseUrl).let { if (it.startsWith("/")) it else "/$it" }
                     title = rawTitle
-                    thumbnail_url = cleanThumbnail(coverImg)
+                    thumbnailUrl = cleanThumbnail(coverImg)
                 },
             )
         }
@@ -269,8 +269,8 @@ abstract class HentaitecaNet : KeiSource() {
                 SChapter.create().apply {
                     url = href.removePrefix(baseUrl).let { if (it.startsWith("/")) it else "/$it" }
                     name = nameText
-                    chapter_number = num
-                    date_upload = dateUpload
+                    chapterNumber = num
+                    this.dateUpload = dateUpload
                 },
             )
         }

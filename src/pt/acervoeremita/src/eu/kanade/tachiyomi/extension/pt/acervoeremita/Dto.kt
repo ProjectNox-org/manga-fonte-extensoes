@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.pt.acervoeremita
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.string
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.Serializable
@@ -21,7 +21,7 @@ class MangaDto(
     fun toSManga() = SManga.create().apply {
         url = workId.toString()
         title = this@MangaDto.title
-        thumbnail_url = coverUrl
+        thumbnailUrl = coverUrl
         genre = tagNames.joinToString()
         memo = buildJsonObject {
             put("slug", slug)
@@ -61,8 +61,8 @@ class ChapterDto(
 ) {
     fun toSChapter(manga: SManga) = SChapter.create().apply {
         name = this@ChapterDto.name
-        chapter_number = chapterNumber.toFloat()
-        date_upload = Instant.tryParse(releasedAt)
+        chapterNumber = chapterNumber.toFloat()
+        dateUpload = Instant.tryParse(releasedAt)
         url = chapterId.toString()
         memo = buildJsonObject {
             put("slug", manga.memo["slug"]!!.string)

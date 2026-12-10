@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.pt.mangaverde
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import kotlinx.serialization.Serializable
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -96,13 +96,13 @@ class MangaVerdeChapterDetailDto(
 fun MangaVerdeMangaDto.toSManga(): SManga = SManga.create().apply {
     this.url = "/manga/$slug"
     this.title = this@toSManga.title.trim()
-    this.thumbnail_url = cleanCoverUrl(coverUrl)
+    this.thumbnailUrl = cleanCoverUrl(coverUrl)
 }
 
 fun MangaVerdeMangaDto.toMangaDetails(): SManga = SManga.create().apply {
     this.url = "/manga/$slug"
     this.title = this@toMangaDetails.title.trim()
-    this.thumbnail_url = cleanCoverUrl(coverUrl)
+    this.thumbnailUrl = cleanCoverUrl(coverUrl)
     this.author = author?.trim()?.ifEmpty { null }
     this.artist = artist?.trim()?.ifEmpty { null }
     this.description = buildString {
@@ -142,19 +142,19 @@ fun MangaVerdeMangaDto.toMangaDetails(): SManga = SManga.create().apply {
     this.genre = genreNames.filter { it.isNotEmpty() }.distinct().joinToString(", ").ifEmpty { null }
 
     this.status = when (this@toMangaDetails.status?.uppercase()) {
-        "ONGOING" -> SManga.ONGOING
-        "COMPLETED" -> SManga.COMPLETED
-        "HIATUS" -> SManga.ON_HIATUS
-        "CANCELLED" -> SManga.CANCELLED
-        else -> SManga.UNKNOWN
+        "ONGOING" -> SManga.Status.ONGOING
+        "COMPLETED" -> SManga.Status.COMPLETED
+        "HIATUS" -> SManga.Status.ON_HIATUS
+        "CANCELLED" -> SManga.Status.CANCELLED
+        else -> SManga.Status.UNKNOWN
     }
 }
 
 fun MangaVerdeChapterDto.toSChapter(): SChapter = SChapter.create().apply {
     this.url = "/api/chapters/${id ?: ""}"
-    this.name = cleanChapterName(chapterNumber, chapterTitle)
-    this.chapter_number = chapterNumber?.toFloat() ?: -1f
-    this.date_upload = parseIsoDate(releaseDate ?: createdAt)
+    this.name = cleanChapterName(this@toSChapter.chapterNumber, chapterTitle)
+    this.chapterNumber = this@toSChapter.chapterNumber?.toFloat() ?: -1f
+    this.dateUpload = parseIsoDate(releaseDate ?: createdAt)
 }
 
 internal fun cleanChapterName(number: Double?, rawTitle: String?): String {

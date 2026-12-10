@@ -1,9 +1,9 @@
 package eu.kanade.tachiyomi.extension.pt.argosscan
 
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -45,14 +45,14 @@ class Project(
     fun toSManga() = SManga.create().apply {
         url = "/manga/$slug"
         title = this@Project.title
-        thumbnail_url = coverLatestUrl
+        thumbnailUrl = coverLatestUrl
         description = this@Project.description
         status = when (this@Project.status?.lowercase()) {
-            "completo" -> SManga.COMPLETED
-            "em lançamento" -> SManga.ONGOING
-            "em pausa" -> SManga.ON_HIATUS
-            "cancelado" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "completo" -> SManga.Status.COMPLETED
+            "em lançamento" -> SManga.Status.ONGOING
+            "em pausa" -> SManga.Status.ON_HIATUS
+            "cancelado" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
         author = authors.filter { it.role == null || it.role == "author" }
             .joinToString { it.name }
@@ -98,7 +98,7 @@ class Chapter(
     private val path: String? = null,
     private val content: String? = null,
     val status: String? = null,
-    @SerialName("chapter_number") val chapterNumber: Float? = null,
+    @SerialName("chapterNumber") val chapterNumber: Float? = null,
     @SerialName("volume_number") val volumeNumber: Int? = null,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("scheduled_at") val scheduledAt: String? = null,
@@ -131,7 +131,7 @@ class Chapter(
             append(chapterNumber?.toString()?.removeSuffix(".0") ?: "0")
             if (!this@Chapter.title.isNullOrBlank()) append(" - ${this@Chapter.title}")
         }.trim()
-        date_upload = (publishedAt ?: createdAt)?.let { Instant.tryParse(it) } ?: 0L
+        dateUpload = (publishedAt ?: createdAt)?.let { Instant.tryParse(it) } ?: 0L
     }
 }
 

@@ -2,15 +2,15 @@ package eu.kanade.tachiyomi.extension.pt.mangalivrelat
 
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import kotlinx.serialization.json.JsonElement
 import okhttp3.Headers
@@ -30,7 +30,7 @@ abstract class MangaLivreLat : KeiSource() {
     override fun Headers.Builder.configureHeaders() = add("Referer", "$baseUrl/")
 
     // ============================== Popular ================================
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val url = if (page == 1) {
             "$baseUrl/manga/?ordem=popular"
         } else {
@@ -44,7 +44,7 @@ abstract class MangaLivreLat : KeiSource() {
     }
 
     // ============================== Latest ================================
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val url = if (page == 1) {
             baseUrl
         } else {
@@ -63,7 +63,7 @@ abstract class MangaLivreLat : KeiSource() {
         val href = link.attr("abs:href")
         setUrlWithoutDomain(href)
         title = if (!cardTitle.isNullOrEmpty()) cardTitle else parseMangaTitleFromSlug(href)
-        thumbnail_url = el.selectFirst("img")?.attr("abs:src")?.let(::cleanThumbnailUrl)
+        thumbnailUrl = el.selectFirst("img")?.attr("abs:src")?.let(::cleanThumbnailUrl)
     }
 
     // ============================== Search ================================
@@ -115,11 +115,11 @@ abstract class MangaLivreLat : KeiSource() {
             else -> parseMangaTitleFromSlug(href)
         }
 
-        thumbnail_url = img?.attr("abs:src")?.let(::cleanThumbnailUrl)
+        thumbnailUrl = img?.attr("abs:src")?.let(::cleanThumbnailUrl)
     }
 
     // ============================== Details ================================
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -135,7 +135,7 @@ abstract class MangaLivreLat : KeiSource() {
                     title = if (own.isNotEmpty()) own else titleEl.text().trim()
                 }
                 document.selectFirst(".manga-cover-image, .manga-cover img")?.attr("abs:src")?.let {
-                    thumbnail_url = cleanThumbnailUrl(it)
+                    thumbnailUrl = cleanThumbnailUrl(it)
                 }
                 description = document.selectFirst(".synopsis-content")?.text()?.trim()
                 genre = document.select(".manga-tags .manga-tag").joinToString { it.text().trim() }
@@ -165,7 +165,7 @@ abstract class MangaLivreLat : KeiSource() {
             setUrlWithoutDomain(link.attr("abs:href"))
             val rawName = el.selectFirst(".chapter-number")?.text()?.trim() ?: link.text().trim()
             name = formatChapterName(rawName)
-            date_upload = parseRelativeDate(el.selectFirst(".chapter-date")?.text())
+            dateUpload = parseRelativeDate(el.selectFirst(".chapter-date")?.text())
         }
     }
 
@@ -196,11 +196,11 @@ internal fun formatChapterName(name: String): String = name
     .trim()
 
 internal fun parseStatus(status: String) = when (status) {
-    "Em Lançamento", "Em Andamento" -> SManga.ONGOING
-    "Completo" -> SManga.COMPLETED
-    "Cancelado" -> SManga.CANCELLED
-    "Pausado", "Hiato" -> SManga.ON_HIATUS
-    else -> SManga.UNKNOWN
+    "Em Lançamento", "Em Andamento" -> SManga.Status.ONGOING
+    "Completo" -> SManga.Status.COMPLETED
+    "Cancelado" -> SManga.Status.CANCELLED
+    "Pausado", "Hiato" -> SManga.Status.ON_HIATUS
+    else -> SManga.Status.UNKNOWN
 }
 
 internal fun parseRelativeDate(date: String?): Long {

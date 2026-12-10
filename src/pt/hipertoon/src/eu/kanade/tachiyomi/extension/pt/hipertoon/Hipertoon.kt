@@ -1,11 +1,11 @@
 package eu.kanade.tachiyomi.extension.pt.hipertoon
 
 import eu.kanade.tachiyomi.multisrc.hiper.Hiper
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.get
 import keiyoushi.utils.parseAs
 import kotlinx.serialization.Serializable
@@ -26,12 +26,12 @@ abstract class Hipertoon : Hiper() {
     private val maxRating: String
         get() = preferences.getString(MAX_RATING_PREF, MAX_RATING_DEFAULT) ?: MAX_RATING_DEFAULT
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val items = feed<TrendingDto>(TRENDING, page, TRENDING_LIMIT) { put("period", "day") }
         return MangasPage(items.map { it.toSManga(mangaPath) }, items.size >= TRENDING_LIMIT)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val items = feed<LatestDto>(LATEST, page, LATEST_LIMIT) { put("seriesType", "all") }
         return MangasPage(items.map { it.toSManga(mangaPath) }, items.size >= LATEST_LIMIT)
     }
@@ -100,13 +100,13 @@ private fun SManga.fill(
     mangaPath: String,
 ) = apply {
     this.title = title
-    thumbnail_url = cover
+    thumbnailUrl = cover
     this.status = when (status?.lowercase()) {
-        "ongoing", "releasing" -> SManga.ONGOING
-        "hiatus" -> SManga.ON_HIATUS
-        "cancelled" -> SManga.CANCELLED
-        "completed" -> SManga.COMPLETED
-        else -> SManga.UNKNOWN
+        "ongoing", "releasing" -> SManga.Status.ONGOING
+        "hiatus" -> SManga.Status.ON_HIATUS
+        "cancelled" -> SManga.Status.CANCELLED
+        "completed" -> SManga.Status.COMPLETED
+        else -> SManga.Status.UNKNOWN
     }
     url = "/$mangaPath/$slug"
     memo = buildJsonObject { put("mangaId", id) }

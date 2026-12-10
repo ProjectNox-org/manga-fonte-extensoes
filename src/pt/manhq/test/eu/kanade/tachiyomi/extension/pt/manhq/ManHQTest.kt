@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.extension.pt.manhq
 
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SManga
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -33,12 +33,12 @@ class ManHQTest {
 
     @Test
     fun testStatusMapping() {
-        assertEquals(SManga.ONGOING, parseStatus("releasing"))
-        assertEquals(SManga.ONGOING, parseStatus("ongoing"))
-        assertEquals(SManga.COMPLETED, parseStatus("completed"))
-        assertEquals(SManga.ON_HIATUS, parseStatus("hiatus"))
-        assertEquals(SManga.CANCELLED, parseStatus("cancelled"))
-        assertEquals(SManga.UNKNOWN, parseStatus("random_unknown"))
+        assertEquals(SManga.Status.ONGOING, parseStatus("releasing"))
+        assertEquals(SManga.Status.ONGOING, parseStatus("ongoing"))
+        assertEquals(SManga.Status.COMPLETED, parseStatus("completed"))
+        assertEquals(SManga.Status.ON_HIATUS, parseStatus("hiatus"))
+        assertEquals(SManga.Status.CANCELLED, parseStatus("cancelled"))
+        assertEquals(SManga.Status.UNKNOWN, parseStatus("random_unknown"))
     }
 
     @Test

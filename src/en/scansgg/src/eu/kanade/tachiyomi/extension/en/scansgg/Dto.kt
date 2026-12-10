@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.extension.en.scansgg
 
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.tryParseDateTime
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -33,17 +33,17 @@ class SeriesDto(
     fun toSManga(cdnUrl: String, tagsMap: Map<Int, String>? = null) = SManga.create().apply {
         url = id.toString()
         this.title = this@SeriesDto.title
-        thumbnail_url = cover?.let { "$cdnUrl/covers/$it" }
+        thumbnailUrl = cover?.let { "$cdnUrl/covers/$it" }
         if (tagsMap != null) {
             description = summary
             author = this@SeriesDto.author?.joinToString()
             artist = this@SeriesDto.artist?.joinToString()
             genre = tags?.mapNotNull { tagsMap[it] }?.joinToString()
             this.status = when (this@SeriesDto.status) {
-                1 -> SManga.ONGOING
-                2 -> SManga.COMPLETED
-                3, 4, 5 -> SManga.CANCELLED
-                else -> SManga.UNKNOWN
+                1 -> SManga.Status.ONGOING
+                2 -> SManga.Status.COMPLETED
+                3, 4, 5 -> SManga.Status.CANCELLED
+                else -> SManga.Status.UNKNOWN
             }
         }
     }
@@ -69,7 +69,7 @@ class ChapterDto(
                 append(title)
             }
         }
-        date_upload = dateFormat.tryParseDateTime(createdAt)
+        dateUpload = dateFormat.tryParseDateTime(createdAt)
         scanlator = group?.title
     }
 }

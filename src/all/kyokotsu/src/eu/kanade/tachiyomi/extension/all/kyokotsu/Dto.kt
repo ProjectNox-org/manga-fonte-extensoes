@@ -1,9 +1,9 @@
 package eu.kanade.tachiyomi.extension.all.kyokotsu
 
 import android.util.Base64
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.lib.i18n.Intl
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.string
 import keiyoushi.utils.stringOrNull
 import keiyoushi.utils.tryParse
@@ -98,7 +98,7 @@ class SearchMangaDto(
 ) {
     fun toSManga(lang: String, baseUrl: String): SManga = SManga.create().apply {
         url = slug
-        thumbnail_url = pickCover(lang, coverEn, cover).toProxy(baseUrl)
+        thumbnailUrl = pickCover(lang, coverEn, cover).toProxy(baseUrl)
         title = pickTitle(lang, titleEn, titleRu)
         memo = buildJsonObject {
             put("type", statusMap[type])
@@ -133,7 +133,7 @@ class FullMangaDto(
 ) {
     fun toSManga(lang: String, baseUrl: String, engGenres: Map<String, String> = emptyMap(), loc: Intl) = SManga.create().apply {
         url = slug
-        thumbnail_url = pickCover(lang, coverEn, cover).toProxy(baseUrl)
+        thumbnailUrl = pickCover(lang, coverEn, cover).toProxy(baseUrl)
         title = pickTitle(lang, titleEn, titleRu)
         author = pickLang(lang, authorEn, this@FullMangaDto.author)
         description = buildString {
@@ -157,17 +157,17 @@ class FullMangaDto(
         }.distinct().joinToString()
 
         status = when (this@FullMangaDto.status) {
-            "Онгоинг" -> SManga.ONGOING
-            "Выходит" -> SManga.ONGOING
-            "Продолжается" -> SManga.ONGOING
-            "Завершён" -> SManga.COMPLETED
-            "Закончен" -> SManga.COMPLETED
-            "Приостановлен" -> SManga.ON_HIATUS
-            "Лицензировано" -> SManga.LICENSED
+            "Онгоинг" -> SManga.Status.ONGOING
+            "Выходит" -> SManga.Status.ONGOING
+            "Продолжается" -> SManga.Status.ONGOING
+            "Завершён" -> SManga.Status.COMPLETED
+            "Закончен" -> SManga.Status.COMPLETED
+            "Приостановлен" -> SManga.Status.ON_HIATUS
+            "Лицензировано" -> SManga.Status.LICENSED
             // 1.7
             // "Анонс" -> SManga.UPCOMING
             // "Заброшен" -> SManga.DROPPED
-            else -> SManga.UNKNOWN
+            else -> SManga.Status.UNKNOWN
         }
 
         memo = buildJsonObject {
@@ -221,9 +221,9 @@ class ChapterDto(
             }
         }
 
-        chapter_number = num?.takeIf(String::isNotBlank)?.toFloatOrNull() ?: number.toFloatOrNull() ?: -1f
+        chapterNumber = num?.takeIf(String::isNotBlank)?.toFloatOrNull() ?: number.toFloatOrNull() ?: -1f
 
-        date_upload = date?.takeIf(String::isNotBlank)?.let {
+        dateUpload = date?.takeIf(String::isNotBlank)?.let {
             if (it.endsWith("Z")) {
                 Instant.tryParse(it)
             } else {

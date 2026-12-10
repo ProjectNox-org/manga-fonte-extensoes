@@ -83,7 +83,7 @@ class ShinigamiChapterListDto(
 class ShinigamiChapterListDataDto(
     @SerialName("release_date") val date: String = "",
     @SerialName("chapter_title") val title: String = "",
-    @SerialName("chapter_number") val name: Double,
+    @SerialName("chapterNumber") val name: Double,
     @SerialName("chapter_id") val chapterId: String,
 )
 

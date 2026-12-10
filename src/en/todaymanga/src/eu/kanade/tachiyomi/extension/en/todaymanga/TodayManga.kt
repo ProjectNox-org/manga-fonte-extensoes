@@ -3,16 +3,16 @@ package eu.kanade.tachiyomi.extension.en.todaymanga
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstance
 import keiyoushi.utils.tryParseDate
@@ -37,7 +37,7 @@ abstract class TodayManga : KeiSource() {
 
     // ============================== Popular ===============================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val document = client.get("$baseUrl/category/most-popular".addPage(page), Fetch.DOCUMENT).asJsoup()
         val mangaList = document.select("section > main > div.series-info").map { popularMangaFromElement(it) }
         val hasNextPage = document.selectFirst(".pagination > ul > li.active + li:has(a)") != null
@@ -46,13 +46,13 @@ abstract class TodayManga : KeiSource() {
 
     private fun popularMangaFromElement(element: Element): SManga = SManga.create().apply {
         setUrlWithoutDomain(element.selectFirst("a[href]")!!.attr("abs:href"))
-        thumbnail_url = element.selectFirst("img")!!.imgAttr()
+        thumbnailUrl = element.selectFirst("img")!!.imgAttr()
         title = element.selectFirst(".series-name")!!.text()
     }
 
     // =============================== Latest ===============================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val document = client.get("$baseUrl/category/recent".addPage(page), Fetch.DOCUMENT).asJsoup()
         val mangaList = document.select("ul.series > li").map { latestUpdatesFromElement(it) }
         val hasNextPage = document.selectFirst(".pagination > ul > li.active + li:has(a)") != null
@@ -64,7 +64,7 @@ abstract class TodayManga : KeiSource() {
         with(element.selectFirst("a[title][href]")!!) {
             setUrlWithoutDomain(attr("abs:href"))
         }
-        thumbnail_url = element.selectFirst("img")!!.imgAttr()
+        thumbnailUrl = element.selectFirst("img")!!.imgAttr()
     }
 
     // =============================== Search ===============================
@@ -120,7 +120,7 @@ abstract class TodayManga : KeiSource() {
         }
 
         return getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false)
-            .manga
+            .manga()
             .apply {
                 this.url = mangaUrl
                 initialized = true
@@ -139,7 +139,7 @@ abstract class TodayManga : KeiSource() {
 
     // =========================== Manga Updates ============================
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -150,7 +150,7 @@ abstract class TodayManga : KeiSource() {
         val manga = SManga.create().apply {
             with(document.selectFirst(".series-info")!!) {
                 title = selectFirst("h1")!!.text()
-                thumbnail_url = selectFirst("img")!!.imgAttr()
+                thumbnailUrl = selectFirst("img")!!.imgAttr()
                 genre = select("*[itemprop=genre] > a").joinToString { it.text() }
                 author = select("span[itemprop=author] > span").joinToString { it.text() }
                 status = selectFirst("*:containsOwn(Status) + *").parseStatus()
@@ -176,7 +176,7 @@ abstract class TodayManga : KeiSource() {
                 name = element.selectFirst("strong")?.text() ?: link.text()
 
                 val dateText = element.selectFirst("span.muted")?.text()
-                date_upload = when {
+                dateUpload = when {
                     dateText == null -> 0L
                     dateText.contains("ago") -> dateText.parseRelativeDate()
                     else -> dateFormat.tryParseDate(dateText)
@@ -187,10 +187,10 @@ abstract class TodayManga : KeiSource() {
         return SMangaUpdate(manga, chapters)
     }
 
-    private fun Element?.parseStatus(): Int = when (this?.text()?.lowercase()) {
-        "complete" -> SManga.COMPLETED
-        "on going" -> SManga.ONGOING
-        else -> SManga.UNKNOWN
+    private fun Element?.parseStatus(): SManga.Status = when (this?.text()?.lowercase()) {
+        "complete" -> SManga.Status.COMPLETED
+        "on going" -> SManga.Status.ONGOING
+        else -> SManga.Status.UNKNOWN
     }
 
     private fun String.parseRelativeDate(): Long {

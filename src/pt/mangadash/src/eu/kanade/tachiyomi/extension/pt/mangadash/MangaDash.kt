@@ -13,16 +13,16 @@ import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.applicationContext
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
@@ -214,13 +214,13 @@ abstract class MangaDash :
 
     // ============================== Popular ==============================
 
-    override suspend fun getPopularManga(page: Int) = getSearchMangaList(page, "", FilterList(SortFilter(1)))
+    override suspend fun getPopularMangaList(page: Int) = getSearchMangaList(page, "", FilterList(SortFilter(1)))
 
     // ============================== Latest ===============================
 
     // O site não ordena "Últimas Atualizações" por mangá (/api/mangas/list?sort=recentes mistura
     // obras recém-adicionadas): a seção é a lista de capítulos publicados em /capitulos.
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val document = client.get("$baseUrl/capitulos?page=$page", Fetch.DOCUMENT).asJsoup()
         val list = document.select(".chapters-grid .card-new")
             .mapNotNull { card ->
@@ -228,7 +228,7 @@ abstract class MangaDash :
                 SManga.create().apply {
                     title = link.text()
                     url = link.attr("href")
-                    thumbnail_url = card.selectFirst("img")?.absUrl("src")
+                    thumbnailUrl = card.selectFirst("img")?.absUrl("src")
                 }
             }
             // o mesmo mangá pode aparecer em dois capítulos seguidos
@@ -241,7 +241,7 @@ abstract class MangaDash :
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         if (url.pathSegments.count(String::isNotBlank) < 2) return null
 
-        return fetchMangaUpdate(
+        return getMangaUpdate(
             SManga.create().apply { this.url = url.encodedPath },
             emptyList(),
             true,
@@ -280,7 +280,7 @@ abstract class MangaDash :
 
     override val supportRelatedMangasBySearch = true
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -297,17 +297,17 @@ abstract class MangaDash :
     private fun mangaDetailsParse(document: Document) = SManga.create().apply {
         setUrlWithoutDomain(document.location())
         title = document.selectFirst(".neon-title")?.text()!!
-        thumbnail_url = document.selectFirst(".cover-3d img")?.attr("abs:src")
+        thumbnailUrl = document.selectFirst(".cover-3d img")?.attr("abs:src")
         author = document.selectFirst(".tag-author")?.text()
         genre = document.select(".manga-tags a.tag:not(.tag-author)").joinToString { it.text() }
         description = document.selectFirst(".manga-description")?.text()
 
         val statsText = document.select(".stats-row .stat-item").text()
         status = when {
-            statsText.contains("Lançamento", ignoreCase = true) -> SManga.ONGOING
-            statsText.contains("Concluído", ignoreCase = true) -> SManga.COMPLETED
-            statsText.contains("Hiato", ignoreCase = true) -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            statsText.contains("Lançamento", ignoreCase = true) -> SManga.Status.ONGOING
+            statsText.contains("Concluído", ignoreCase = true) -> SManga.Status.COMPLETED
+            statsText.contains("Hiato", ignoreCase = true) -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -317,13 +317,13 @@ abstract class MangaDash :
             url = element.attr("href")
             name = element.selectFirst(".chapter-title-group h4")?.text()!!
             val dateStr = element.selectFirst(".chapter-meta-info:has(.fa-calendar)")?.text()
-            date_upload = dateFormat.tryParseDate(dateStr)
+            dateUpload = dateFormat.tryParseDate(dateStr)
 
             // Extract chapter number for proper sorting fixing the website's alphabetical issue
-            chapter_number = name.substringAfter("Capítulo").trim().toFloatOrNull() ?: -1f
+            chapterNumber = name.substringAfter("Capítulo").trim().toFloatOrNull() ?: -1f
         }
     }.sortedWith(
-        compareByDescending<SChapter> { it.chapter_number }
+        compareByDescending<SChapter> { it.chapterNumber }
             .thenByDescending { it.name },
     )
 

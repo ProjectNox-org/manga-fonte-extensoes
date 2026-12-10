@@ -10,27 +10,23 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 class CustomUrlPreferences(
     private val preferences: SharedPreferences,
-    private val hardcodedUrl: String = "",
+    private val hardcodedUrl: String,
     private val title: String,
     private val dialogMessage: String,
-    defaultUrl: String = hardcodedUrl,
 ) : FetchableBaseUrl {
     private val prefBaseKey = "overrideBaseUrl"
     private val prefDefaultKey = "defaultBaseUrl"
     private val prefFetchedKey = "fetchedBaseUrl"
 
-    private val effectiveHardcodedUrl: String =
-        hardcodedUrl.ifEmpty { defaultUrl }
-
     private val defaultUrl: String
-        get() = preferences.getString(prefFetchedKey, null) ?: effectiveHardcodedUrl
+        get() = preferences.getString(prefFetchedKey, null) ?: hardcodedUrl
 
     init {
         val storedDefault = preferences.getString(prefDefaultKey, null)
-        if (storedDefault != effectiveHardcodedUrl) {
+        if (storedDefault != hardcodedUrl) {
             preferences.edit()
-                .putString(prefBaseKey, effectiveHardcodedUrl)
-                .putString(prefDefaultKey, effectiveHardcodedUrl)
+                .putString(prefBaseKey, hardcodedUrl)
+                .putString(prefDefaultKey, hardcodedUrl)
                 .remove(prefFetchedKey)
                 .apply()
         }

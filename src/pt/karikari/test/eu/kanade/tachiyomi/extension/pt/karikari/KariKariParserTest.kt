@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.extension.pt.karikari
 
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SManga
 import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,8 +36,8 @@ class KariKariParserTest {
         val enoh = MangaDto(slug = "enoh-k", titulo = "Enoh.K", status = "Finalizado")
 
         assertEquals("Sense Life", sense.titulo)
-        assertEquals(SManga.ONGOING, sense.status.toMihonStatus())
-        assertEquals(SManga.COMPLETED, enoh.status.toMihonStatus())
+        assertEquals(SManga.Status.ONGOING, sense.status.toMihonStatus())
+        assertEquals(SManga.Status.COMPLETED, enoh.status.toMihonStatus())
     }
 
     @Test

@@ -1,14 +1,14 @@
 package eu.kanade.tachiyomi.extension.pt.dropescan
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.parseAs
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
@@ -24,14 +24,14 @@ abstract class DropeScan : KeiSource() {
     private val apiBase = "https://api.dropescan.com/v1"
     private val imageBase = "https://bucket-1.dropescan.com/"
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val offset = (page - 1) * PAGE_SIZE
         val response = client.get("$apiBase/obras?limit=$PAGE_SIZE&offset=$offset&sortBy=views")
         val works = response.parseAs<WorkListResponse>().data.map(::toManga)
         return MangasPage(works, works.size == PAGE_SIZE)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val firstApiPage = (page - 1) * RECENT_API_PAGES + 1
         val responses = buildList {
             for (apiPage in firstApiPage until firstApiPage + RECENT_API_PAGES) {
@@ -57,7 +57,7 @@ abstract class DropeScan : KeiSource() {
         this.url = url.encodedPath
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -68,22 +68,22 @@ abstract class DropeScan : KeiSource() {
         val updated = manga.apply {
             title = work.Title
             description = work.Synopsis.orEmpty()
-            thumbnail_url = coverUrl(work)
+            thumbnailUrl = coverUrl(work)
             author = work.Authors.mapNotNull { it.AuthorName }.joinToString()
             artist = work.Artists.mapNotNull { it.ArtistName }.joinToString()
             genre = work.Genres.mapNotNull { it.GenreName }.joinToString()
             status = when (work.Status?.lowercase()) {
-                "ongoing", "em andamento" -> SManga.ONGOING
-                "completed", "completo" -> SManga.COMPLETED
-                "hiatus", "on hiatus" -> SManga.ON_HIATUS
-                "cancelled", "canceled" -> SManga.CANCELLED
-                else -> SManga.UNKNOWN
+                "ongoing", "em andamento" -> SManga.Status.ONGOING
+                "completed", "completo" -> SManga.Status.COMPLETED
+                "hiatus", "on hiatus" -> SManga.Status.ON_HIATUS
+                "cancelled", "canceled" -> SManga.Status.CANCELLED
+                else -> SManga.Status.UNKNOWN
             }
         }
         val resultChapters = if (fetchChapters) {
             client.get("$apiBase/obras/$id/chapters").parseAs<ChaptersResponse>().data.chapters
                 .map { toChapter(it, id) }
-                .sortedByDescending { it.chapter_number }
+                .sortedByDescending { it.chapterNumber }
         } else {
             chapters
         }
@@ -111,14 +111,14 @@ abstract class DropeScan : KeiSource() {
     private fun toManga(work: WorkDto) = SManga.create().apply {
         url = "/obras/${work.ObraId}"
         title = work.Title
-        thumbnail_url = coverUrl(work)
+        thumbnailUrl = coverUrl(work)
     }
 
     private fun toChapter(chapter: ChapterDto, obraId: String? = chapter.ChapterObraId) = SChapter.create().apply {
         url = "/obras/${obraId.orEmpty()}/${chapter.ChapterId}/1"
-        chapter_number = chapter.ChapterNumber?.replace(',', '.')?.toFloatOrNull() ?: -1f
+        chapterNumber = chapter.ChapterNumber?.replace(',', '.')?.toFloatOrNull() ?: -1f
         name = chapter.ChapterName?.takeIf { it.isNotBlank() } ?: "Capítulo ${chapter.ChapterNumber.orEmpty()}"
-        date_upload = chapter.CreatedAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrDefault(0L) } ?: 0L
+        dateUpload = chapter.CreatedAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrDefault(0L) } ?: 0L
     }
 
     private fun coverUrl(work: WorkDto): String? {

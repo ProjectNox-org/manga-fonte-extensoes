@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.pt.corujatoon
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.jsoup.nodes.Document
@@ -16,9 +16,9 @@ internal fun parseSeriesPage(document: Document, source: SManga): CorujaParsedPa
     val details = SManga.create().apply {
         url = source.url
         this.title = title
-        thumbnail_url = document.selectFirst("meta[property=og:image]")?.attr("content")
+        thumbnailUrl = document.selectFirst("meta[property=og:image]")?.attr("content")
             ?.takeIf(String::isNotBlank)
-            ?: source.thumbnail_url
+            ?: source.thumbnailUrl
         description = source.description
             ?: document.selectFirst("meta[name=description]")?.attr("content")?.takeIf(String::isNotBlank)
         author = source.author
@@ -39,7 +39,7 @@ internal fun parseSeriesPage(document: Document, source: SManga): CorujaParsedPa
     }
     val chapters = chapterDtos.map { it.toSChapter(slug, seriesId) }
         .distinctBy { it.url }
-        .sortedByDescending { it.chapter_number }
+        .sortedByDescending { it.chapterNumber }
 
     return CorujaParsedPage(details, chapters)
 }
@@ -131,11 +131,11 @@ private val READER_IMAGE = Regex(
 private fun isNoiseImage(url: HttpUrl): Boolean = Regex("(?i)(favicon|logo|mascot|avatar|banner|thumbnail|placeholder|advert|/ads?/)")
     .containsMatchIn(url.encodedPath)
 
-private fun parseStatus(value: String): Int? = when (value.lowercase()) {
-    "em andamento", "ongoing" -> SManga.ONGOING
-    "completo", "completed", "finished" -> SManga.COMPLETED
-    "hiato", "on hiatus" -> SManga.ON_HIATUS
-    "cancelado", "cancelled", "canceled" -> SManga.CANCELLED
+private fun parseStatus(value: String): SManga.Status? = when (value.lowercase()) {
+    "em andamento", "ongoing" -> SManga.Status.ONGOING
+    "completo", "completed", "finished" -> SManga.Status.COMPLETED
+    "hiato", "on hiatus" -> SManga.Status.ON_HIATUS
+    "cancelado", "cancelled", "canceled" -> SManga.Status.CANCELLED
     else -> null
 }
 

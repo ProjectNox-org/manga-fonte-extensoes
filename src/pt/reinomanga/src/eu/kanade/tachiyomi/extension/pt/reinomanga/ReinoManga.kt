@@ -1,15 +1,15 @@
 package eu.kanade.tachiyomi.extension.pt.reinomanga
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.parseAs
@@ -29,9 +29,9 @@ abstract class ReinoManga : KeiSource() {
 
     private val host get() = baseUrl.toHttpUrl().host
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getSearchMangaList(page, "", FilterList(SortFilter("featured")))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getSearchMangaList(page, "", FilterList(SortFilter("featured")))
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getSearchMangaList(page, "", FilterList(SortFilter("updated-desc")))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getSearchMangaList(page, "", FilterList(SortFilter("updated-desc")))
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val url = "$baseUrl/catalogo/".toHttpUrl().newBuilder().apply {
@@ -54,7 +54,7 @@ abstract class ReinoManga : KeiSource() {
     private fun Element.toSManga() = SManga.create().apply {
         setUrlWithoutDomain(absUrl("href"))
         title = selectFirst("h3")!!.text()
-        thumbnail_url = selectFirst("img")?.absUrl("src")
+        thumbnailUrl = selectFirst("img")?.absUrl("src")
     }
 
     override suspend fun getMangasByUrl(url: HttpUrl, page: Int): MangasPage {
@@ -97,7 +97,7 @@ abstract class ReinoManga : KeiSource() {
         return document.toSManga(mangaUrl).apply { initialized = true }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -110,7 +110,7 @@ abstract class ReinoManga : KeiSource() {
     private fun Document.toSManga(mangaUrl: String) = SManga.create().apply {
         url = mangaUrl
         title = selectFirst("[data-abas] > h1")!!.text()
-        thumbnail_url = selectFirst("aside img")?.absUrl("src")
+        thumbnailUrl = selectFirst("aside img")?.absUrl("src")
         author = selectFirst("#painel-detalhes dt:containsOwn(Autor) + dd")?.textOrNull()
         artist = selectFirst("#painel-detalhes dt:containsOwn(Artista) + dd")?.textOrNull()
         genre = select("#painel-detalhes a[href^=/genero/]")
@@ -119,11 +119,11 @@ abstract class ReinoManga : KeiSource() {
             .joinToString()
             .ifEmpty { null }
         status = when (selectLast("aside .flex-wrap > span")?.text()?.lowercase()) {
-            "em andamento" -> SManga.ONGOING
-            "completo" -> SManga.COMPLETED
-            "hiato" -> SManga.ON_HIATUS
-            "cancelado" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "em andamento" -> SManga.Status.ONGOING
+            "completo" -> SManga.Status.COMPLETED
+            "hiato" -> SManga.Status.ON_HIATUS
+            "cancelado" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
         description = MarkdownDescription.Builder()
             .info(
@@ -153,7 +153,7 @@ abstract class ReinoManga : KeiSource() {
             SChapter.create().apply {
                 setUrlWithoutDomain(link.absUrl("href"))
                 name = link.selectFirst("span.truncate")!!.text()
-                date_upload = Instant.tryParse(link.selectFirst("time[datetime]")?.attr("datetime"))
+                dateUpload = Instant.tryParse(link.selectFirst("time[datetime]")?.attr("datetime"))
                 this.scanlator = scanlator
             }
         }.reversed()
@@ -167,7 +167,7 @@ abstract class ReinoManga : KeiSource() {
 
     override val supportsRelatedMangas: Boolean = true
 
-    override suspend fun fetchRelatedMangaList(manga: SManga): List<SManga> = client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup()
+    override suspend fun getRelatedMangaList(manga: SManga): List<SManga> = client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup()
         .select("section:has(h2:containsOwn(Continue no mesmo clima)) a[href^=/manga/]")
         .map { it.toSManga() }
 

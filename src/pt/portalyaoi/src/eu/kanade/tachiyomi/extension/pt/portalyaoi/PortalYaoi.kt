@@ -1,10 +1,10 @@
 package eu.kanade.tachiyomi.extension.pt.portalyaoi
 
 import eu.kanade.tachiyomi.multisrc.madara.MadaraNoAjax
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.rateLimit
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SManga
 import okhttp3.Dns
 import okhttp3.Headers
 import okhttp3.OkHttpClient
@@ -19,9 +19,9 @@ import kotlin.time.Duration.Companion.seconds
 abstract class PortalYaoi : MadaraNoAjax() {
     override val chapterDateFormat = DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.forLanguageTag("pt-BR"))
 
-    override suspend fun getPopularManga(page: Int) = archivePage(page, "views", "/?post_type=wp-manga")
+    override suspend fun getPopularMangaList(page: Int) = archivePage(page, "views", "/?post_type=wp-manga")
 
-    override suspend fun getLatestUpdates(page: Int) = archivePage(page, "latest", "/?post_type=wp-manga")
+    override suspend fun getLatestMangaList(page: Int) = archivePage(page, "latest", "/?post_type=wp-manga")
 
     override fun OkHttpClient.Builder.configureClient() = rateLimit(1, 2.seconds) {
         !it.encodedPath.startsWith("/wp-content/uploads/")
@@ -66,7 +66,7 @@ abstract class PortalYaoi : MadaraNoAjax() {
                 setUrlWithoutDomain(href)
                 title = item.selectFirst("h3.manga-title a")?.text()?.trim()
                     ?.takeIf { it.isNotEmpty() } ?: titleLink.attr("title").trim()
-                thumbnail_url = cover?.let { img ->
+                thumbnailUrl = cover?.let { img ->
                     img.absUrl("src").ifBlank { img.absUrl("data-src") }.ifBlank { img.attr("src") }
                 }
             }
@@ -93,13 +93,13 @@ abstract class PortalYaoi : MadaraNoAjax() {
                 .map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(", ").ifBlank { null }
             val badge = document.selectFirst(".brand-badge.badge-status")?.text().orEmpty()
             status = when {
-                badge.contains("Lançamento", true) || badge.contains("Lancamento", true) -> SManga.ONGOING
-                badge.contains("Completo", true) -> SManga.COMPLETED
-                badge.contains("Hiato", true) -> SManga.ON_HIATUS
-                badge.contains("Cancelado", true) -> SManga.CANCELLED
-                else -> SManga.UNKNOWN
+                badge.contains("Lançamento", true) || badge.contains("Lancamento", true) -> SManga.Status.ONGOING
+                badge.contains("Completo", true) -> SManga.Status.COMPLETED
+                badge.contains("Hiato", true) -> SManga.Status.ON_HIATUS
+                badge.contains("Cancelado", true) -> SManga.Status.CANCELLED
+                else -> SManga.Status.UNKNOWN
             }
-            thumbnail_url = document.selectFirst("meta[property=og:image]")?.attr("content")
+            thumbnailUrl = document.selectFirst("meta[property=og:image]")?.attr("content")
         }
     }
 
@@ -154,7 +154,7 @@ abstract class PortalYaoi : MadaraNoAjax() {
         val artist: String?,
         val description: String?,
         val genre: String?,
-        val thumbnail_url: String?,
+        val thumbnailUrl: String?,
     )
 
     companion object {
@@ -376,7 +376,7 @@ abstract class PortalYaoi : MadaraNoAjax() {
             author = document.select("div.author-content > a, div.manga-authors > a").eachText().joinToString().ifBlank { null },
             artist = document.select("div.artist-content > a").eachText().joinToString().ifBlank { null },
             description = document.selectFirst("div.description-summary div.summary__content, div.summary_content div.post-content_item > h5 + div, div.summary_content div.manga-excerpt")?.text(),
-            thumbnail_url = document.selectFirst("div.summary_image img")?.attr("abs:src"),
+            thumbnailUrl = document.selectFirst("div.summary_image img")?.attr("abs:src"),
             genre = document.select("div.genres-content a").eachText().joinToString().ifBlank { null },
         )
 

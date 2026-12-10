@@ -1,14 +1,14 @@
 package eu.kanade.tachiyomi.extension.pt.auratoons
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.parseAs
 import kotlinx.serialization.Serializable
@@ -21,9 +21,9 @@ import java.time.Instant
 
 @Source
 abstract class Auratoons : KeiSource() {
-    override suspend fun getPopularManga(page: Int) = home(page, "MAIS LIDOS NO MOMENTO")
+    override suspend fun getPopularMangaList(page: Int) = home(page, "MAIS LIDOS NO MOMENTO")
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         if (page > 1) return MangasPage(emptyList(), false)
         val doc = client.get(baseUrl).asJsoup()
         val latest = doc.select("section")
@@ -61,11 +61,11 @@ abstract class Auratoons : KeiSource() {
         return MangasPage(all, false)
     }
     override suspend fun getMangaByUrl(url: HttpUrl) = SManga.create().apply { this.url = url.encodedPath }
-    override suspend fun fetchMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean): SMangaUpdate {
+    override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean): SMangaUpdate {
         val doc = client.get("$baseUrl${manga.url}").asJsoup()
         val details = manga.apply {
             title = doc.selectFirst("h1")?.text().orEmpty()
-            thumbnail_url = doc.select("img").firstOrNull { it.attr("alt") == title }?.attr("src")?.let(::absoluteUrl)
+            thumbnailUrl = doc.select("img").firstOrNull { it.attr("alt") == title }?.attr("src")?.let(::absoluteUrl)
             description = doc.selectFirst("meta[name=description]")?.attr("content")
         }
         val list = chapterPattern.findAll(doc.html().replace("\\\"", "\"")).map { m ->
@@ -75,8 +75,8 @@ abstract class Auratoons : KeiSource() {
                 url = "${manga.url}/capitulo/$id"
                 name = listOf("Capítulo $number", m.groupValues[3].trim().takeUnless { it.isEmpty() || it.equals("null", true) })
                     .joinToString(" - ")
-                chapter_number = number.replace(',', '.').toFloatOrNull() ?: -1F
-                date_upload = m.groupValues[4].let { runCatching { Instant.parse(it).toEpochMilli() }.getOrDefault(0L) }
+                chapterNumber = number.replace(',', '.').toFloatOrNull() ?: -1F
+                dateUpload = m.groupValues[4].let { runCatching { Instant.parse(it).toEpochMilli() }.getOrDefault(0L) }
                 memo = buildJsonObject { put("id", id) }
             }
         }.toList()
@@ -101,7 +101,7 @@ abstract class Auratoons : KeiSource() {
         return SManga.create().apply {
             this.url = mangaUrl
             title = image.attr("alt").trim()
-            thumbnail_url = image.attr("src").let(::absoluteUrl)
+            thumbnailUrl = image.attr("src").let(::absoluteUrl)
         }.takeIf { it.title.isNotBlank() }
     }
 

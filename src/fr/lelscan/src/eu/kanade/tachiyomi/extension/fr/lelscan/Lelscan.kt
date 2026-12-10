@@ -1,15 +1,15 @@
 package eu.kanade.tachiyomi.extension.fr.lelscan
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import org.jsoup.nodes.Document
 
@@ -21,21 +21,21 @@ abstract class Lelscan : KeiSource() {
 
     // Popular
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val document = client.get(catalogPage, Fetch.DOCUMENT).asJsoup()
         return MangasPage(document.catalogMangas(), false)
     }
 
     // Latest
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val document = client.get(catalogPage, Fetch.DOCUMENT).asJsoup()
         val mangas = document.select("#main_hot_ul li").mapNotNull { li ->
             val a = li.selectFirst("a.hot_manga_img") ?: return@mapNotNull null
             SManga.create().apply {
                 title = a.attr("title").removeSuffix(" Scan")
                 setUrlWithoutDomain(a.attr("abs:href"))
-                thumbnail_url = a.selectFirst("img")?.attr("abs:src")
+                thumbnailUrl = a.selectFirst("img")?.attr("abs:src")
             }
         }
         return MangasPage(mangas, false)
@@ -56,14 +56,14 @@ abstract class Lelscan : KeiSource() {
             SManga.create().apply {
                 title = option.text()
                 setUrlWithoutDomain(option.attr("abs:value"))
-                thumbnail_url = thumbnailFromPath(url)
+                thumbnailUrl = thumbnailFromPath(url)
             }
         }
         .orEmpty()
 
     // Details & chapters
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -76,8 +76,8 @@ abstract class Lelscan : KeiSource() {
             ?.selectFirst("span[itemprop=title]")?.text().orEmpty()
         val updatedManga = manga.apply {
             title = breadcrumb.removePrefix("Lecture en ligne ")
-            thumbnail_url = baseUrl + document.selectFirst("meta[property=og:image]")?.attr("content")
-            status = SManga.UNKNOWN
+            thumbnailUrl = baseUrl + document.selectFirst("meta[property=og:image]")?.attr("content")
+            status = SManga.Status.UNKNOWN
         }
 
         // The second <select> in #navigation is the chapter dropdown (descending order).
@@ -88,8 +88,8 @@ abstract class Lelscan : KeiSource() {
                 SChapter.create().apply {
                     setUrlWithoutDomain(option.attr("abs:value"))
                     name = "Chapitre ${chapterNum.toString().removeSuffix(".0")}"
-                    chapter_number = chapterNum
-                    date_upload = 0L
+                    chapterNumber = chapterNum
+                    dateUpload = 0L
                 }
             }
             .orEmpty()

@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.extension.pt.blitztoons
 
 import android.util.Log
-import eu.kanade.tachiyomi.source.model.Page
 import keiyoushi.network.call
+import keiyoushi.source.model.Page
 import keiyoushi.utils.runWebView
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock

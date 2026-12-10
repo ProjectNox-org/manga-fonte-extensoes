@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.pt.zinnes
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
@@ -80,14 +80,14 @@ internal class ProjectDto(
     fun toSManga() = SManga.create().apply {
         url = id.toString()
         title = name.trim()
-        thumbnail_url = thumbnail
+        thumbnailUrl = thumbnail
         description = description
         author = this@ProjectDto.author?.name
         genre = gender?.name
         status = when {
-            completed == 1 -> SManga.COMPLETED
-            projectStatus == 1 -> SManga.CANCELLED
-            else -> SManga.ONGOING
+            completed == 1 -> SManga.Status.COMPLETED
+            projectStatus == 1 -> SManga.Status.CANCELLED
+            else -> SManga.Status.ONGOING
         }
     }
 }
@@ -110,8 +110,8 @@ internal class TitleDto(
     fun toSChapter() = SChapter.create().apply {
         url = id.toString()
         name = this@TitleDto.name.trim()
-        chapter_number = chapterNumber
-        date_upload = releaseDate?.let(::parseDate) ?: 0L
+        this.chapterNumber = chapterNumber
+        dateUpload = releaseDate?.let(::parseDate) ?: 0L
         memo = buildJsonObject { put("id", id) }
     }
 }

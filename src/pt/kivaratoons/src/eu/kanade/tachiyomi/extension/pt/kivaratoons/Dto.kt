@@ -1,9 +1,9 @@
 package eu.kanade.tachiyomi.extension.pt.kivaratoons
 
 import android.util.Base64
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonPrimitive
@@ -42,7 +42,7 @@ class ChapterUpdateDto(
     fun toSManga(siteUrl: HttpUrl) = SManga.create().apply {
         url = mangaId
         title = mangaName
-        thumbnail_url = mangaCover?.takeIf(String::isNotBlank)?.let { siteUrl.resolve(it)?.toString() }
+        thumbnailUrl = mangaCover?.takeIf(String::isNotBlank)?.let { siteUrl.resolve(it)?.toString() }
     }
 }
 
@@ -62,16 +62,16 @@ class MangaDto(
     fun toSManga(siteUrl: HttpUrl) = SManga.create().apply {
         url = id.toString()
         title = name
-        thumbnail_url = cover?.takeIf(String::isNotBlank)?.let { siteUrl.resolve(it)?.toString() }
+        thumbnailUrl = cover?.takeIf(String::isNotBlank)?.let { siteUrl.resolve(it)?.toString() }
         author = this@MangaDto.author?.takeIf(String::isNotBlank)
         artist = this@MangaDto.artist?.takeIf(String::isNotBlank)
         genre = tags.joinToString()
         status = when (statusId) {
-            1 -> SManga.ONGOING
-            2 -> SManga.COMPLETED
-            3 -> SManga.ON_HIATUS
-            4 -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            1 -> SManga.Status.ONGOING
+            2 -> SManga.Status.COMPLETED
+            3 -> SManga.Status.ON_HIATUS
+            4 -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
         description = buildString {
             this@MangaDto.description?.takeIf(String::isNotBlank)?.let(::appendLine)
@@ -93,8 +93,8 @@ class ChapterDto(
     fun toSChapter() = SChapter.create().apply {
         url = id
         name = "Capítulo ${number.formatted()}"
-        chapter_number = number
-        date_upload = publishedAt?.let(Instant::parseOrNull)?.toEpochMilliseconds() ?: 0L
+        chapterNumber = number
+        dateUpload = publishedAt?.let(Instant::parseOrNull)?.toEpochMilliseconds() ?: 0L
         memo = buildJsonObject { put("mangaId", mangaId.content.decodeMangaId()) }
     }
 

@@ -1,16 +1,16 @@
 package eu.kanade.tachiyomi.extension.vi.lavibitwindroom
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.stringOrNull
@@ -47,7 +47,7 @@ abstract class LavibitWindroom : KeiSource() {
 
     // ============================== Popular ===============================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val url = apiUrlBuilder()
             .addQueryParameter("order", "total_views.desc")
             .addQueryParameter("offset", ((page - 1) * pageSize).toString())
@@ -63,7 +63,7 @@ abstract class LavibitWindroom : KeiSource() {
 
     // =============================== Latest ===============================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val url = apiUrlBuilder()
             .addQueryParameter("order", "updated_at.desc")
             .addQueryParameter("offset", ((page - 1) * pageSize).toString())
@@ -120,7 +120,7 @@ abstract class LavibitWindroom : KeiSource() {
 
     override fun getChapterUrl(chapter: SChapter): String {
         val slug = chapter.memo["slug"]?.stringOrNull ?: chapter.url.substringBefore("/")
-        val number = chapter.memo["chapter_number"]?.stringOrNull
+        val number = chapter.memo["chapterNumber"]?.stringOrNull
             ?: chapter.url.substringAfter("/", "")
         return "$baseUrl/truyen/$slug/$number"
     }
@@ -141,14 +141,14 @@ abstract class LavibitWindroom : KeiSource() {
             ?.toSMangaDetails()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
     ): SMangaUpdate {
         val url = "$apiUrl/series".toHttpUrl().newBuilder()
-            .addQueryParameter("select", "*,chapters(id,chapter_number,title,created_at,is_locked)")
+            .addQueryParameter("select", "*,chapters(id,chapterNumber,title,created_at,is_locked)")
             .addQueryParameter("slug", "eq.${manga.url}")
             .build()
 

@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.extension.pt.roxinha
 
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.Serializable
 import kotlin.time.Instant
@@ -35,14 +35,14 @@ class MangaDto(
     fun toSManga(baseUrl: String) = SManga.create().apply {
         url = "$id"
         this.title = this@MangaDto.title
-        thumbnail_url = cover?.let { resolveUrl(baseUrl, it) }
+        thumbnailUrl = cover?.let { resolveUrl(baseUrl, it) }
         this.author = this@MangaDto.author
         this.description = this@MangaDto.description
         genre = this@MangaDto.genres
         this.status = when (this@MangaDto.status) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -51,10 +51,10 @@ class MangaDto(
             url = "${it.id}"
             name = it.title?.takeIf { t -> t.isNotBlank() && t.toDoubleOrNull() == null }
                 ?: "Capítulo ${it.chapterNumber?.toString()?.removeSuffix(".0") ?: ""}".trim()
-            chapter_number = it.chapterNumber ?: -1f
-            date_upload = Instant.tryParse(it.createdAt)
+            chapterNumber = it.chapterNumber ?: -1f
+            dateUpload = Instant.tryParse(it.createdAt)
         }
-    }?.sortedByDescending { it.chapter_number } ?: emptyList()
+    }?.sortedByDescending { it.chapterNumber } ?: emptyList()
 }
 
 @Serializable

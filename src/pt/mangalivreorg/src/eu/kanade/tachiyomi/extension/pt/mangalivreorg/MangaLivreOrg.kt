@@ -1,15 +1,15 @@
 package eu.kanade.tachiyomi.extension.pt.mangalivreorg
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
@@ -33,13 +33,13 @@ abstract class MangaLivreOrg : KeiSource() {
     override fun Headers.Builder.configureHeaders() = add("Accept-Language", "pt-BR,pt;q=0.9,en;q=0.8")
         .add("X-ML-Nonce", NONCE)
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val result = client.get("$baseUrl/home/most_read_period?adult_content=0&period=week")
             .parseAs<HomeMostReadDto>()
         return MangasPage(result.series.map(::toSManga).distinctBy { it.url }, false)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val result = client.get("$baseUrl/home/releases?page=$page&adult_content=0")
             .parseAs<HomeReleasesDto>()
         return MangasPage(
@@ -47,7 +47,7 @@ abstract class MangaLivreOrg : KeiSource() {
                 SManga.create().apply {
                     url = release.link.substringAfterLast('/')
                     title = release.name
-                    thumbnail_url = release.image
+                    thumbnailUrl = release.image
                 }
             }.distinctBy { it.url },
             result.releases.isNotEmpty(),
@@ -62,8 +62,8 @@ abstract class MangaLivreOrg : KeiSource() {
             return MangasPage(result.values.flatten().map(SearchItemDto::toSManga), false)
         }
         return when (filters.firstInstanceOrNull<SortFilter>()?.selectedValue) {
-            "views" -> getPopularManga(page)
-            else -> getLatestUpdates(page)
+            "views" -> getPopularMangaList(page)
+            else -> getLatestMangaList(page)
         }
     }
 
@@ -72,7 +72,7 @@ abstract class MangaLivreOrg : KeiSource() {
         return parseMangaPage(slug, client.get("$baseUrl/manga/$slug").asJsoup()).apply { initialized = true }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -86,7 +86,7 @@ abstract class MangaLivreOrg : KeiSource() {
             fetchReleaseChapters(slug)
         }
             .distinctBy { it.url.substringAfterLast("/online/") }
-            .sortedByDescending(SChapter::chapter_number)
+            .sortedByDescending(SChapter::chapterNumber)
         return SMangaUpdate(parsed, chapters)
     }
 
@@ -160,7 +160,7 @@ abstract class MangaLivreOrg : KeiSource() {
     private fun toSManga(item: HomeSeriesDto) = SManga.create().apply {
         url = item.link.substringAfterLast('/')
         title = item.displayName
-        thumbnail_url = item.thumbnail
+        thumbnailUrl = item.thumbnail
     }
 
     private fun parseMangaPage(slug: String, document: org.jsoup.nodes.Document): SManga {
@@ -178,7 +178,7 @@ abstract class MangaLivreOrg : KeiSource() {
             this.title = title
             this.description = listOf(description, type?.let { "Tipo: $it" }, genres.takeIf(String::isNotBlank)?.let { "Gêneros: $it" })
                 .filterNotNull().filter(String::isNotBlank).joinToString("\n\n")
-            thumbnail_url = document.selectFirst("meta[property=og:image]")?.attr("content")
+            thumbnailUrl = document.selectFirst("meta[property=og:image]")?.attr("content")
         }
     }
 
@@ -186,15 +186,15 @@ abstract class MangaLivreOrg : KeiSource() {
         val release = releases.values.firstOrNull { it.link != null }
         url = release?.link ?: "/ler/$slug/online/${release?.idRelease ?: idChapter}/$number"
         name = "Capítulo ${number.formatNumber()}"
-        chapter_number = number
+        chapterNumber = number
         scanlator = release?.scanlators?.firstOrNull()?.name ?: scanName
-        date_upload = date?.let { runCatching { SimpleDateFormat("dd/MM/yyyy", Locale.ROOT).parse(it)?.time }.getOrNull() } ?: 0L
+        dateUpload = date?.let { runCatching { SimpleDateFormat("dd/MM/yyyy", Locale.ROOT).parse(it)?.time }.getOrNull() } ?: 0L
     }
 
     private fun HomeReleaseChapterDto.toSChapter() = SChapter.create().apply {
         url = this@toSChapter.url
         name = "Capítulo ${number.formatNumber()}"
-        chapter_number = number
+        chapterNumber = number
     }
 
     private fun Float.formatNumber() = if (this % 1 == 0f) toInt().toString() else toString()

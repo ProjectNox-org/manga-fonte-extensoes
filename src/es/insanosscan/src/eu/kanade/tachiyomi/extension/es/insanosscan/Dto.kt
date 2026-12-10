@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.es.insanosscan
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -23,7 +23,7 @@ class Series(
         url = id.toString()
         title = this@Series.title
         description = this@Series.description
-        thumbnail_url = if (coverImage.startsWith("/")) {
+        thumbnailUrl = if (coverImage.startsWith("/")) {
             baseUrl + coverImage
         } else {
             coverImage
@@ -33,9 +33,9 @@ class Series(
             this@Series.genre?.split(",")?.let(::addAll)
         }.joinToString()
         status = when (this@Series.status.lowercase()) {
-            "en emisión" -> SManga.ONGOING
-            "finalizado" -> SManga.COMPLETED
-            else -> SManga.UNKNOWN
+            "en emisión" -> SManga.Status.ONGOING
+            "finalizado" -> SManga.Status.COMPLETED
+            else -> SManga.Status.UNKNOWN
         }
         initialized = true
     }
@@ -46,7 +46,7 @@ class Chapter(
     private val id: Long,
     @SerialName("series_id")
     private val seriesId: Int,
-    @SerialName("chapter_number")
+    @SerialName("chapterNumber")
     private val chapterNumber: Int,
     @SerialName("is_unlocked")
     private val isUnlocked: Boolean,
@@ -62,8 +62,8 @@ class Chapter(
                 append("Capítulo $chapterNumber")
                 if (!isUnlocked) append(" 🔒")
             }
-            chapter_number = chapterNumber.toFloat()
-            date_upload = Instant.tryParse("${createdAt?.trimEnd('Z')}Z")
+            chapterNumber = chapterNumber.toFloat()
+            dateUpload = Instant.tryParse("${createdAt?.trimEnd('Z')}Z")
         }
     }
 }

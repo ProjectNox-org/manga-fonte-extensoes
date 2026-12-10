@@ -2,14 +2,14 @@ package eu.kanade.tachiyomi.extension.pt.hentaifusion
 
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonElement
@@ -26,9 +26,9 @@ abstract class HentaiFusion : KeiSource() {
 
     override val supportsFilterFetching = true
 
-    override suspend fun getPopularManga(page: Int): MangasPage = fetchListing(baseUrl, page)
+    override suspend fun getPopularMangaList(page: Int): MangasPage = fetchListing(baseUrl, page)
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = fetchListing(baseUrl, page)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = fetchListing(baseUrl, page)
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val filterValues = filters.filterValues()
@@ -39,7 +39,7 @@ abstract class HentaiFusion : KeiSource() {
                 if (page > 1) addQueryParameter("paged", page.toString())
             }.build().toString()
             query.isNotEmpty() -> if (page == 1) "$baseUrl/?s=${query.urlEncoded()}" else "$baseUrl/page/$page/?s=${query.urlEncoded()}"
-            else -> return getLatestUpdates(page)
+            else -> return getLatestMangaList(page)
         }
         return parseListing(client.get(url).asJsoup())
     }
@@ -47,10 +47,10 @@ abstract class HentaiFusion : KeiSource() {
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         if (url.host != baseUrl.toHttpUrl().host || url.encodedPath == "/") return null
         val manga = SManga.create().apply { this.url = url.encodedPath }
-        return fetchMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false).manga()
+        return getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false).manga()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -98,7 +98,7 @@ abstract class HentaiFusion : KeiSource() {
                 SManga.create().apply {
                     this.url = url.toHttpUrl().encodedPath
                     title = link.selectFirst(".thumb-titulo")?.text() ?: link.attr("title")
-                    thumbnail_url = card.selectFirst("img")?.imageUrl()
+                    thumbnailUrl = card.selectFirst("img")?.imageUrl()
                 }
             }
         return MangasPage(mangas, document.selectFirst("ul.paginacao li.next a") != null)
@@ -107,7 +107,7 @@ abstract class HentaiFusion : KeiSource() {
     private fun parseDetails(document: Document, manga: SManga) = SManga.create().apply {
         url = manga.url
         title = document.selectFirst(".post-conteudo .post-titulo")?.text() ?: manga.title
-        thumbnail_url = document.selectFirst(".post-capa img")?.imageUrl() ?: manga.thumbnail_url
+        thumbnailUrl = document.selectFirst(".post-capa img")?.imageUrl() ?: manga.thumbnailUrl
         description = document.selectFirst(".post-conteudo .post-texto")?.text()
         val metadata = document.select(".post-itens > li")
         val values = metadata.associate { item -> item.selectFirst("strong")?.text()?.removeSuffix(":").orEmpty() to item.select("a").map(Element::text) }
@@ -120,15 +120,15 @@ abstract class HentaiFusion : KeiSource() {
             ).distinct().joinToString()
         artist = values["Artista"]?.joinToString()
         author = values["Tradutor"]?.joinToString()
-        status = SManga.COMPLETED
+        status = SManga.Status.COMPLETED
         initialized = true
     }
 
     private fun parseChapter(document: Document, mangaUrl: String) = SChapter.create().apply {
         url = mangaUrl
         name = "Capítulo"
-        chapter_number = 1F
-        date_upload = document.selectFirst("meta[property=article:published_time]")?.attr("content")?.let(Instant::parse)?.toEpochMilli() ?: 0L
+        chapterNumber = 1F
+        dateUpload = document.selectFirst("meta[property=article:published_time]")?.attr("content")?.let(Instant::parse)?.toEpochMilli() ?: 0L
     }
 
     private fun Element.imageUrl(): String? = sequenceOf("data-src", "data-lazy-src", "src")

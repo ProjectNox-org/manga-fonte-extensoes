@@ -21,10 +21,6 @@ import androidx.preference.EditTextPreference
 import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.addCookie
@@ -32,7 +28,11 @@ import keiyoushi.network.fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
@@ -120,7 +120,7 @@ abstract class BlackoutComics :
 
     // ============================== Popular ==============================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         if (page > 1) return MangasPage(emptyList(), false)
 
         val document = client.get("$baseUrl/ranking", Fetch.DOCUMENT.from("$baseUrl/")).asJsoup()
@@ -130,7 +130,7 @@ abstract class BlackoutComics :
 
     // ============================== Latest ===============================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val url = "$baseUrl/atualizados-recente".toHttpUrl().newBuilder().apply {
             if (page > 1) addQueryParameter("page", page.toString())
         }.build()
@@ -185,7 +185,7 @@ abstract class BlackoutComics :
         }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -487,7 +487,7 @@ abstract class BlackoutComics :
         private fun toSManga(card: ParsedMangaCard): SManga = SManga.create().apply {
             url = card.url
             title = card.title
-            thumbnail_url = card.thumbnailUrl
+            this.thumbnailUrl = card.thumbnailUrl
         }
 
         private fun cardToData(element: Element): ParsedMangaCard? {
@@ -585,13 +585,13 @@ abstract class BlackoutComics :
                 ?.text()
                 .orEmpty()
             val status = when {
-                statusText.contains("Completo", ignoreCase = true) -> SManga.COMPLETED
+                statusText.contains("Completo", ignoreCase = true) -> SManga.Status.COMPLETED
                 statusText.contains("Em Lançamento", ignoreCase = true) ||
                     statusText.contains("Lançamento", ignoreCase = true) ||
-                    statusText.contains("Andamento", ignoreCase = true) -> SManga.ONGOING
-                statusText.contains("Hiato", ignoreCase = true) -> SManga.ON_HIATUS
-                statusText.contains("Cancelado", ignoreCase = true) -> SManga.CANCELLED
-                else -> SManga.UNKNOWN
+                    statusText.contains("Andamento", ignoreCase = true) -> SManga.Status.ONGOING
+                statusText.contains("Hiato", ignoreCase = true) -> SManga.Status.ON_HIATUS
+                statusText.contains("Cancelado", ignoreCase = true) -> SManga.Status.CANCELLED
+                else -> SManga.Status.UNKNOWN
             }
 
             return ParsedMangaDetails(
@@ -601,7 +601,7 @@ abstract class BlackoutComics :
                 genre = genre,
                 description = description,
                 thumbnailUrl = thumbnailUrl,
-                status = status,
+                status = status.ordinal,
             )
         }
 
@@ -613,8 +613,8 @@ abstract class BlackoutComics :
                 artist = parsed.artist
                 genre = parsed.genre
                 description = parsed.description
-                thumbnail_url = parsed.thumbnailUrl
-                status = parsed.status
+                this.thumbnailUrl = parsed.thumbnailUrl
+                status = SManga.Status.values()[parsed.status]
             }
         }
 
@@ -692,8 +692,8 @@ abstract class BlackoutComics :
             SChapter.create().apply {
                 url = parsed.url
                 name = parsed.name
-                chapter_number = parsed.chapterNumber
-                date_upload = parsed.dateUpload
+                chapterNumber = parsed.chapterNumber
+                this.dateUpload = parsed.dateUpload
             }
         }
 

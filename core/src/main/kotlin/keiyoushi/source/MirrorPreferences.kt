@@ -7,16 +7,13 @@ import java.net.URI
 
 class MirrorPreferences(
     private val preferences: SharedPreferences,
-    defaultMirrors: Array<Pair<String, String>> = emptyArray(),
+    private val defaultMirrors: Array<Pair<String, String>>,
     private val title: String,
-    mirrors: Array<Pair<String, String>> = defaultMirrors,
 ) : FetchableBaseUrl {
     private val prefKey = "preferred_mirror"
     private val fetchedKey = "fetchedMirrors"
     private val fetchedFromKey = "fetchedMirrorsFrom"
-    private val effectiveDefaultMirrors: Array<Pair<String, String>> =
-        if (defaultMirrors.isNotEmpty()) defaultMirrors else mirrors
-    private val hardcodedUrls = effectiveDefaultMirrors.joinToString(",") { it.second }
+    private val hardcodedUrls = defaultMirrors.joinToString(",") { it.second }
 
     init {
         val fetchedFrom = preferences.getString(fetchedFromKey, null)
@@ -31,35 +28,21 @@ class MirrorPreferences(
 
     /** The mirrors in use: the fetched urls if any, else the hardcoded ones. */
     val mirrors: List<Pair<String, String>>
-        get() = preferences.getString(fetchedKey, null)
-            ?.takeIf { it.isNotBlank() }
-            ?.split(",")
-            ?.map { "" to it }
-            ?: effectiveDefaultMirrors.asList()
+        get() = preferences.getString(fetchedKey, null)?.split(",")?.map { "" to it } ?: defaultMirrors.asList()
 
     private val index: Int
-        get() = (preferences.getString(prefKey, "0")?.toIntOrNull() ?: 0)
-            .coerceIn(0, (mirrors.size - 1).coerceAtLeast(0))
+        get() = (preferences.getString(prefKey, "0")?.toIntOrNull() ?: 0).coerceIn(0, mirrors.size - 1)
 
     val baseUrl: String
-        get() = mirrors.getOrNull(index)?.second.orEmpty()
+        get() = mirrors[index].second
 
     override fun update(urls: List<String>) {
-        if (urls.isEmpty()) {
-            preferences.edit()
-                .remove(fetchedKey)
-                .remove(fetchedFromKey)
-                .putString(prefKey, "0")
-                .apply()
-            return
-        }
         // The default follows the site's order. A pick follows its url, or keeps its place when its domain moved in a
         // list of the same size, else goes back to the first mirror
         val pick = index
-        val currentUrl = mirrors.getOrNull(pick)?.second
         val newIndex = when {
             pick == 0 -> 0
-            currentUrl != null && currentUrl in urls -> urls.indexOf(currentUrl)
+            baseUrl in urls -> urls.indexOf(baseUrl)
             urls.size == mirrors.size -> pick
             else -> 0
         }

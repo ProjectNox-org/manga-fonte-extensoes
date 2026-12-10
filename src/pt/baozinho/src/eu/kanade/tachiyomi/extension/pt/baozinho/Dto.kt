@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.extension.pt.baozinho
 
-import eu.kanade.tachiyomi.source.model.SChapter
+import keiyoushi.source.model.SChapter
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
@@ -18,8 +18,8 @@ class ChapterDto(
 ) {
     fun toSChapter(slug: String) = SChapter.create().apply {
         name = this@ChapterDto.nome
-        chapter_number = numero
-        date_upload = Instant.tryParse(lancadoEm)
+        chapterNumber = numero
+        dateUpload = Instant.tryParse(lancadoEm)
         url = "capitulo-${numero.toString().removeSuffix(".0")}"
         if (!gratuito) {
             scanlator = if (precoEmBaos > 0) "🔒 $precoEmBaos baos" else "🔒 VIP"

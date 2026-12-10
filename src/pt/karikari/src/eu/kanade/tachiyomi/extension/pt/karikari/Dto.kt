@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.pt.karikari
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -116,7 +116,7 @@ internal fun MangaDto.toSManga(genreNames: List<String> = emptyList(), authorNam
     return SManga.create().apply {
         url = "/obra/$slug"
         title = titulo
-        thumbnail_url = coverUrl
+        thumbnailUrl = coverUrl
         author = authorName
         genre = genreNames.joinToString()
         description = buildString {
@@ -131,19 +131,19 @@ internal fun MangaDto.toSManga(genreNames: List<String> = emptyList(), authorNam
     }
 }
 
-internal fun String?.toMihonStatus(): Int = when (this) {
-    "Em produção" -> SManga.ONGOING
-    "Finalizado" -> SManga.COMPLETED
-    "Hiato" -> SManga.ON_HIATUS
-    "Cancelado" -> SManga.CANCELLED
-    else -> SManga.UNKNOWN
+internal fun String?.toMihonStatus(): SManga.Status = when (this) {
+    "Em produção" -> SManga.Status.ONGOING
+    "Finalizado" -> SManga.Status.COMPLETED
+    "Hiato" -> SManga.Status.ON_HIATUS
+    "Cancelado" -> SManga.Status.CANCELLED
+    else -> SManga.Status.UNKNOWN
 }
 
 internal fun ChapterDto.toSChapter(): SChapter = SChapter.create().apply {
     url = "/ler/$slug"
     name = titulo
-    chapter_number = parseChapterNumber(titulo, ordem)
-    date_upload = Instant.tryParse(publishedAt ?: releaseDate)
+    chapterNumber = parseChapterNumber(titulo, ordem)
+    dateUpload = Instant.tryParse(publishedAt ?: releaseDate)
     scanlator = "KariKari"
 }
 

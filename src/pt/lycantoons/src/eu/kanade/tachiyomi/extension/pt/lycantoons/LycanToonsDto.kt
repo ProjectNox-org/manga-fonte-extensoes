@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.pt.lycantoons
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -56,7 +56,7 @@ class SeriesDto(
     fun toSManga() = SManga.create().apply {
         title = this@SeriesDto.title
         url = canonicalUrl
-        thumbnail_url = normalizedThumbnailUrl
+        thumbnailUrl = normalizedThumbnailUrl
         author = this@SeriesDto.author?.takeIf { it.isNotBlank() && it != "-" }
         artist = this@SeriesDto.artist?.takeIf { it.isNotBlank() && it != "-" }
         genre = this@SeriesDto.genre?.takeIf { it.isNotEmpty() }
@@ -80,7 +80,7 @@ class RankingRowDto(
     fun toSManga() = SManga.create().apply {
         title = this@RankingRowDto.title
         url = canonicalUrl
-        thumbnail_url = normalizedThumbnailUrl
+        thumbnailUrl = normalizedThumbnailUrl
         initialized = true
     }
 }
@@ -106,8 +106,8 @@ class ChapterDto(
     fun toSChapter(slug: String) = SChapter.create().apply {
         name = chapterName
         url = canonicalUrl(slug)
-        date_upload = Instant.tryParse(createdAt)
-        chapter_number = chapterNumber
+        dateUpload = Instant.tryParse(createdAt)
+        this.chapterNumber = chapterNumber
     }
 }
 
@@ -169,9 +169,9 @@ class PaginationDto(
 )
 
 private fun parseStatus(status: String?) = when (status?.lowercase()) {
-    "ongoing" -> SManga.ONGOING
-    "completed" -> SManga.COMPLETED
-    "hiatus" -> SManga.ON_HIATUS
-    "cancelled" -> SManga.CANCELLED
-    else -> SManga.UNKNOWN
+    "ongoing" -> SManga.Status.ONGOING
+    "completed" -> SManga.Status.COMPLETED
+    "hiatus" -> SManga.Status.ON_HIATUS
+    "cancelled" -> SManga.Status.CANCELLED
+    else -> SManga.Status.UNKNOWN
 }

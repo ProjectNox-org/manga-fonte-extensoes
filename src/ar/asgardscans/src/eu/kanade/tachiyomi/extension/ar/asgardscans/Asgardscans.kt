@@ -1,15 +1,15 @@
 package eu.kanade.tachiyomi.extension.ar.asgardscans
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.tryParseDate
 import okhttp3.HttpUrl
@@ -33,16 +33,16 @@ abstract class Asgardscans : KeiSource() {
             SManga.create().apply {
                 setUrlWithoutDomain(el.absUrl("href"))
                 title = el.selectFirst("h3")!!.text()
-                thumbnail_url = el.selectFirst("img")?.absUrl("src")
+                thumbnailUrl = el.selectFirst("img")?.absUrl("src")
             }
         }
 
         return MangasPage(manga, document.selectFirst("a[rel=next]") != null)
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getMangaList(page) { addQueryParameter("sort", "popular") }
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getMangaList(page) { addQueryParameter("sort", "popular") }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getMangaList(page) { addQueryParameter("sort", "") }
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getMangaList(page) { addQueryParameter("sort", "") }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = getMangaList(page) {
         addQueryParameter("q", query)
@@ -51,10 +51,10 @@ abstract class Asgardscans : KeiSource() {
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         if (url.host != baseUrl.toHttpUrl().host || url.pathSegments.firstOrNull() != "manga") return null
         val slug = url.pathSegments.getOrNull(1)?.takeIf(String::isNotEmpty) ?: return null
-        return getMangaUpdate(SManga.create().apply { this.url = "/manga/$slug" }, emptyList(), true, false).manga
+        return getMangaUpdate(SManga.create().apply { this.url = "/manga/$slug" }, emptyList(), true, false).manga()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -76,7 +76,7 @@ abstract class Asgardscans : KeiSource() {
 
         return manga.apply {
             title = document.selectFirst("h1")!!.text()
-            thumbnail_url = document.selectFirst("meta[property=og:image]")?.attr("content")
+            thumbnailUrl = document.selectFirst("meta[property=og:image]")?.attr("content")
             description = series?.stringOrArray("description")?.let { desc ->
                 series.stringOrArray("alternateName")
                     ?.let { alt -> "$desc\n\nAlternative: $alt" }
@@ -110,18 +110,18 @@ abstract class Asgardscans : KeiSource() {
     }
 
     private fun String?.toStatus() = when {
-        this == null -> SManga.UNKNOWN
-        contains("مستمر") -> SManga.ONGOING
-        contains("مكتمل") -> SManga.COMPLETED
-        contains("متوقف") -> SManga.ON_HIATUS
-        else -> SManga.UNKNOWN
+        this == null -> SManga.Status.UNKNOWN
+        contains("مستمر") -> SManga.Status.ONGOING
+        contains("مكتمل") -> SManga.Status.COMPLETED
+        contains("متوقف") -> SManga.Status.ON_HIATUS
+        else -> SManga.Status.UNKNOWN
     }
 
     private fun parseChapters(document: Document): List<SChapter> = document.select("ol > li > a[dir=ltr]").map { element ->
         SChapter.create().apply {
             name = element.selectFirst("div[dir=rtl] span")!!.text()
             setUrlWithoutDomain(element.absUrl("href"))
-            date_upload = dateFormat.tryParseDate(
+            dateUpload = dateFormat.tryParseDate(
                 element.selectFirst("div[dir=rtl] span.tabular")?.text(),
             )
         }

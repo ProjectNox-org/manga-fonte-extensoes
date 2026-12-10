@@ -1,11 +1,11 @@
 package eu.kanade.tachiyomi.extension.pt.hentaitokyo
 
 import eu.kanade.tachiyomi.multisrc.gattsu.Gattsu
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.SChapter
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.SChapter
 import keiyoushi.utils.asJsoup
 import okhttp3.OkHttpClient
 import org.jsoup.nodes.Document
@@ -17,7 +17,7 @@ abstract class HentaiTokyo : Gattsu() {
 
     override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(1, 2.seconds)
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val path = if (page == 1) "" else "page/$page"
         val document = client.get("$baseUrl/$path").asJsoup()
         val mangas = document.select("div.meio div.lista ul li")
@@ -49,7 +49,7 @@ abstract class HentaiTokyo : Gattsu() {
                     SChapter.create().apply {
                         name = "Capítulo único"
                         scanlator = translator
-                        date_upload = date
+                        dateUpload = date
                         setUrlWithoutDomain(document.location())
                     },
                 )
@@ -63,9 +63,9 @@ abstract class HentaiTokyo : Gattsu() {
             .map { element ->
                 SChapter.create().apply {
                     name = element.text().ifBlank { "Capítulo único" }
-                    chapter_number = chapterNumber(name) ?: -1f
+                    chapterNumber = chapterNumber(name) ?: -1f
                     scanlator = translator
-                    date_upload = date
+                    dateUpload = date
                     setUrlWithoutDomain(chapterUrl(element))
                 }
             }

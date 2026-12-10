@@ -1,16 +1,16 @@
 package eu.kanade.tachiyomi.extension.pt.animy
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.parseAs
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
@@ -25,7 +25,7 @@ abstract class Animy : KeiSource() {
 
     override fun OkHttpClient.Builder.configureClient() = rateLimit(2)
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val offset = (page - 1) * PAGE_LIMIT
         val url = "$baseUrl/api/v1/mangas".toHttpUrl().newBuilder()
             .addQueryParameter("sort", "popular")
@@ -42,7 +42,7 @@ abstract class Animy : KeiSource() {
         return MangasPage(mangas, hasNextPage)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val now = System.currentTimeMillis()
         if (page <= 1 || recentMangasCache.isEmpty() || (now - recentMangasCacheTime > CACHE_TTL_MS)) {
             val endpoint = "$baseUrl/api/v1/chapters/recent?limit=200"
@@ -87,7 +87,7 @@ abstract class Animy : KeiSource() {
         if (query.isBlank() && sort == "newest" && type.isBlank() && status.isBlank() &&
             demographic.isBlank() && contentRating.isBlank() && genres.isEmpty()
         ) {
-            return getLatestUpdates(page)
+            return getLatestMangaList(page)
         }
 
         val offset = (page - 1) * PAGE_LIMIT
@@ -161,7 +161,7 @@ abstract class Animy : KeiSource() {
         return detail.toSManga()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -179,7 +179,7 @@ abstract class Animy : KeiSource() {
 
         if (fetchDetails) {
             manga.title = detail.t
-            manga.thumbnail_url = detail.cover
+            manga.thumbnailUrl = detail.cover
             manga.description = if (detail.isNovel()) {
                 "[NOVEL TEXTUAL - Leitor incompatível]\n\n" + detail.desc.orEmpty()
             } else {
@@ -199,10 +199,10 @@ abstract class Animy : KeiSource() {
                 .map { ch ->
                     SChapter.create().apply {
                         val formattedNum = ch.number.formatChapterNumber()
-                        chapter_number = ch.number
+                        this.chapterNumber = ch.number
                         name = formatChapterName(ch.number, ch.title)
                         url = "/manga/$mangaSlug/capitulo/$formattedNum/?id=${detail.id}"
-                        date_upload = parseDate(ch.date)
+                        dateUpload = parseDate(ch.date)
                     }
                 }
         } else {
@@ -219,7 +219,7 @@ abstract class Animy : KeiSource() {
         val chapterNumber = chapter.url.substringAfter("/capitulo/", "")
             .substringBefore("/")
             .takeIf { it.isNotBlank() }
-            ?: chapter.chapter_number.formatChapterNumber()
+            ?: chapter.chapterNumber.formatChapterNumber()
 
         val chapterDto = client.get("$baseUrl/api/v1/mangas/$mangaId/chapters/$chapterNumber", Fetch.XHR)
             .parseAs<AnimyChapterPagesDto>()
@@ -255,19 +255,19 @@ abstract class Animy : KeiSource() {
     private fun AnimyRecentChapterDto.toSManga(): SManga = SManga.create().apply {
         title = mangaTitle
         url = "/manga/${slugify(mangaTitle)}/?id=$mangaId"
-        thumbnail_url = mangaCover
+        thumbnailUrl = mangaCover
     }
 
     private fun AnimyMangaItemDto.toSManga(): SManga = SManga.create().apply {
         title = t
         url = "/manga/${slugify(t)}/?id=$id"
-        thumbnail_url = cover
+        thumbnailUrl = cover
     }
 
     private fun AnimyMangaDetailDto.toSManga(): SManga = SManga.create().apply {
         title = t
         url = "/manga/${slugify(t)}/?id=$id"
-        thumbnail_url = cover
+        thumbnailUrl = cover
         description = desc.orEmpty()
         author = au.orEmpty()
         artist = au.orEmpty()
@@ -275,12 +275,12 @@ abstract class Animy : KeiSource() {
         status = this@Animy.run { this@toSManga.status.toStatus() }
     }
 
-    private fun String?.toStatus(): Int = when (this?.lowercase(Locale.ROOT)) {
-        "ongoing" -> SManga.ONGOING
-        "completed" -> SManga.COMPLETED
-        "hiatus" -> SManga.ON_HIATUS
-        "cancelled" -> SManga.CANCELLED
-        else -> SManga.UNKNOWN
+    private fun String?.toStatus(): SManga.Status = when (this?.lowercase(Locale.ROOT)) {
+        "ongoing" -> SManga.Status.ONGOING
+        "completed" -> SManga.Status.COMPLETED
+        "hiatus" -> SManga.Status.ON_HIATUS
+        "cancelled" -> SManga.Status.CANCELLED
+        else -> SManga.Status.UNKNOWN
     }
 
     private fun parseDate(dateStr: String?): Long {

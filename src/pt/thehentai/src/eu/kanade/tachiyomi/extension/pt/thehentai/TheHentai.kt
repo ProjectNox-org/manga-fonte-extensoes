@@ -1,14 +1,14 @@
 package eu.kanade.tachiyomi.extension.pt.thehentai
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
@@ -21,7 +21,7 @@ abstract class TheHentai : KeiSource() {
 
     // ============================== Popular ==============================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val url = if (page == 1) "$baseUrl/" else "$baseUrl/page/$page/"
         val response = client.get(url)
         return parseMangaList(response.asJsoup())
@@ -29,7 +29,7 @@ abstract class TheHentai : KeiSource() {
 
     // ============================== Latest ===============================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getPopularManga(page)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getPopularMangaList(page)
 
     // ============================== Search ===============================
 
@@ -57,7 +57,7 @@ abstract class TheHentai : KeiSource() {
         }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -74,7 +74,7 @@ abstract class TheHentai : KeiSource() {
         val rawTitle = document.selectFirst(".post_title span, h1")?.text() ?: ogTitle ?: ""
         title = Parser.unescapeEntities(rawTitle.replace(Regex("""\s*-\s*Português\s*-\s*Hentai.*"""), ""), false).trim()
 
-        thumbnail_url = document.selectFirst("meta[property=og:image]")?.attr("content")?.let {
+        thumbnailUrl = document.selectFirst("meta[property=og:image]")?.attr("content")?.let {
             if (it.startsWith("/")) "$baseUrl$it" else it
         } ?: document.selectFirst(".post_imgs img, #img_cover")?.absUrl("src")
 
@@ -87,7 +87,7 @@ abstract class TheHentai : KeiSource() {
             .distinct()
 
         genre = categories.joinToString(", ")
-        status = SManga.COMPLETED
+        status = SManga.Status.COMPLETED
     }
 
     // ============================== Chapters ==============================
@@ -96,7 +96,7 @@ abstract class TheHentai : KeiSource() {
         SChapter.create().apply {
             name = "Capítulo Completo"
             setUrlWithoutDomain(mangaUrl)
-            chapter_number = 1f
+            chapterNumber = 1f
         },
     )
 
@@ -148,7 +148,7 @@ abstract class TheHentai : KeiSource() {
                 SManga.create().apply {
                     title = Parser.unescapeEntities(titleText, false)
                     setUrlWithoutDomain(href)
-                    thumbnail_url = coverUrl
+                    thumbnailUrl = coverUrl
                 },
             )
         }

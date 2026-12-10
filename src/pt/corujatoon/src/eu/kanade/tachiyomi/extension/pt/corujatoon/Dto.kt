@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.pt.corujatoon
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
@@ -52,7 +52,7 @@ internal class SeriesDto(
     fun toSManga() = SManga.create().apply {
         url = "$slug|$id"
         title = this@SeriesDto.title.trim()
-        thumbnail_url = this@SeriesDto.cover
+        thumbnailUrl = this@SeriesDto.cover
         description = this@SeriesDto.description
         author = this@SeriesDto.author?.takeIf(String::isNotBlank)
         artist = this@SeriesDto.artist?.takeIf(String::isNotBlank)
@@ -83,8 +83,8 @@ internal class ChapterDto(
     fun toSChapter(slug: String, seriesId: String? = null) = SChapter.create().apply {
         url = "$slug/$id"
         name = title?.takeIf(String::isNotBlank) ?: "Capítulo ${number.display()}"
-        chapter_number = number.toFloat()
-        date_upload = publishedAt?.let(::parseDate) ?: 0L
+        chapterNumber = number.toFloat()
+        dateUpload = publishedAt?.let(::parseDate) ?: 0L
         memo = buildJsonObject {
             put("id", id)
             put("slug", slug)
@@ -100,12 +100,12 @@ internal class ChapterResponseDto(val chapter: ChapterPagesDto)
 @Serializable
 internal class ChapterPagesDto(val pages: List<String>)
 
-private fun String?.toStatus(): Int = when (this?.uppercase(Locale.ROOT)) {
-    "ONGOING" -> SManga.ONGOING
-    "COMPLETED", "FINISHED" -> SManga.COMPLETED
-    "HIATUS" -> SManga.ON_HIATUS
-    "CANCELLED", "CANCELED" -> SManga.CANCELLED
-    else -> SManga.UNKNOWN
+private fun String?.toStatus(): SManga.Status = when (this?.uppercase(Locale.ROOT)) {
+    "ONGOING" -> SManga.Status.ONGOING
+    "COMPLETED", "FINISHED" -> SManga.Status.COMPLETED
+    "HIATUS" -> SManga.Status.ON_HIATUS
+    "CANCELLED", "CANCELED" -> SManga.Status.CANCELLED
+    else -> SManga.Status.UNKNOWN
 }
 
 private fun Double.display(): String = if (this % 1 == 0.0) toInt().toString() else toString()

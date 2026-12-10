@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.fr.aralosbd
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.tryParseDateTime
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -25,7 +25,7 @@ class AralosBDSearchManga(
 ) {
     fun toSManga(baseUrl: String) = SManga.create().apply {
         title = this@AralosBDSearchManga.title
-        thumbnail_url = "$baseUrl/$icon"
+        thumbnailUrl = "$baseUrl/$icon"
         url = "$baseUrl/manga/display?id=$id"
     }
 }
@@ -48,7 +48,7 @@ class AralosBDTag(val tag: String)
 
 @Serializable
 class AralosBDChapter(
-    @SerialName("chapter_number") private val chapterNumber: String,
+    @SerialName("chapterNumber") private val chapterNumber: String,
     @SerialName("chapter_title") private val chapterTitle: String,
     @SerialName("chapter_translator") private val chapterTranslator: String? = null,
     @SerialName("chapter_id") private val chapterId: Int,
@@ -60,8 +60,8 @@ class AralosBDChapter(
     fun toSChapter(baseUrl: String) = SChapter.create().apply {
         url = "$baseUrl/manga/chapter?id=$chapterId"
         name = "$chapterNumber - $chapterTitle"
-        date_upload = dateFormat.tryParseDateTime(chapterReleaseTime, zone)
-        // chapter_number is a string and it can be 2.5.1 for example
+        dateUpload = dateFormat.tryParseDateTime(chapterReleaseTime, zone)
+        // chapterNumber is a string and it can be 2.5.1 for example
         scanlator = chapterTranslator
     }
 }

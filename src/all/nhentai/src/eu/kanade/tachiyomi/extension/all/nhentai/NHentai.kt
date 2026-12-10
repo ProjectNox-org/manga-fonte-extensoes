@@ -6,17 +6,17 @@ import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.source.model.UpdateStrategy
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import kotlinx.serialization.json.JsonElement
@@ -45,7 +45,7 @@ abstract class NHentai :
 
     override fun OkHttpClient.Builder.configureClient() = rateLimit(4)
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val query = languageQuery.takeIf(String::isNotBlank) ?: "\"\""
         return getListing(
             apiUrl.toHttpUrl().newBuilder()
@@ -57,7 +57,7 @@ abstract class NHentai :
         )
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val builder = apiUrl.toHttpUrl().newBuilder()
             .addQueryParameter("page", page.toString())
         if (languageQuery.isBlank()) {
@@ -114,7 +114,7 @@ abstract class NHentai :
 
     override fun getMangaUrl(manga: SManga): String = "$baseUrl${manga.url}"
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -139,15 +139,15 @@ abstract class NHentai :
     private fun summaryToManga(summary: GallerySummary) = SManga.create().apply {
         setUrlWithoutDomain("/g/${summary.id}/")
         title = summaryTitle(summary)
-        thumbnail_url = summary.thumbnail?.let { "$thumbnailUrl/${it.trimStart('/')}" }
-        update_strategy = UpdateStrategy.ONLY_FETCH_ONCE
+        this.thumbnailUrl = summary.thumbnail?.let { "$thumbnailUrl/${it.trimStart('/')}" }
+        updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
     }
 
     private fun GalleryDto.toManga(url: String) = SManga.create().apply {
         setUrlWithoutDomain(url)
         title = galleryTitle(this@toManga.title)
-        thumbnail_url = "$thumbnailUrl/${thumbnail.path.trimStart('/')}"
-        status = SManga.COMPLETED
+        this.thumbnailUrl = "$thumbnailUrl/${thumbnail.path.trimStart('/')}"
+        status = SManga.Status.COMPLETED
         author = tagsByType("artist")
         artist = tagsByType("artist")
         genre = tagsByType("tag")
@@ -158,12 +158,12 @@ abstract class NHentai :
                 .groupBy { it.type }
                 .forEach { (type, values) -> append(type.replaceFirstChar { it.uppercase() }, ": ", values.joinToString { it.name }, "\n") }
         }
-        update_strategy = UpdateStrategy.ONLY_FETCH_ONCE
+        updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
     }
 
     private fun GalleryDto.toChapter(id: Long) = SChapter.create().apply {
         name = "Chapter"
-        date_upload = upload_date * 1000
+        dateUpload = upload_date * 1000
         scanlator = tagsByType("group")
         setUrlWithoutDomain("/g/$id/")
     }

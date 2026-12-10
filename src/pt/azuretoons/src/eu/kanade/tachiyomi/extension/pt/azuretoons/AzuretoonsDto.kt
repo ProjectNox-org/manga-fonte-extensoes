@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.extension.pt.azuretoons
 
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -48,17 +48,17 @@ class AzuretoonsChapterDetailDto(
 fun AzuretoonsMangaDto.toSManga(): SManga {
     val sManga = SManga.create().apply {
         title = this@toSManga.title
-        thumbnail_url = coverUrl?.takeIf { it.isNotBlank() } ?: ""
+        thumbnailUrl = coverUrl?.takeIf { it.isNotBlank() } ?: ""
         url = "/obra/$slug"
     }
     description?.let { sManga.description = Jsoup.parseBodyFragment(it).text() }
     status?.let {
         sManga.status = when (it.lowercase()) {
-            "em_lancamento", "em andamento", "ativo" -> SManga.ONGOING
-            "concluido", "concluído" -> SManga.COMPLETED
-            "hiato" -> SManga.ON_HIATUS
-            "cancelado" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "em_lancamento", "em andamento", "ativo" -> SManga.Status.ONGOING
+            "concluido", "concluído" -> SManga.Status.COMPLETED
+            "hiato" -> SManga.Status.ON_HIATUS
+            "cancelado" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
     }
     return sManga
@@ -66,9 +66,9 @@ fun AzuretoonsMangaDto.toSManga(): SManga {
 
 fun AzuretoonsChapterDto.toSChapter(slug: String): SChapter = SChapter.create().apply {
     name = title?.takeIf { it.isNotBlank() } ?: "Capítulo ${chapterNumber.toString().removeSuffix(".0")}"
-    chapter_number = chapterNumber
+    this.chapterNumber = chapterNumber
     url = "/obra/$slug/capitulo/$chapterNumber"
-    date_upload = Instant.tryParse(createdAt)
+    dateUpload = Instant.tryParse(createdAt)
 }
 
 fun AzuretoonsChapterDetailDto.toPageList(): List<Page> = images

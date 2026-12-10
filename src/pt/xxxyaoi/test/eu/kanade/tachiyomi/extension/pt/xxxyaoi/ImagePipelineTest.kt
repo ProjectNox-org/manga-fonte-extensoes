@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.pt.xxxyaoi
 
 import com.sun.net.httpserver.HttpServer
-import eu.kanade.tachiyomi.source.model.Page
+import keiyoushi.source.model.Page
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl

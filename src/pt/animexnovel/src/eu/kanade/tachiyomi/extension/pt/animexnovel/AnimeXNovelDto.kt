@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.extension.pt.animexnovel
 
-import eu.kanade.tachiyomi.source.model.SChapter
+import keiyoushi.source.model.SChapter
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -18,7 +18,7 @@ class ChapterDto(
     fun toSChapter() = SChapter.create().apply {
         name = title.value.substringAfter(";")
             .takeIf(String::isNotBlank) ?: title.value
-        date_upload = DATE_FORMAT.tryParse(date)
+        dateUpload = DATE_FORMAT.tryParse(date)
         url = link
     }
 

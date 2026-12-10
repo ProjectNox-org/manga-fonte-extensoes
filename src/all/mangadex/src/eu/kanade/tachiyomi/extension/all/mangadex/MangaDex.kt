@@ -17,10 +17,6 @@ import eu.kanade.tachiyomi.extension.BuildConfig
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.lib.i18n.Intl
 import keiyoushi.network.Fetch
@@ -28,7 +24,11 @@ import keiyoushi.network.fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.applicationContext
 import keiyoushi.utils.booleanOrNull
@@ -126,7 +126,7 @@ class MangaDex(
 
     // Popular
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val url = mangaListUrl(page)
             .addQueryParameter("order[followedCount]", "desc")
             .addQueryParameter("hasAvailableChapters", "true")
@@ -148,7 +148,7 @@ class MangaDex(
 
     // Latest
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = client.get(latestUpdatesUrl(page), Fetch.XHR, CacheControl.FORCE_NETWORK).toChapterMangasPage()
+    override suspend fun getLatestMangaList(page: Int): MangasPage = client.get(latestUpdatesUrl(page), Fetch.XHR, CacheControl.FORCE_NETWORK).toChapterMangasPage()
 
     /**
      * Used by Komikku
@@ -342,7 +342,7 @@ class MangaDex(
         url = "/manga/$id"
         title = resolveTitle(attributes).removeEntities()
 
-        thumbnail_url = (firstVolumeCover ?: coverFileName)?.let { "https://uploads.mangadex.org/covers/$id/$it${preferences.coverQuality}" }
+        thumbnailUrl = (firstVolumeCover ?: coverFileName)?.let { "https://uploads.mangadex.org/covers/$id/$it${preferences.coverQuality}" }
     }
 
     private fun resolveTitle(attr: MangaAttributesDto): String {
@@ -469,7 +469,7 @@ class MangaDex(
         .joinToString()
         .ifEmpty { null }
 
-    private fun getPublicationStatus(attr: MangaAttributesDto, volumes: Map<String, AggregateVolumeDto>): Int {
+    private fun getPublicationStatus(attr: MangaAttributesDto, volumes: Map<String, AggregateVolumeDto>): SManga.Status {
         val hasLastChapter = volumes.values.any { volume -> volume.chapters.values.any { it.chapter == attr.lastChapter } }
         val isEnded = attr.status == "completed" || attr.status == "cancelled"
 
@@ -478,13 +478,13 @@ class MangaDex(
         val isOneShot = "0234a31e-a729-4e28-9d6a-3f87c4966b9e" in tagIds && "51d83883-4103-437c-b4b1-731cb73d786c" !in tagIds
 
         return when {
-            hasLastChapter && isEnded -> SManga.COMPLETED
-            isOneShot && volumes["none"]?.chapters?.get("none") != null -> SManga.COMPLETED
-            attr.status == "ongoing" -> SManga.ONGOING
-            attr.status == "cancelled" -> SManga.CANCELLED
-            attr.status == "completed" -> SManga.PUBLISHING_FINISHED
-            attr.status == "hiatus" -> SManga.ON_HIATUS
-            else -> SManga.UNKNOWN
+            hasLastChapter && isEnded -> SManga.Status.COMPLETED
+            isOneShot && volumes["none"]?.chapters?.get("none") != null -> SManga.Status.COMPLETED
+            attr.status == "ongoing" -> SManga.Status.ONGOING
+            attr.status == "cancelled" -> SManga.Status.CANCELLED
+            attr.status == "completed" -> SManga.Status.PUBLISHING_FINISHED
+            attr.status == "hiatus" -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -497,7 +497,7 @@ class MangaDex(
 
     override val supportsRelatedMangas = true
 
-    override suspend fun fetchRelatedMangaList(manga: SManga): List<SManga> {
+    override suspend fun getRelatedMangaList(manga: SManga): List<SManga> {
         val relatedIds = client.get("$API_URL/manga/${manga.url.uuid()}", Fetch.XHR)
             .parseAs<DataDto<MangaDto>>()
             .data.relationships
@@ -556,7 +556,7 @@ class MangaDex(
                 .joinToString(" - ")
                 .ifEmpty { "Oneshot" }
                 .removeEntities()
-            date_upload = Instant.tryParse(attr.publishAt)
+            dateUpload = Instant.tryParse(attr.publishAt)
             scanlator = languagePrefix + unavailablePrefix + credits
             if (attr.isUnavailable) {
                 memo = buildJsonObject { put(MEMO_UNAVAILABLE, true) }
@@ -579,7 +579,7 @@ class MangaDex(
         .addQueryParameter("includeUnavailable", if (preferences.includeUnavailable) "1" else "0")
         .build()
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,

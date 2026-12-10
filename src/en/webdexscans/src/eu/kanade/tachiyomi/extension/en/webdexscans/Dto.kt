@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.en.webdexscans
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
@@ -22,7 +22,7 @@ class SearchSeriesDto(
     fun toSManga(baseUrl: String) = SManga.create().apply {
         this.title = this@SearchSeriesDto.title
         this.url = id
-        this.thumbnail_url = coverUrl?.toAbsoluteUrl(baseUrl)
+        this.thumbnailUrl = coverUrl?.toAbsoluteUrl(baseUrl)
         this.memo = buildJsonObject {
             put("slug", slug)
         }
@@ -44,7 +44,7 @@ class SeriesInfo(
     fun toSManga(baseUrl: String) = SManga.create().apply {
         this.title = this@SeriesInfo.title
         this.url = id
-        this.thumbnail_url = coverUrl?.toAbsoluteUrl(baseUrl)
+        this.thumbnailUrl = coverUrl?.toAbsoluteUrl(baseUrl)
         this.author = this@SeriesInfo.author
         this.artist = this@SeriesInfo.artist
         this.description = this@SeriesInfo.description?.let { raw ->
@@ -56,11 +56,11 @@ class SeriesInfo(
                 .trim()
         }
         this.status = when (this@SeriesInfo.status?.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            "cancelled" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            "cancelled" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
         this.genre = genres?.joinToString { it.name }
         this.memo = buildJsonObject {
@@ -80,7 +80,7 @@ class ChapterInfo(
     val id: String,
     private val title: String? = null,
     private val slug: String,
-    @SerialName("chapter_number") private val chapterNumber: Float? = null,
+    @SerialName("chapterNumber") private val chapterNumber: Float? = null,
     @SerialName("created_at") private val createdAt: String? = null,
     @SerialName("is_premium") private val isPremium: Boolean = false,
     @SerialName("free_at") private val freeAt: String? = null,
@@ -95,8 +95,8 @@ class ChapterInfo(
         val locked = isPremium()
         this.name = if (locked) "🔒 $chapterName" else chapterName
         this.url = id
-        this.chapter_number = chapterNumber ?: -1f
-        this.date_upload = createdAt?.let { Instant.parseOrNull(it) }?.toEpochMilliseconds() ?: 0L
+        this.chapterNumber = chapterNumber ?: -1f
+        this.dateUpload = createdAt?.let { Instant.parseOrNull(it) }?.toEpochMilliseconds() ?: 0L
         this.memo = buildJsonObject {
             put("slug", slug)
             put("seriesSlug", seriesSlug)

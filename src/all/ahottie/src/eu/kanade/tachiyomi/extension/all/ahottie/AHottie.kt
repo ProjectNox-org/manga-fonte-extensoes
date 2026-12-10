@@ -1,15 +1,15 @@
 package eu.kanade.tachiyomi.extension.all.ahottie
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -25,7 +25,7 @@ abstract class AHottie : KeiSource() {
 
     // ========================= Popular =========================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val url = baseUrl.toHttpUrl().newBuilder().apply {
             addQueryParameter("page", page.toString())
         }.build()
@@ -38,7 +38,7 @@ abstract class AHottie : KeiSource() {
                 val link = element.selectFirst("a")!!
                 val titleEl = element.selectFirst("h2") ?: throw Exception("Title not found")
                 title = titleEl.text()
-                thumbnail_url = element.selectFirst(".relative img")?.absUrl("src")
+                thumbnailUrl = element.selectFirst(".relative img")?.absUrl("src")
                 genre = element.select(".flex a").joinToString(", ") { it.text() }
                 setUrlWithoutDomain(link.absUrl("href"))
                 initialized = true
@@ -50,7 +50,7 @@ abstract class AHottie : KeiSource() {
 
     // ========================= Latest =========================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = throw UnsupportedOperationException()
+    override suspend fun getLatestMangaList(page: Int): MangasPage = throw UnsupportedOperationException()
 
     // ========================= Search =========================
 
@@ -93,7 +93,7 @@ abstract class AHottie : KeiSource() {
         initialized = true
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -107,9 +107,9 @@ abstract class AHottie : KeiSource() {
             SChapter.create().apply {
                 val link = document.selectFirst("link[rel=canonical]") ?: throw Exception("Chapter link not found")
                 setUrlWithoutDomain(link.absUrl("href"))
-                chapter_number = 0F
+                chapterNumber = 0F
                 name = "GALLERY"
-                date_upload = document.selectFirst("time")?.text()?.let { parseDate(it) } ?: 0L
+                dateUpload = document.selectFirst("time")?.text()?.let { parseDate(it) } ?: 0L
             },
         )
 

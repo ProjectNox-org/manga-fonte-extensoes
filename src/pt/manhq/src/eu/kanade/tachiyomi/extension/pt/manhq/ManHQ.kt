@@ -3,14 +3,14 @@ package eu.kanade.tachiyomi.extension.pt.manhq
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.parseAs
 import okhttp3.Headers
 import okhttp3.HttpUrl
@@ -71,7 +71,7 @@ abstract class ManHQ : KeiSource() {
 
     // ============================== Popular ==============================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         if (page > 1) {
             return MangasPage(emptyList(), hasNextPage = false)
         }
@@ -85,7 +85,7 @@ abstract class ManHQ : KeiSource() {
 
     // ============================== Latest ===============================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val allSeries = getCatalog()
         return paginateList(allSeries, page)
     }
@@ -218,7 +218,7 @@ abstract class ManHQ : KeiSource() {
     private fun toSManga(series: ManHQSeriesDto): SManga = SManga.create().apply {
         url = "/serie/${series.id}"
         title = series.title
-        thumbnail_url = buildCoverUrl(series.coverUrl, series.id)
+        thumbnailUrl = buildCoverUrl(series.coverUrl, series.id)
     }
 
     private fun buildCoverUrl(coverUrl: String?, seriesId: String): String = eu.kanade.tachiyomi.extension.pt.manhq.buildCoverUrl(apiUrl, coverUrl, seriesId)
@@ -241,7 +241,7 @@ abstract class ManHQ : KeiSource() {
 
     // ============================== Manga Details & Chapters =============
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -254,7 +254,7 @@ abstract class ManHQ : KeiSource() {
         val sManga = if (fetchDetails) {
             manga.apply {
                 title = seriesDto.title
-                thumbnail_url = buildCoverUrl(seriesDto.coverUrl, seriesId)
+                thumbnailUrl = buildCoverUrl(seriesDto.coverUrl, seriesId)
                 author = seriesDto.author
                 artist = seriesDto.artist ?: seriesDto.author
                 genre = formatGenres(seriesDto.tags, seriesDto.workType)
@@ -276,8 +276,8 @@ abstract class ManHQ : KeiSource() {
                     SChapter.create().apply {
                         url = "/read/${media.id}"
                         name = formatChapterName(media.number, media.title, media.isOneShot)
-                        chapter_number = media.number ?: -1f
-                        date_upload = 0L
+                        chapterNumber = media.number ?: -1f
+                        dateUpload = 0L
                     }
                 }
         } else {
@@ -343,12 +343,12 @@ internal fun buildCoverUrl(apiUrl: String, coverUrl: String?, seriesId: String):
     return "$apiUrl/public/series/$seriesId/cover"
 }
 
-internal fun parseStatus(status: String?): Int = when (status?.lowercase(Locale.ROOT)) {
-    "releasing", "ongoing" -> SManga.ONGOING
-    "completed" -> SManga.COMPLETED
-    "hiatus", "on_hiatus" -> SManga.ON_HIATUS
-    "cancelled", "canceled" -> SManga.CANCELLED
-    else -> SManga.UNKNOWN
+internal fun parseStatus(status: String?): SManga.Status = when (status?.lowercase(Locale.ROOT)) {
+    "releasing", "ongoing" -> SManga.Status.ONGOING
+    "completed" -> SManga.Status.COMPLETED
+    "hiatus", "on_hiatus" -> SManga.Status.ON_HIATUS
+    "cancelled", "canceled" -> SManga.Status.CANCELLED
+    else -> SManga.Status.UNKNOWN
 }
 
 internal fun matchesStatus(status: String?, filterStatus: String): Boolean = when (filterStatus) {

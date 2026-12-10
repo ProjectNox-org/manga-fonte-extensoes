@@ -1,15 +1,15 @@
 package eu.kanade.tachiyomi.extension.pt.blitztoons
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import kotlinx.serialization.json.JsonElement
 import okhttp3.Headers
@@ -41,7 +41,7 @@ abstract class BlitzToons : KeiSource() {
 
     override fun getImageRequest(page: Page): Request = buildBlitzImageRequest(page.imageUrl!!, baseUrl, headers)
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val url = "$baseUrl/obras".toHttpUrl().newBuilder()
             .addQueryParameter("ordem", "populares")
             .addQueryParameter("p", page.toString())
@@ -51,7 +51,7 @@ abstract class BlitzToons : KeiSource() {
         return parseMangasPage(doc)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val url = "$baseUrl/obras".toHttpUrl().newBuilder()
             .addQueryParameter("ordem", "recentes")
             .addQueryParameter("p", page.toString())
@@ -107,7 +107,7 @@ abstract class BlitzToons : KeiSource() {
         }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -178,7 +178,7 @@ internal fun parseMangasPage(doc: Document): MangasPage {
         SManga.create().apply {
             this.url = href
             this.title = title
-            this.thumbnail_url = thumbnail
+            this.thumbnailUrl = thumbnail
         }
     }
 
@@ -190,11 +190,11 @@ internal fun parseMangasPage(doc: Document): MangasPage {
 
 internal fun parseMangaDetails(doc: Document, manga: SManga): SManga = manga.apply {
     title = doc.selectFirst("h1")?.text()?.trim() ?: title
-    thumbnail_url = doc.selectFirst("img.sbanner-cover")?.attr("abs:src")
+    thumbnailUrl = doc.selectFirst("img.sbanner-cover")?.attr("abs:src")
         ?.takeIf { it.isNotBlank() }
         ?: doc.selectFirst("meta[property=og:image]")?.attr("content")
             ?.takeIf { it.isNotBlank() }
-        ?: thumbnail_url
+        ?: thumbnailUrl
 
     val altTitle = doc.selectFirst("p.salt")?.text()?.trim().orEmpty()
     val syn = doc.selectFirst("div.syn")?.text()?.trim()
@@ -219,11 +219,11 @@ internal fun parseMangaDetails(doc: Document, manga: SManga): SManga = manga.app
     }?.selectFirst("dd")?.text()?.trim()
 
     status = when (statusText) {
-        "Em lançamento" -> SManga.ONGOING
-        "Completo" -> SManga.COMPLETED
-        "Hiato" -> SManga.ON_HIATUS
-        "Cancelado" -> SManga.CANCELLED
-        else -> SManga.UNKNOWN
+        "Em lançamento" -> SManga.Status.ONGOING
+        "Completo" -> SManga.Status.COMPLETED
+        "Hiato" -> SManga.Status.ON_HIATUS
+        "Cancelado" -> SManga.Status.CANCELLED
+        else -> SManga.Status.UNKNOWN
     }
     initialized = true
 }
@@ -250,8 +250,8 @@ internal fun parseChapterList(doc: Document): List<SChapter> {
         SChapter.create().apply {
             this.url = href
             this.name = name
-            this.chapter_number = chapterNumber
-            this.date_upload = uploadDate
+            this.chapterNumber = chapterNumber
+            this.dateUpload = uploadDate
         }
     }
 }

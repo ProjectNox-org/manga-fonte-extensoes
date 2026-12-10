@@ -1,16 +1,16 @@
 package eu.kanade.tachiyomi.extension.ar.hentaiman
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.tryParseDate
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -24,7 +24,7 @@ abstract class HentaiMan : KeiSource() {
 
     private val dateFormat = DateTimeFormatter.ofPattern("d/M/yy")
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseMangaList(client.get("$baseUrl/manga?page=$page", Fetch.DOCUMENT))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseMangaList(client.get("$baseUrl/manga?page=$page", Fetch.DOCUMENT))
 
     private fun parseMangaList(response: Response): MangasPage {
         val doc = response.asJsoup()
@@ -38,14 +38,14 @@ abstract class HentaiMan : KeiSource() {
             SManga.create().apply {
                 setUrlWithoutDomain(link.absUrl("href"))
                 this.title = title
-                thumbnail_url = imgSrc
+                thumbnailUrl = imgSrc
             }
         }.distinctBy { it.url }
 
         return MangasPage(mangas, mangas.isNotEmpty())
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseMangaList(client.get("$baseUrl/?page=$page", Fetch.DOCUMENT))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseMangaList(client.get("$baseUrl/?page=$page", Fetch.DOCUMENT))
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val url = "$baseUrl/manga".toHttpUrl().newBuilder()
@@ -55,7 +55,7 @@ abstract class HentaiMan : KeiSource() {
         return parseMangaList(client.get(url, Fetch.DOCUMENT))
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -67,18 +67,18 @@ abstract class HentaiMan : KeiSource() {
 
         val updatedManga = manga.apply {
             title = doc.selectFirst("h1")?.text()!!
-            thumbnail_url = doc.selectFirst("img[src*=storage/covers/lg], img[src*=storage/covers/md]")
+            thumbnailUrl = doc.selectFirst("img[src*=storage/covers/lg], img[src*=storage/covers/md]")
                 ?.attr("abs:src")
             description = doc.select("[aria-label=Alternative Title]").text().ifEmpty {
                 doc.selectFirst("dl dd")?.text()
             }
             genre = doc.select("a[href*=list/genre]").joinToString { it.text() }
             status = when {
-                doc.select("span.status-completed").isNotEmpty() -> SManga.COMPLETED
-                doc.select("span.status-on-going").isNotEmpty() -> SManga.ONGOING
-                doc.select("span.status-hiatus").isNotEmpty() -> SManga.ON_HIATUS
-                doc.select("span.status-canceled").isNotEmpty() -> SManga.CANCELLED
-                else -> SManga.UNKNOWN
+                doc.select("span.status-completed").isNotEmpty() -> SManga.Status.COMPLETED
+                doc.select("span.status-on-going").isNotEmpty() -> SManga.Status.ONGOING
+                doc.select("span.status-hiatus").isNotEmpty() -> SManga.Status.ON_HIATUS
+                doc.select("span.status-canceled").isNotEmpty() -> SManga.Status.CANCELLED
+                else -> SManga.Status.UNKNOWN
             }
         }
 
@@ -91,10 +91,10 @@ abstract class HentaiMan : KeiSource() {
             SChapter.create().apply {
                 setUrlWithoutDomain(href)
                 name = "الفصل ${chapterNum?.toInt() ?: "?"} - $chapterName"
-                chapter_number = chapterNum ?: 0f
-                date_upload = dateFormat.tryParseDate(link.selectFirst("p.text-gray-400")?.text())
+                chapterNumber = chapterNum ?: 0f
+                dateUpload = dateFormat.tryParseDate(link.selectFirst("p.text-gray-400")?.text())
             }
-        }.sortedByDescending { it.chapter_number }.distinctBy { it.url }
+        }.sortedByDescending { it.chapterNumber }.distinctBy { it.url }
 
         return SMangaUpdate(updatedManga, chapterList)
     }

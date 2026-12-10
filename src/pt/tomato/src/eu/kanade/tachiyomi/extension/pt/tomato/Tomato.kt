@@ -12,16 +12,16 @@ import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonElement
@@ -181,8 +181,8 @@ abstract class Tomato :
         }.start()
     }
 
-    override suspend fun getPopularManga(page: Int) = catalog(page, 2)
-    override suspend fun getLatestUpdates(page: Int) = catalog(page, 1)
+    override suspend fun getPopularMangaList(page: Int) = catalog(page, 2)
+    override suspend fun getLatestMangaList(page: Int) = catalog(page, 1)
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         if (userToken == null) return loginRequiredPage()
         val token = requireValidToken()
@@ -190,8 +190,8 @@ abstract class Tomato :
         val result = client.post(SEARCH_URL, apiHeaders(token), SearchRequestDto(token, query.trim(), page - 1, tags).toJsonRequestBody()).parseAs<SearchResponseDto>().result.filter { it.type == "manga" }
         return MangasPage(result.map(SearchMangaDto::toSManga), result.size >= 50)
     }
-    override suspend fun getMangaByUrl(url: okhttp3.HttpUrl): SManga? = url.pathSegments.takeIf { it.size == 3 && it[0] == "v2" && it[1] == "manga" }?.getOrNull(2)?.toLongOrNull()?.let { id -> fetchMangaUpdate(SManga.create().apply { this.url = mangaUrl(id) }, emptyList(), true, false).manga() }
-    override suspend fun fetchMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean): SMangaUpdate {
+    override suspend fun getMangaByUrl(url: okhttp3.HttpUrl): SManga? = url.pathSegments.takeIf { it.size == 3 && it[0] == "v2" && it[1] == "manga" }?.getOrNull(2)?.toLongOrNull()?.let { id -> getMangaUpdate(SManga.create().apply { this.url = mangaUrl(id) }, emptyList(), true, false).manga() }
+    override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean): SMangaUpdate {
         if (manga.url == LOGIN_REQUIRED_URL) return SMangaUpdate(manga, emptyList())
         val id = manga.url.substringAfterLast('/').toLongOrNull() ?: error("ID de mangá Tomato inválido")
         val token = requireValidToken()
@@ -199,7 +199,7 @@ abstract class Tomato :
         val updated = manga.apply {
             if (fetchDetails) {
                 title = details.name
-                thumbnail_url = details.cover
+                thumbnailUrl = details.cover
                 description = details.description
                 genre = details.genre
                 author = details.author
@@ -301,9 +301,9 @@ abstract class Tomato :
     }
 }
 private fun String?.toStatus() = when (this?.lowercase()) {
-    "ongoing" -> SManga.ONGOING
-    "completed" -> SManga.COMPLETED
-    "hiatus" -> SManga.ON_HIATUS
-    "cancelled" -> SManga.CANCELLED
-    else -> SManga.UNKNOWN
+    "ongoing" -> SManga.Status.ONGOING
+    "completed" -> SManga.Status.COMPLETED
+    "hiatus" -> SManga.Status.ON_HIATUS
+    "cancelled" -> SManga.Status.CANCELLED
+    else -> SManga.Status.UNKNOWN
 }

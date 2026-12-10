@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.pt.neotoons
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import kotlinx.serialization.Serializable
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -93,7 +93,7 @@ private val RAW_NOVEL_DUMP_REGEX = Regex("""(?i)^\d+(\.\d+)?[km]?novel[a-z0-9].*
 
 fun MangaDto.toSManga(baseUrl: String): SManga = SManga.create().apply {
     title = this@toSManga.title
-    thumbnail_url = coverUrl?.takeIf { it.isNotBlank() } ?: ""
+    thumbnailUrl = coverUrl?.takeIf { it.isNotBlank() } ?: ""
     url = "/obras/$slug"
     author = this@toSManga.author?.takeIf { it.isNotBlank() }
     artist = this@toSManga.artist?.takeIf { it.isNotBlank() } ?: author
@@ -113,7 +113,7 @@ fun MangaDto.toSManga(baseUrl: String): SManga = SManga.create().apply {
 }
 
 fun ChapterDto.toSChapter(mangaSlug: String): SChapter = SChapter.create().apply {
-    val numStr = chapterNumber.trim()
+    val numStr = this@toSChapter.chapterNumber.trim()
     val cleanTitle = title?.trim()?.takeIf { it.isNotBlank() }
     name = when {
         cleanTitle != null && cleanTitle.contains(numStr) -> cleanTitle
@@ -121,16 +121,16 @@ fun ChapterDto.toSChapter(mangaSlug: String): SChapter = SChapter.create().apply
         else -> "Capítulo $numStr"
     }
     url = "/obras/$mangaSlug/$numStr"
-    chapter_number = numStr.toFloatOrNull() ?: -1f
-    date_upload = parseIsoDate(releasedAt ?: createdAt)
+    chapterNumber = numStr.toFloatOrNull() ?: -1f
+    dateUpload = parseIsoDate(releasedAt ?: createdAt)
 }
 
-private fun parseStatus(status: String?): Int = when (status?.uppercase()) {
-    "ONGOING" -> SManga.ONGOING
-    "COMPLETED" -> SManga.COMPLETED
-    "HIATUS", "ON_HIATUS" -> SManga.ON_HIATUS
-    "CANCELLED", "CANCELED" -> SManga.CANCELLED
-    else -> SManga.UNKNOWN
+private fun parseStatus(status: String?): SManga.Status = when (status?.uppercase()) {
+    "ONGOING" -> SManga.Status.ONGOING
+    "COMPLETED" -> SManga.Status.COMPLETED
+    "HIATUS", "ON_HIATUS" -> SManga.Status.ON_HIATUS
+    "CANCELLED", "CANCELED" -> SManga.Status.CANCELLED
+    else -> SManga.Status.UNKNOWN
 }
 
 internal fun parseIsoDate(dateStr: String?): Long {

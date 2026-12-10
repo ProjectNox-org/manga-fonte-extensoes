@@ -2,16 +2,16 @@ package eu.kanade.tachiyomi.extension.vi.tranh18
 
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonElement
@@ -31,7 +31,7 @@ abstract class Tranh18 : KeiSource() {
 
     // ============================== Popular ===============================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val request = if (page > 1) {
             client.get("$baseUrl/comics?page=$page", Fetch.DOCUMENT)
         } else {
@@ -43,7 +43,7 @@ abstract class Tranh18 : KeiSource() {
 
     // =============================== Latest ===============================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val url = if (page > 1) "$baseUrl/update?page=$page" else "$baseUrl/update"
         return client.get(url, Fetch.DOCUMENT).use { parseMangaPage(it) }
     }
@@ -80,7 +80,7 @@ abstract class Tranh18 : KeiSource() {
                 val a = sel.selectFirst("a")!!
                 setUrlWithoutDomain(a.absUrl("href"))
                 title = a.attr("title")
-                thumbnail_url = sel.selectFirst("p.mh-cover")?.attr("style")?.let { style ->
+                thumbnailUrl = sel.selectFirst("p.mh-cover")?.attr("style")?.let { style ->
                     if (style.contains("url(")) {
                         baseUrl + style.substringAfter("url(").substringBefore(")")
                     } else {
@@ -96,14 +96,14 @@ abstract class Tranh18 : KeiSource() {
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         if (url.host == baseUrl.toHttpUrl().host && url.pathSegments.isNotEmpty()) {
             val manga = SManga.create().apply { setUrlWithoutDomain(url.toString()) }
-            return getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false).manga
+            return getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false).manga()
         }
         return null
     }
 
     // =========================== Manga Details ============================
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -131,18 +131,18 @@ abstract class Tranh18 : KeiSource() {
                 ?.text()
                 ?: document.select(".detail-list-title-1").text(),
         )
-        thumbnail_url = document.selectFirst(".banner_detail_form .cover img")?.absUrl("src")
+        thumbnailUrl = document.selectFirst(".banner_detail_form .cover img")?.absUrl("src")
             ?.ifEmpty {
                 document.selectFirst(".detail-main-cover img")?.absUrl("data-original")
             }
     }
 
     private fun parseStatus(status: String?) = when {
-        status == null -> SManga.UNKNOWN
-        listOf("Đang Tiến Hành", "Đang Cập Nhật").any { status.contains(it, ignoreCase = true) } -> SManga.ONGOING
-        listOf("Hoàn Thành", "Đã Hoàn Thành", "Đã hoàn tất").any { status.contains(it, ignoreCase = true) } -> SManga.COMPLETED
-        listOf("Tạm Ngưng", "Tạm Hoãn").any { status.contains(it, ignoreCase = true) } -> SManga.ON_HIATUS
-        else -> SManga.UNKNOWN
+        status == null -> SManga.Status.UNKNOWN
+        listOf("Đang Tiến Hành", "Đang Cập Nhật").any { status.contains(it, ignoreCase = true) } -> SManga.Status.ONGOING
+        listOf("Hoàn Thành", "Đã Hoàn Thành", "Đã hoàn tất").any { status.contains(it, ignoreCase = true) } -> SManga.Status.COMPLETED
+        listOf("Tạm Ngưng", "Tạm Hoãn").any { status.contains(it, ignoreCase = true) } -> SManga.Status.ON_HIATUS
+        else -> SManga.Status.UNKNOWN
     }
 
     private fun parseChapterList(document: Document): List<SChapter> = document
@@ -152,10 +152,10 @@ abstract class Tranh18 : KeiSource() {
                 val a = element.selectFirst("a")!!
                 setUrlWithoutDomain(a.absUrl("href"))
                 name = a.text()
-                chapter_number = CHAPTER_NUMBER_REGEX.find(name)?.value?.toFloatOrNull() ?: 0f
+                chapterNumber = CHAPTER_NUMBER_REGEX.find(name)?.value?.toFloatOrNull() ?: 0f
             }
         }
-        .sortedByDescending { it.chapter_number }
+        .sortedByDescending { it.chapterNumber }
 
     // =============================== Pages ================================
 

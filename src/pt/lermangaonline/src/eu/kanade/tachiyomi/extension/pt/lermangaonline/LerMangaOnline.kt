@@ -1,15 +1,15 @@
 package eu.kanade.tachiyomi.extension.pt.lermangaonline
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -63,7 +63,7 @@ abstract class LerMangaOnline : KeiSource() {
 
     // ============================== Popular ==============================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         if (page == 1) {
             val mangas = mutableListOf<SManga>()
 
@@ -79,7 +79,7 @@ abstract class LerMangaOnline : KeiSource() {
                         SManga.create().apply {
                             this.url = cleanMangaUrl(href, baseUrl)
                             this.title = cleanMangaTitle(title)
-                            this.thumbnail_url = extractCoverUrl(img, baseUrl)
+                            this.thumbnailUrl = extractCoverUrl(img, baseUrl)
                         },
                     )
                 }
@@ -118,7 +118,7 @@ abstract class LerMangaOnline : KeiSource() {
 
     // ============================== Latest ===============================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val url = if (page == 1) {
             "$baseUrl/manga/"
         } else {
@@ -214,7 +214,7 @@ abstract class LerMangaOnline : KeiSource() {
 
     // ============================== Manga Details & Chapters =============
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -233,7 +233,7 @@ abstract class LerMangaOnline : KeiSource() {
                 val coverImg = document.selectFirst("img.mlo-manga-cover, .mlo-manga-cover img, .mlo-cover img")
                 val coverUrl = extractCoverUrl(coverImg, baseUrl)
                 if (!coverUrl.isNullOrBlank()) {
-                    thumbnail_url = coverUrl
+                    thumbnailUrl = coverUrl
                 }
 
                 // Description: skip editorial intro if story text exists
@@ -300,8 +300,8 @@ abstract class LerMangaOnline : KeiSource() {
                     SChapter.create().apply {
                         url = relativeUrl
                         name = cleanChapterName(rawNumber, rawTitle)
-                        chapter_number = rawNumber?.toFloat() ?: -1f
-                        date_upload = parseIsoDate(dateStr)
+                        chapterNumber = rawNumber?.toFloat() ?: -1f
+                        dateUpload = parseIsoDate(dateStr)
                     },
                 )
             }
@@ -618,12 +618,12 @@ internal fun extractCoverUrl(img: Element?, baseUrl: String): String? {
     return null
 }
 
-internal fun parseStatus(status: String?): Int = when (status?.trim()?.lowercase(Locale.ROOT)) {
-    "em andamento", "em lançamento" -> SManga.ONGOING
-    "completo", "finalizado" -> SManga.COMPLETED
-    "em hiato", "hiato", "pausado" -> SManga.ON_HIATUS
-    "cancelado" -> SManga.CANCELLED
-    else -> SManga.UNKNOWN
+internal fun parseStatus(status: String?): SManga.Status = when (status?.trim()?.lowercase(Locale.ROOT)) {
+    "em andamento", "em lançamento" -> SManga.Status.ONGOING
+    "completo", "finalizado" -> SManga.Status.COMPLETED
+    "em hiato", "hiato", "pausado" -> SManga.Status.ON_HIATUS
+    "cancelado" -> SManga.Status.CANCELLED
+    else -> SManga.Status.UNKNOWN
 }
 
 internal fun parseIsoDate(dateStr: String?): Long {
@@ -651,7 +651,7 @@ internal fun parseMangaCard(card: Element, baseUrl: String): SManga? {
     return SManga.create().apply {
         this.url = cleanMangaUrl(href, baseUrl)
         this.title = cleanMangaTitle(rawTitle)
-        this.thumbnail_url = extractCoverUrl(img, baseUrl)
+        this.thumbnailUrl = extractCoverUrl(img, baseUrl)
     }
 }
 

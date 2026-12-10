@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.extension.pt.blackoutcomics
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SManga
 import keiyoushi.network.Fetch
 import keiyoushi.network.fetch
 import kotlinx.serialization.json.Json
@@ -563,7 +563,7 @@ class BlackoutComicsTest {
         assertEquals("Drama, Romance", manga.genre)
         assertTrue(manga.description.contains("Sinopse da obra."))
         assertTrue(manga.description.contains("Someone stop her!"))
-        assertEquals(SManga.ONGOING, manga.status)
+        assertEquals(SManga.Status.ONGOING, manga.status)
         assertEquals("https://blackoutcomics.com/projects/68f50eb151be2/info/sharp.webp", manga.thumbnailUrl)
 
         val chapters = BlackoutComics.parseChapterDataList(doc, "/comics/147")
