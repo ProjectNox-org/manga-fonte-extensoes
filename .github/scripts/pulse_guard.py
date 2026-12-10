@@ -19,6 +19,7 @@ Coordinates the 5-minute recursive pulse and the 15-minute watchdog cron:
 
 import argparse
 from dataclasses import dataclass
+from datetime import datetime
 import json
 import os
 import random
@@ -27,6 +28,9 @@ import subprocess
 import sys
 import time
 from typing import List, Optional, Tuple
+
+# Runs stuck longer than this are ignored so a single hung run cannot kill the chain.
+STALE_ACTIVE_SECONDS = 6000
 
 
 @dataclass
@@ -158,7 +162,7 @@ def get_active_runs(
     cmd = [
         "gh", "run", "list",
         "--workflow", workflow_file,
-        "--json", "databaseId,status",
+        "--json", "databaseId,status,createdAt",
         "-L", "25",
     ]
     if repo:
@@ -177,6 +181,28 @@ def get_active_runs(
                 for run in data:
                     run_id = str(run.get("databaseId"))
                     status = str(run.get("status", "")).lower()
+                    # Successor-only: runs created before this one cannot continue the chain.
+                    try:
+                        if 0 < int(run_id) <= int(current_run_id):
+                            continue
+                    except (TypeError, ValueError):
+                        pass
+                    created_at = str(run.get("createdAt", ""))
+                    if created_at and status in {
+                        "queued", "in_progress", "waiting", "requested", "pending"
+                    }:
+                        try:
+                            age = time.time() - datetime.fromisoformat(
+                                created_at.replace("Z", "+00:00")
+                            ).timestamp()
+                            if age > STALE_ACTIVE_SECONDS:
+                                print(
+                                    f"[Pulse Guard] IGNORED_STALE_ACTIVE run={run_id} age={int(age)}s",
+                                    file=sys.stderr,
+                                )
+                                continue
+                        except ValueError:
+                            pass
                     if run_id != str(current_run_id) and status in {
                         "queued", "in_progress", "waiting", "requested", "pending"
                     }:
@@ -385,9 +411,9 @@ def cmd_pulse_dispatch(args: argparse.Namespace) -> int:
     watchdog_restart = is_watchdog
     backoff = [0, 0, 0] if args.no_backoff else [2, 4, 6]
 
-    # heartbeat and watchdog (when restarted) require scheduling the next pulse.
-    # manual runs are one-off and do not schedule subsequent pulses.
-    next_pulse_required = (pulse_mode in {"heartbeat", "watchdog"})
+    # heartbeat, watchdog and manual runs all schedule the next pulse: a manual
+    # recovery run must revive the chain instead of ending it.
+    next_pulse_required = (pulse_mode in {"heartbeat", "watchdog", "manual"})
 
     if not next_pulse_required:
         check_result = get_active_runs(
