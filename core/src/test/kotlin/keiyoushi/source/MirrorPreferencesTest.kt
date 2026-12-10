@@ -72,7 +72,7 @@ class MirrorPreferencesTest {
         val legacy = MirrorPreferences(
             preferences = preferences,
             title = "Mirror",
-            mirrors = defaults,
+            defaultMirrors = defaults,
         )
         assertEquals(defaults.asList(), legacy.mirrors)
         assertEquals("https://b1.example", legacy.baseUrl)
