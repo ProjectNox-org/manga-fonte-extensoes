@@ -490,8 +490,8 @@ def cmd_pulse_dispatch(args: argparse.Namespace) -> int:
         return 0
 
     # check_result.is_ok and 0 active runs -> safe to dispatch
-    dispatch_backoffs = [10, 20, 30] if not args.no_backoff else [0, 0, 0]
-    max_attempts = 3
+    dispatch_backoffs = [10, 20, 40, 60, 120, 180] if not args.no_backoff else [0] * 6
+    max_attempts = 6
     dispatch_cmd = [
         "gh", "workflow", "run", args.workflow,
         "--ref", args.ref,
