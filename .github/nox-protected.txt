@@ -13,6 +13,7 @@ src/pt/auratoons
 src/pt/bakai
 src/pt/blackoutcomics
 src/pt/bladetoons
+src/pt/blitztoons
 src/pt/cerisescans
 src/pt/corujatoon
 src/pt/drakz

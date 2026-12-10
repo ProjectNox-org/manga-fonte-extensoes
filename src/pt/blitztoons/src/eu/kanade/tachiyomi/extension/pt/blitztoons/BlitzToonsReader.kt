@@ -29,6 +29,8 @@ import java.nio.charset.StandardCharsets
 import java.util.Base64
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 internal const val DEFAULT_PAGES_HMAC_KEY = "WwjYZS9WcWwif89zgvfFdQlPfwS_vfOE"
 internal const val DATA_URI_PROXY_HOST = "inline-data.blitztoons.invalid"
@@ -54,6 +56,12 @@ private val READER_JS_KEY_PATTERNS = listOf(
     Regex("""[,;\s]([A-Za-z_${'$'}][\w${'$'}]*)\s*=\s*"([^"]{16,})".*?importKey\(\s*"raw"\s*,[^)]*\b\1\b"""),
     Regex("""importKey\(\s*"raw"\s*,\s*[^)]*?encode\(\s*"([^"]{16,})"\s*\)"""),
 )
+
+// The site rebuilds the HMAC key at runtime from string chunks, e.g. `v=["ab","cd"].join("")`.
+private val READER_JS_KEY_VAR_PATTERN = Regex(
+    """importKey\(\s*"raw"\s*,[^)]*?encode\(\s*([A-Za-z_${'$'}][\w${'$'}]*)\s*\)""",
+)
+private val READER_JS_QUOTED_CHUNK_PATTERN = Regex("""["']([^"']*)["']""")
 
 internal data class BlitzPagesApiDescriptor(
     val slug: String,
@@ -106,7 +114,15 @@ internal fun extractReaderJsHmacKey(scriptText: String): String? {
         val key = match.groupValues.lastOrNull()?.trim()
         if (!key.isNullOrBlank()) return key
     }
-    return null
+
+    val keyVar = READER_JS_KEY_VAR_PATTERN.find(scriptText)?.groupValues?.getOrNull(1) ?: return null
+    val arrayPattern = Regex(
+        """[,;\s]""" + Regex.escape(keyVar) + """\s*=\s*\[([^\]]*)\]\s*\.join\(\s*""\s*\)""",
+    )
+    val arrayMatch = arrayPattern.find(scriptText) ?: return null
+    return READER_JS_QUOTED_CHUNK_PATTERN.findAll(arrayMatch.groupValues[1])
+        .joinToString("") { it.groupValues[1] }
+        .takeIf { it.length >= 16 }
 }
 
 internal fun extractPagesApiDescriptor(doc: Document, chapterUrl: String): BlitzPagesApiDescriptor? {
@@ -529,4 +545,97 @@ internal fun buildBlitzImageRequest(imageUrl: String, baseUrl: String, baseHeade
             "BlitzToons: ${validated.reason}",
         )
     }
+}
+
+private val READER_WEBVIEW_TIMEOUT = 45.seconds
+private const val DOM_FALLBACK_AFTER_MS = 6000L
+private const val READER_LOG_TAG = "BlitzToonsReader"
+
+// Page lists survive chapter re-opens; the WebView pass is the slow part.
+private val pageListCache = object : LinkedHashMap<String, List<Page>>(16, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Page>>): Boolean = size > 24
+}
+
+private val webViewMutex = Mutex()
+
+/**
+ * Cloudflare answers OkHttp with 403 on the chapter page and on the pages API, even with the
+ * clearance cookie, so the site's own reader runs in a hidden WebView and we read the page list
+ * from it: the API response when the site's own `fetch` is hooked, the rendered images otherwise.
+ */
+internal suspend fun fetchPagesThroughWebView(chapterUrl: String, baseUrl: String): List<Page> {
+    pageListCache[chapterUrl]?.let { return it }
+    val imageScan = "Array.from(document.images).map(function (i) { return i.currentSrc || i.src; })" +
+        ".filter(function (s) { return s && s.indexOf('/chapters/') !== -1; }).join('\\n')"
+    val bridge = "blitzPages" + System.nanoTime().toString(36)
+    val origin = baseUrl.toHttpUrlOrNull()?.let { "${it.scheme}://${it.host}" } ?: baseUrl
+    val hook = """
+        (function () {
+          function post(text) { try { window.$bridge.postMessage(text); } catch (e) {} }
+          var of = window.fetch;
+          if (of) window.fetch = function (input) {
+            var url = typeof input === "string" ? input : (input && input.url) || "";
+            var promise = of.apply(this, arguments);
+            if (url.indexOf("/api/paginas/") !== -1) {
+              promise.then(function (r) { r.clone().text().then(post); }).catch(function () {});
+            }
+            return promise;
+          };
+          var open = XMLHttpRequest.prototype.open;
+          XMLHttpRequest.prototype.open = function (m, u) {
+            this.__btu = String(u);
+            return open.apply(this, arguments);
+          };
+          var send = XMLHttpRequest.prototype.send;
+          XMLHttpRequest.prototype.send = function () {
+            if (this.__btu && this.__btu.indexOf("/api/paginas/") !== -1) {
+              this.addEventListener("load", function () { post(this.responseText); });
+            }
+            return send.apply(this, arguments);
+          };
+        })();
+    """.trimIndent()
+
+    val started = System.currentTimeMillis()
+    var done = false
+    val captured = runCatching {
+        // One reader at a time: the Cloudflare session lives in the shared WebView cookie jar.
+        webViewMutex.withLock {
+            runWebView<List<Page>?>(READER_WEBVIEW_TIMEOUT) {
+                webMessageBridge(bridge, setOf(origin)) { message ->
+                    val pages = runCatching { parsePagesApiResponse(message, baseUrl) }.getOrDefault(emptyList())
+                    if (!done && pages.isNotEmpty()) {
+                        done = true
+                        Log.w(READER_LOG_TAG, "api captured ${pages.size} pages in ${System.currentTimeMillis() - started}ms")
+                        resolve(pages)
+                    }
+                }
+                injectAtDocumentStart(hook, setOf(origin))
+                var ticks = 0
+                poll(150.milliseconds) {
+                    ticks++
+                    if (ticks % 4 != 0) return@poll
+                    evaluateJs(imageScan) { raw ->
+                        val urls = runCatching {
+                            readerJson.parseToJsonElement(raw).jsonPrimitive.content
+                        }.getOrNull()?.takeIf { it != "null" }.orEmpty()
+                        if (!done && urls.isNotBlank() && System.currentTimeMillis() - started > DOM_FALLBACK_AFTER_MS) {
+                            done = true
+                            val pages = urls.split('\n').filter { it.isNotBlank() }
+                                .mapIndexed { index, url -> Page(index, imageUrl = url) }
+                            Log.w(READER_LOG_TAG, "dom captured ${pages.size} pages in ${System.currentTimeMillis() - started}ms")
+                            resolve(pages)
+                        }
+                    }
+                }
+                loadUrl(chapterUrl)
+            }
+        }
+    }.getOrElse {
+        Log.w(READER_LOG_TAG, "webview failed", it)
+        null
+    } ?: return emptyList()
+
+    if (captured.isNotEmpty()) pageListCache.put(chapterUrl, captured)
+    return captured
 }
