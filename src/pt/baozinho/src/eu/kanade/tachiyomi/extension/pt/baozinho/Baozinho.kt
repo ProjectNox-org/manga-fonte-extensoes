@@ -7,17 +7,17 @@ import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.booleanOrNull
 import keiyoushi.utils.extractNextJs
@@ -54,9 +54,9 @@ abstract class Baozinho :
     override fun OkHttpClient.Builder.configureClient() = rateLimit(permits = 3, period = 1.seconds).addInterceptor(ScrambleInterceptor())
 
     // The site lists all works on a single page, so `page` is ignored and there is never a next page.
-    override suspend fun getPopularManga(page: Int): MangasPage = parseMangasPage(client.get("$baseUrl/busca?orderBy=populares_total", Fetch.DOCUMENT))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseMangasPage(client.get("$baseUrl/busca?orderBy=populares_total", Fetch.DOCUMENT))
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val document = client.get("$baseUrl/atualizacoes", Fetch.DOCUMENT).asJsoup()
         val seen = mutableSetOf<String>()
         val mangas = document.select("a.atualizacoes-item").mapNotNull { element ->
@@ -65,7 +65,7 @@ abstract class Baozinho :
             SManga.create().apply {
                 url = slug
                 title = element.selectFirst(".atualizacoes-obra")!!.text()
-                thumbnail_url = element.selectFirst(".atualizacoes-capa-img")?.absUrl("src")
+                thumbnailUrl = element.selectFirst(".atualizacoes-capa-img")?.absUrl("src")
             }
         }
         return MangasPage(mangas, false)
@@ -113,7 +113,7 @@ abstract class Baozinho :
             SManga.create().apply {
                 url = element.attr("href").removePrefix("/obras/")
                 title = element.selectFirst(".portrait-card-titulo")!!.text()
-                thumbnail_url = element.selectFirst("img")?.absUrl("src")
+                thumbnailUrl = element.selectFirst("img")?.absUrl("src")
             }
         }
         return MangasPage(mangas, false)
@@ -130,7 +130,7 @@ abstract class Baozinho :
         return parseManga(client.get("$baseUrl/obras/${segments[1]}", Fetch.DOCUMENT).asJsoup(), segments[1])
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -145,7 +145,7 @@ abstract class Baozinho :
     private fun parseManga(document: Document, slug: String) = SManga.create().apply {
         url = slug
         title = document.selectFirst("h1.obra-topo-titulo")!!.text()
-        thumbnail_url = document.selectFirst(".obra-capa-ficha img")?.absUrl("src")
+        thumbnailUrl = document.selectFirst(".obra-capa-ficha img")?.absUrl("src")
         description = document.selectFirst(".obra-sinopse-inline")?.text()
         genre = document.select("li.obra-topo-tag").joinToString { it.text() }
 
@@ -157,11 +157,11 @@ abstract class Baozinho :
         }.toMap()
         author = fields["Estúdio"]
         status = when (fields["Status"]) {
-            "Em lançamento", "Em andamento" -> SManga.ONGOING
-            "Concluído", "Completo" -> SManga.COMPLETED
-            "Hiato", "Pausado" -> SManga.ON_HIATUS
-            "Cancelado" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "Em lançamento", "Em andamento" -> SManga.Status.ONGOING
+            "Concluído", "Completo" -> SManga.Status.COMPLETED
+            "Hiato", "Pausado" -> SManga.Status.ON_HIATUS
+            "Cancelado" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
     }
 

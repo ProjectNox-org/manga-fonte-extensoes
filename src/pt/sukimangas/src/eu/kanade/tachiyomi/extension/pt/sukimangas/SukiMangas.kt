@@ -2,15 +2,15 @@ package eu.kanade.tachiyomi.extension.pt.sukimangas
 
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import kotlinx.serialization.json.Json
 import okhttp3.Headers
 import okhttp3.HttpUrl
@@ -75,7 +75,7 @@ abstract class SukiMangas : KeiSource() {
 
     // ============================== Popular ==============================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val allMangas = getCatalog()
         val filtered = allMangas.filter { it.type != "novel" }
 
@@ -91,7 +91,7 @@ abstract class SukiMangas : KeiSource() {
 
     // ============================== Latest ===============================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val allMangas = getCatalog()
         val filtered = allMangas.filter { it.type != "novel" }
 
@@ -226,7 +226,7 @@ abstract class SukiMangas : KeiSource() {
     private fun toSManga(manga: SukiMangasMangaDto): SManga = SManga.create().apply {
         url = "/manga?id=${manga.id}"
         title = manga.title
-        thumbnail_url = manga.cover ?: manga.coverThumb
+        thumbnailUrl = manga.cover ?: manga.coverThumb
     }
 
     // ============================== Manga by URL =========================
@@ -247,7 +247,7 @@ abstract class SukiMangas : KeiSource() {
 
     // ============================== Manga Details & Chapters =============
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -261,7 +261,7 @@ abstract class SukiMangas : KeiSource() {
         val sManga = if (fetchDetails) {
             manga.apply {
                 title = mangaDto.title
-                thumbnail_url = mangaDto.cover ?: mangaDto.coverThumb
+                thumbnailUrl = mangaDto.cover ?: mangaDto.coverThumb
                 author = mangaDto.author
                 artist = mangaDto.artist ?: mangaDto.author
                 genre = mangaDto.genres.joinToString(", ").ifEmpty { null }
@@ -283,8 +283,8 @@ abstract class SukiMangas : KeiSource() {
                     SChapter.create().apply {
                         url = "/reader?ch=${ch.id}&id=$mangaId"
                         name = formatChapterName(ch.number, ch.title)
-                        chapter_number = ch.number?.toFloat() ?: -1f
-                        date_upload = parseIsoDate(ch.createdAt ?: ch.releaseDate)
+                        chapterNumber = ch.number?.toFloat() ?: -1f
+                        dateUpload = parseIsoDate(ch.createdAt ?: ch.releaseDate)
                     }
                 }
         } else {
@@ -438,12 +438,12 @@ internal fun formatNumberString(number: Double): String = if (number % 1.0 == 0.
     number.toString()
 }
 
-internal fun parseStatus(status: String?): Int = when (status?.trim()?.lowercase(Locale.ROOT)) {
-    "em andamento", "em lançamento" -> SManga.ONGOING
-    "finalizado", "completo" -> SManga.COMPLETED
-    "em hiatus", "hiato", "pausado" -> SManga.ON_HIATUS
-    "cancelado" -> SManga.CANCELLED
-    else -> SManga.UNKNOWN
+internal fun parseStatus(status: String?): SManga.Status = when (status?.trim()?.lowercase(Locale.ROOT)) {
+    "em andamento", "em lançamento" -> SManga.Status.ONGOING
+    "finalizado", "completo" -> SManga.Status.COMPLETED
+    "em hiatus", "hiato", "pausado" -> SManga.Status.ON_HIATUS
+    "cancelado" -> SManga.Status.CANCELLED
+    else -> SManga.Status.UNKNOWN
 }
 
 internal fun parseIsoDate(dateStr: String?): Long {

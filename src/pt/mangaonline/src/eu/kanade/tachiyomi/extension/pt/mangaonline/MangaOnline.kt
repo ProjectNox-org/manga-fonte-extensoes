@@ -2,15 +2,15 @@ package eu.kanade.tachiyomi.extension.pt.mangaonline
 
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import kotlinx.serialization.json.JsonElement
@@ -28,7 +28,7 @@ abstract class MangaOnline : KeiSource() {
 
     // ============================== Popular ================================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val document = client.get("$baseUrl/manga/page/$page/?ordem=popular").asJsoup()
 
         val mangas = document.select(".manga-archive-grid article.home-manga-card, article.home-manga-card").map(::mangaFromElement)
@@ -39,7 +39,7 @@ abstract class MangaOnline : KeiSource() {
 
     // ============================== Latest ================================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val url = if (page == 1) "$baseUrl/?atualizacoes=1" else "$baseUrl/page/$page/?atualizacoes=1"
         val document = client.get(url).asJsoup()
 
@@ -54,7 +54,7 @@ abstract class MangaOnline : KeiSource() {
         val titleElement = element.selectFirst("h3.manga-card-title, h3 a, h3")
         title = titleElement?.text()?.ifEmpty { null } ?: element.selectFirst("img")?.attr("alt")?.ifEmpty { null } ?: ""
         setUrlWithoutDomain(link.attr("abs:href"))
-        thumbnail_url = element.selectFirst("img")?.attr("abs:src")
+        thumbnailUrl = element.selectFirst("img")?.attr("abs:src")
     }
 
     // ============================== Search ================================
@@ -86,7 +86,7 @@ abstract class MangaOnline : KeiSource() {
 
     // ============================== Details ================================
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -98,7 +98,7 @@ abstract class MangaOnline : KeiSource() {
             title = document.selectFirst("h1.manga-title")?.ownText()?.ifEmpty { null }
                 ?: document.selectFirst("h1.manga-title")?.text()?.removePrefix("br")?.trim()
                 ?: manga.title
-            document.selectFirst(".manga-cover img")?.attr("abs:src")?.let { thumbnail_url = it }
+            document.selectFirst(".manga-cover img")?.attr("abs:src")?.let { thumbnailUrl = it }
             description = document.selectFirst(".synopsis-content")?.text()
             genre = document.select(".manga-tags a").joinToString { it.text() }
 
@@ -125,17 +125,17 @@ abstract class MangaOnline : KeiSource() {
             SChapter.create().apply {
                 name = el.selectFirst(".chapter-number")?.text() ?: "Capítulo"
                 setUrlWithoutDomain(el.selectFirst(".chapter-link")!!.attr("abs:href"))
-                date_upload = parseRelativeDate(el.selectFirst(".chapter-date")?.text())
+                dateUpload = parseRelativeDate(el.selectFirst(".chapter-date")?.text())
             }
         }
     }
 
     private fun parseStatus(status: String) = when (status) {
-        "Em Lançamento", "Em Andamento" -> SManga.ONGOING
-        "Completo" -> SManga.COMPLETED
-        "Cancelado" -> SManga.CANCELLED
-        "Pausado", "Hiato" -> SManga.ON_HIATUS
-        else -> SManga.UNKNOWN
+        "Em Lançamento", "Em Andamento" -> SManga.Status.ONGOING
+        "Completo" -> SManga.Status.COMPLETED
+        "Cancelado" -> SManga.Status.CANCELLED
+        "Pausado", "Hiato" -> SManga.Status.ON_HIATUS
+        else -> SManga.Status.UNKNOWN
     }
 
     // ============================== Pages ================================

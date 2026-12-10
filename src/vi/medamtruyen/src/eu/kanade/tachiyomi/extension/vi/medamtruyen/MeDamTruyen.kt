@@ -2,17 +2,17 @@ package eu.kanade.tachiyomi.extension.vi.medamtruyen
 
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
@@ -61,7 +61,7 @@ abstract class MeDamTruyen : KeiSource() {
 
     // ============================== Popular ===============================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val document = client.get(baseUrl, Fetch.DOCUMENT).asJsoup()
         val mangas = document.select("#day-charts .sidebar-comic-block")
             .mapNotNull(::popularMangaFromElement)
@@ -77,13 +77,13 @@ abstract class MeDamTruyen : KeiSource() {
         return SManga.create().apply {
             title = titleElement.text()
             setUrlWithoutDomain(linkElement.absUrl("href"))
-            thumbnail_url = element.selectFirst("img.koi-img")?.absUrl("src")
+            thumbnailUrl = element.selectFirst("img.koi-img")?.absUrl("src")
         }
     }
 
     // ============================== Latest ================================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val url = "$baseUrl/truyen-moi-cap-nhat/".toHttpUrl().newBuilder()
             .addQueryParameter("trang", page.toString())
             .build()
@@ -115,7 +115,7 @@ abstract class MeDamTruyen : KeiSource() {
             return parseBrowsePage(client.get(url, Fetch.XHR))
         }
 
-        return getLatestUpdates(page)
+        return getLatestMangaList(page)
     }
 
     private fun parseSearchApiResponse(response: Response): MangasPage {
@@ -128,7 +128,7 @@ abstract class MeDamTruyen : KeiSource() {
             SManga.create().apply {
                 title = mangaTitle
                 setUrlWithoutDomain(mangaLink.removePrefix(baseUrl))
-                thumbnail_url = resolveSearchThumbnailUrl(result.img)
+                thumbnailUrl = resolveSearchThumbnailUrl(result.img)
             }
         }.distinctBy { it.url }
 
@@ -154,7 +154,7 @@ abstract class MeDamTruyen : KeiSource() {
         return SManga.create().apply {
             title = titleElement.text()
             setUrlWithoutDomain(linkElement.absUrl("href"))
-            thumbnail_url = element.selectFirst("div.comic-block-img img")?.absUrl("src")
+            thumbnailUrl = element.selectFirst("div.comic-block-img img")?.absUrl("src")
         }
     }
 
@@ -196,12 +196,12 @@ abstract class MeDamTruyen : KeiSource() {
         val manga = SManga.create().apply {
             setUrlWithoutDomain(detailUrl.encodedPath)
         }
-        return fetchMangaUpdate(manga, emptyList(), true, false).manga().apply {
+        return getMangaUpdate(manga, emptyList(), true, false).manga().apply {
             initialized = true
         }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -219,7 +219,7 @@ abstract class MeDamTruyen : KeiSource() {
         val infoRows = document.select("div.comic-desc-list ul.list-unstyled li")
 
         title = document.selectFirst("h2.comic-title")!!.text()
-        thumbnail_url = document.selectFirst("div.comic-desc-list meta[itemprop=image]")
+        thumbnailUrl = document.selectFirst("div.comic-desc-list meta[itemprop=image]")
             ?.absUrl("content")
             ?.takeIf { it.isNotEmpty() }
             ?: document.selectFirst("div.comic-info-img img, div.chapter-item-img img")?.absUrl("src")
@@ -235,12 +235,12 @@ abstract class MeDamTruyen : KeiSource() {
         row.selectFirst("strong")?.text()?.contains(label, ignoreCase = true) == true
     }?.ownText()?.takeIf { it.isNotEmpty() }
 
-    private fun parseStatus(statusText: String?): Int {
-        val status = statusText?.lowercase(Locale.ROOT) ?: return SManga.UNKNOWN
+    private fun parseStatus(statusText: String?): SManga.Status {
+        val status = statusText?.lowercase(Locale.ROOT) ?: return SManga.Status.UNKNOWN
         return when {
-            "đang tiến hành" in status -> SManga.ONGOING
-            "trọn bộ" in status -> SManga.COMPLETED
-            else -> SManga.UNKNOWN
+            "đang tiến hành" in status -> SManga.Status.ONGOING
+            "trọn bộ" in status -> SManga.Status.COMPLETED
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -274,13 +274,13 @@ abstract class MeDamTruyen : KeiSource() {
             setUrlWithoutDomain(linkElement.absUrl("href"))
             val normalizedName = normalizeChapterName(rawChapterName)
             name = if (isLocked) "🔒 $normalizedName" else normalizedName
-            date_upload = element.selectFirst("p.chapter-meta")
+            dateUpload = element.selectFirst("p.chapter-meta")
                 ?.text()
                 ?.let(::parseChapterDate)
                 ?: 0L
 
             chapterNumberRegex.find(name)?.value?.replace(",", ".")?.toFloatOrNull()?.let {
-                chapter_number = it
+                chapterNumber = it
             }
         }
     }
@@ -386,7 +386,7 @@ abstract class MeDamTruyen : KeiSource() {
 
     override val supportsRelatedMangas get() = true
 
-    override suspend fun fetchRelatedMangaList(manga: SManga): List<SManga> {
+    override suspend fun getRelatedMangaList(manga: SManga): List<SManga> {
         val document = client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup()
         val relatedList = document.select("h3")
             .firstOrNull { it.text().equals("Truyện Liên Quan", ignoreCase = true) }
@@ -401,7 +401,7 @@ abstract class MeDamTruyen : KeiSource() {
             SManga.create().apply {
                 setUrlWithoutDomain(link.absUrl("href"))
                 this.title = title
-                thumbnail_url = element.selectFirst("img.koi-img")?.absUrl("src")
+                thumbnailUrl = element.selectFirst("img.koi-img")?.absUrl("src")
             }
         }.distinctBy { it.url }
     }

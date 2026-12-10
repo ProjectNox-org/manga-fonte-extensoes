@@ -78,7 +78,7 @@ val DETAILS_QUERY = $$"""
           ) {
             edges {
               node {
-                chapter_number
+                chapterNumber
                 name
                 consumption_coin
                 opend_at

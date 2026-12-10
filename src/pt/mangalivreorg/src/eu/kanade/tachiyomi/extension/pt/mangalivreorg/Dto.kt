@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.extension.pt.mangalivreorg
 
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -31,7 +31,7 @@ class ListItemDto(
     fun toSManga() = SManga.create().apply {
         url = link.substringAfterLast('/')
         title = name
-        thumbnail_url = cover?.takeIf(String::isNotBlank)
+        thumbnailUrl = cover?.takeIf(String::isNotBlank)
     }
 }
 
@@ -45,7 +45,7 @@ class SearchItemDto(
     fun toSManga() = SManga.create().apply {
         url = link.substringAfterLast('/')
         title = label
-        thumbnail_url = cover?.takeIf(String::isNotBlank)
+        thumbnailUrl = cover?.takeIf(String::isNotBlank)
     }
 }
 
@@ -146,14 +146,14 @@ class MangaDto(
     fun toSManga() = SManga.create().apply {
         url = slug
         title = this@MangaDto.title
-        thumbnail_url = cover.takeIf(String::isNotBlank)
+        thumbnailUrl = cover.takeIf(String::isNotBlank)
         author = this@MangaDto.author.takeIf(String::isNotBlank)
         artist = this@MangaDto.artist.takeIf(String::isNotBlank)
         genre = genres.joinToString { it.name }
         status = when (this@MangaDto.status) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            else -> SManga.Status.UNKNOWN
         }
         description = buildString {
             this@MangaDto.description.takeIf(String::isNotBlank)?.let(::appendLine)
@@ -188,8 +188,8 @@ class ChapterDto(
             title.takeIf { it.isNotBlank() && it != formattedNumber && !it.equals("Capítulo $formattedNumber", ignoreCase = true) }
                 ?.let { append(": ", it) }
         }
-        chapter_number = number
-        date_upload = publishedAt?.let(Instant::parseOrNull)?.toEpochMilliseconds() ?: 0L
+        chapterNumber = number
+        dateUpload = publishedAt?.let(Instant::parseOrNull)?.toEpochMilliseconds() ?: 0L
         scanlator = scan?.name?.takeIf(String::isNotBlank)
         url = id
     }

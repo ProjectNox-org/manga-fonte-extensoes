@@ -234,13 +234,13 @@ class KuroMangasTest {
                     {
                         "id": 501,
                         "title": "O Despertar",
-                        "chapter_number": "1.5",
+                        "chapterNumber": "1.5",
                         "upload_date": "2026-03-15T12:00:00Z"
                     },
                     {
                         "id": 500,
                         "title": null,
-                        "chapter_number": "1",
+                        "chapterNumber": "1",
                         "upload_date": "2026-03-14T12:00:00Z"
                     }
                 ],

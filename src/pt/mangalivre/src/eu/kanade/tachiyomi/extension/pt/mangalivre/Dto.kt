@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.pt.mangalivre
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -44,7 +44,7 @@ class MangaDto(
         } else {
             this@MangaDto.title
         }
-        thumbnail_url = coverUrl
+        thumbnailUrl = coverUrl
         author = authors.cleanNames()
         artist = artists.cleanNames()
         genre = buildList {
@@ -66,11 +66,11 @@ class MangaDto(
             }
         }.takeIf(String::isNotEmpty)
         status = when (this@MangaDto.status?.trim()?.lowercase()) {
-            "ongoing", "upcoming", "em lançamento", "em breve" -> SManga.ONGOING
-            "completed", "completo" -> SManga.COMPLETED
-            "hiatus", "on hold", "em hiato", "em espera" -> SManga.ON_HIATUS
-            "canceled", "cancelled", "cancelado" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "ongoing", "upcoming", "em lançamento", "em breve" -> SManga.Status.ONGOING
+            "completed", "completo" -> SManga.Status.COMPLETED
+            "hiatus", "on hold", "em hiato", "em espera" -> SManga.Status.ON_HIATUS
+            "canceled", "cancelled", "cancelado" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -180,8 +180,8 @@ class ChapterDto(
     ) = createChapter().apply {
         val cleanTitle = title?.trim()?.takeIf(String::isNotEmpty)
         name = if (cleanTitle != null) "Capítulo $number - $cleanTitle" else "Capítulo $number"
-        chapter_number = number.toFloatOrNull() ?: -1f
-        date_upload = timestamp
+        chapterNumber = number.toFloatOrNull() ?: -1f
+        dateUpload = timestamp
         url = "/$slug/$number"
         memo = buildJsonObject {
             put("mangaId", mangaId)

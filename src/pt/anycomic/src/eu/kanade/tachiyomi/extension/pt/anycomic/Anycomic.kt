@@ -1,16 +1,16 @@
 package eu.kanade.tachiyomi.extension.pt.anycomic
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
@@ -30,9 +30,9 @@ abstract class Anycomic : KeiSource() {
 
     override fun OkHttpClient.Builder.configureClient() = rateLimit(2) { it.host == "anycomic.com.br" }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = catalog(page, "popular")
+    override suspend fun getPopularMangaList(page: Int): MangasPage = catalog(page, "popular")
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = catalog(page, "latest")
+    override suspend fun getLatestMangaList(page: Int): MangasPage = catalog(page, "latest")
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val url = catalogUrl(page).apply {
@@ -47,7 +47,7 @@ abstract class Anycomic : KeiSource() {
         return client.get(url, Fetch.DOCUMENT).asJsoup().toMangasPage()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -101,13 +101,13 @@ abstract class Anycomic : KeiSource() {
             setUrlWithoutDomain(href)
             this.title = title
             author = card.selectFirst(".ac-cover-sub")?.text()?.trim()?.takeUnless(String::isEmpty)
-            thumbnail_url = card.selectFirst("img")?.absUrl("src")?.takeUnless(String::isBlank)
+            thumbnailUrl = card.selectFirst("img")?.absUrl("src")?.takeUnless(String::isBlank)
         }
     }
 
     private fun Document.parseDetails(manga: SManga) {
         manga.title = selectFirst("h1.md-title")?.text()?.trim() ?: manga.title
-        selectFirst(".md-cover img")?.absUrl("src")?.takeUnless(String::isBlank)?.let { manga.thumbnail_url = it }
+        selectFirst(".md-cover img")?.absUrl("src")?.takeUnless(String::isBlank)?.let { manga.thumbnailUrl = it }
         selectFirst("a.md-author-link")?.text()?.trim()?.takeUnless(String::isEmpty)?.let { manga.author = it }
         selectFirst("p.md-details-synopsis")?.text()?.trim()?.takeUnless(String::isEmpty)?.let { manga.description = it }
         manga.genre = select("a.md-tag-chip").map { it.text().trim() }.filter(String::isNotEmpty).distinct().joinToString()
@@ -122,8 +122,8 @@ abstract class Anycomic : KeiSource() {
             SChapter.create().apply {
                 setUrlWithoutDomain(dto.url)
                 name = dto.nome
-                chapter_number = CHAPTER_NUMBER.find(dto.nome)?.groupValues?.get(1)?.toFloatOrNull() ?: dto.numero.toFloat()
-                date_upload = DATE_FORMAT.tryParseDate(dto.data, TIMEZONE)
+                chapterNumber = CHAPTER_NUMBER.find(dto.nome)?.groupValues?.get(1)?.toFloatOrNull() ?: dto.numero.toFloat()
+                dateUpload = DATE_FORMAT.tryParseDate(dto.data, TIMEZONE)
             }
         }
     }

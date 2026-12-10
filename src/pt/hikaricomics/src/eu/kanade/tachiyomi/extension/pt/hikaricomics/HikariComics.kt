@@ -1,15 +1,15 @@
 package eu.kanade.tachiyomi.extension.pt.hikaricomics
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import kotlinx.serialization.json.JsonElement
 import okhttp3.Headers
@@ -44,7 +44,7 @@ abstract class HikariComics : KeiSource() {
             .build()
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val url = "$baseUrl/comics".toHttpUrl().newBuilder()
             .addQueryParameter("sort", "views")
             .addQueryParameter("page", page.toString())
@@ -54,7 +54,7 @@ abstract class HikariComics : KeiSource() {
         return parseMangasPage(doc)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val url = "$baseUrl/comics".toHttpUrl().newBuilder()
             .addQueryParameter("sort", "updated")
             .addQueryParameter("page", page.toString())
@@ -115,11 +115,11 @@ abstract class HikariComics : KeiSource() {
             this.url = "/comic/$slug"
         }
 
-        val update = fetchMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false)
+        val update = getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false)
         return update.manga()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -137,7 +137,7 @@ abstract class HikariComics : KeiSource() {
             val coverImg = doc.selectFirst("img[src*=/files/covers/]")?.attr("abs:src")
             val thumbnail = ogImage?.takeIf { it.isNotBlank() } ?: coverImg?.takeIf { it.isNotBlank() }
             if (thumbnail != null) {
-                manga.thumbnail_url = thumbnail
+                manga.thumbnailUrl = thumbnail
             }
 
             val synopsisText = doc.selectFirst("span:matches(^Sinopse) ~ div p, span:matches(^Sinopse) + div p, p.text-sm.leading-relaxed")?.text()?.trim()
@@ -162,10 +162,10 @@ abstract class HikariComics : KeiSource() {
 
             val statusText = doc.select("dt:matches(^Status) + dd span, span:contains(Status)").text().trim()
             manga.status = when {
-                statusText.contains("Completo", ignoreCase = true) -> SManga.COMPLETED
-                statusText.contains("Pausado", ignoreCase = true) -> SManga.ON_HIATUS
-                statusText.contains("Cancelado", ignoreCase = true) -> SManga.CANCELLED
-                else -> SManga.ONGOING
+                statusText.contains("Completo", ignoreCase = true) -> SManga.Status.COMPLETED
+                statusText.contains("Pausado", ignoreCase = true) -> SManga.Status.ON_HIATUS
+                statusText.contains("Cancelado", ignoreCase = true) -> SManga.Status.CANCELLED
+                else -> SManga.Status.ONGOING
             }
         }
 
@@ -229,7 +229,7 @@ abstract class HikariComics : KeiSource() {
                 SManga.create().apply {
                     url = href
                     title = titleText
-                    thumbnail_url = coverUrl
+                    thumbnailUrl = coverUrl
                 },
             )
         }
@@ -279,12 +279,12 @@ abstract class HikariComics : KeiSource() {
                 SChapter.create().apply {
                     url = href
                     name = formatChapterName(num, nameText)
-                    chapter_number = num
-                    date_upload = dateUpload
+                    chapterNumber = num
+                    this.dateUpload = dateUpload
                 },
             )
         }
 
-        return chapters.sortedByDescending { it.chapter_number }
+        return chapters.sortedByDescending { it.chapterNumber }
     }
 }

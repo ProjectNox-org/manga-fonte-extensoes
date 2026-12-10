@@ -2,16 +2,16 @@ package eu.kanade.tachiyomi.extension.pt.hentaihome
 
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.source.model.UpdateStrategy
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
@@ -37,7 +37,7 @@ abstract class HentaiHome : KeiSource() {
         rateLimit(3) { !it.encodedPath.startsWith("/wp-content/uploads/") }
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val url = "$baseUrl/wp-json/wp/v2/posts".toHttpUrl().newBuilder()
             .addQueryParameter("orderby", "title")
             .addQueryParameter("order", "asc")
@@ -58,14 +58,14 @@ abstract class HentaiHome : KeiSource() {
             SManga.create().apply {
                 this.url = link.toHttpUrl().encodedPath
                 this.title = Parser.unescapeEntities(rawTitle, false)
-                thumbnail_url = ogImage
+                thumbnailUrl = ogImage
             }
         }
 
         return MangasPage(mangas, hasNextPage = page < totalPages)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = fetchListing("$baseUrl/", page)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = fetchListing("$baseUrl/", page)
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         if (query.isNotBlank()) {
@@ -85,7 +85,7 @@ abstract class HentaiHome : KeiSource() {
         return if (category.isNotEmpty()) {
             fetchListing("$baseUrl/categoria/$category", page)
         } else {
-            getLatestUpdates(page)
+            getLatestMangaList(page)
         }
     }
 
@@ -109,7 +109,7 @@ abstract class HentaiHome : KeiSource() {
             SManga.create().apply {
                 url = anchor.absUrl("href").toHttpUrl().encodedPath
                 title = titleText
-                thumbnail_url = img?.absUrl("src")?.ifEmpty { img.absUrl("data-src") }
+                thumbnailUrl = img?.absUrl("src")?.ifEmpty { img.absUrl("data-src") }
             }
         }
 
@@ -122,12 +122,12 @@ abstract class HentaiHome : KeiSource() {
         val slug = url.pathSegments.firstOrNull { it.isNotEmpty() } ?: return null
 
         val manga = SManga.create().apply { this.url = "/$slug/" }
-        return fetchMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false)
+        return getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false)
             .manga()
             .apply { initialized = true }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -141,17 +141,17 @@ abstract class HentaiHome : KeiSource() {
         val updatedManga = SManga.create().apply {
             url = manga.url
             title = document.selectFirst(".post-conteudo h1")?.text() ?: manga.title
-            thumbnail_url = document.selectFirst(".post-conteudo .foto img, .post-conteudo .gallery-item img")
+            thumbnailUrl = document.selectFirst(".post-conteudo .foto img, .post-conteudo .gallery-item img")
                 ?.absUrl("src")
-                ?: manga.thumbnail_url
+                ?: manga.thumbnailUrl
             description = document.selectFirst(".post-conteudo .post-texto")?.text()
 
             val categories = document.select(".post-conteudo .post-tags a[href*=/categoria/]").map { it.text() }
             val tags = document.select(".post-conteudo .post-tags a[href*=/tag/]").map { it.text() }
             genre = (categories + tags).distinct().joinToString()
 
-            status = SManga.COMPLETED
-            update_strategy = UpdateStrategy.ONLY_FETCH_ONCE
+            status = SManga.Status.COMPLETED
+            updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
             initialized = true
         }
 
@@ -159,8 +159,8 @@ abstract class HentaiHome : KeiSource() {
             SChapter.create().apply {
                 url = manga.url
                 name = "Capítulo"
-                chapter_number = 1F
-                date_upload = dateUpload
+                chapterNumber = 1F
+                this.dateUpload = dateUpload
             },
         )
 

@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.pt.xxxyaoi
 
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -18,8 +18,8 @@ class XXXYaoiRegressionTest {
     private fun testChapter(url: String, memo: JsonObject = buildJsonObject {}): SChapter = object : SChapter {
         override var url: String = url
         override var name: String = "Cap"
-        override var date_upload: Long = 0L
-        override var chapter_number: Float = 1f
+        override var dateUpload: Long = 0L
+        override var chapterNumber: Float = 1f
         override var scanlator: String? = null
         override var memo: JsonObject = memo
     }

@@ -1,14 +1,14 @@
 package eu.kanade.tachiyomi.extension.pt.jondomingues
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
@@ -24,7 +24,7 @@ abstract class JonDomingues : KeiSource() {
 
     // ============================== Popular ==============================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val url = "$baseUrl/wp-json/wp/v2/posts".toHttpUrl().newBuilder().apply {
             addQueryParameter("orderby", "title")
             addQueryParameter("order", "asc")
@@ -39,7 +39,7 @@ abstract class JonDomingues : KeiSource() {
 
     // ============================== Latest ===============================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val url = "$baseUrl/wp-json/wp/v2/posts".toHttpUrl().newBuilder().apply {
             addQueryParameter("orderby", "date")
             addQueryParameter("order", "desc")
@@ -92,8 +92,8 @@ abstract class JonDomingues : KeiSource() {
 
                 title = cleanTitle
                 setUrlWithoutDomain(post.link)
-                thumbnail_url = post.embedded?.featuredMedia?.firstOrNull()?.sourceUrl
-                status = SManga.COMPLETED
+                thumbnailUrl = post.embedded?.featuredMedia?.firstOrNull()?.sourceUrl
+                status = SManga.Status.COMPLETED
             }
         }
 
@@ -113,7 +113,7 @@ abstract class JonDomingues : KeiSource() {
         }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -135,7 +135,7 @@ abstract class JonDomingues : KeiSource() {
             .replace(Regex("""\s*-\s*Jon Domingues.*"""), "")
             .trim()
 
-        thumbnail_url = document.selectFirst("meta[property='og:image']")?.attr("content")
+        thumbnailUrl = document.selectFirst("meta[property='og:image']")?.attr("content")
             ?: document.selectFirst(".entry-content img")?.absUrl("src")
 
         val descParagraphs = document.select(".entry-content p").map { it.text().trim() }
@@ -156,7 +156,7 @@ abstract class JonDomingues : KeiSource() {
         }
         author = creatorTags.joinToString(", ").takeIf { it.isNotBlank() }
 
-        status = SManga.COMPLETED
+        status = SManga.Status.COMPLETED
     }
 
     private fun parseChapterList(document: Document, mangaUrl: String): List<SChapter> {
@@ -222,7 +222,7 @@ abstract class JonDomingues : KeiSource() {
             SChapter.create().apply {
                 url = chapterUrl
                 name = chapterName
-                chapter_number = chapterNum
+                chapterNumber = chapterNum
             },
         )
     }

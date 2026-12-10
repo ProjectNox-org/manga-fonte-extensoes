@@ -1,15 +1,15 @@
 package eu.kanade.tachiyomi.extension.en.onepunchmanonline
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import okhttp3.Request
 
@@ -17,12 +17,12 @@ import okhttp3.Request
 abstract class OnePunchManOnline : KeiSource() {
 
     // ============================== Popular ===============================
-    override suspend fun getPopularManga(page: Int) = MangasPage(listOf(createManga()), false)
+    override suspend fun getPopularMangaList(page: Int) = MangasPage(listOf(createManga()), false)
 
     // =============================== Latest ================================
     override val supportsLatest = false
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = throw UnsupportedOperationException()
+    override suspend fun getLatestMangaList(page: Int): MangasPage = throw UnsupportedOperationException()
 
     // =============================== Search ================================
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -35,7 +35,7 @@ abstract class OnePunchManOnline : KeiSource() {
     }
 
     // ============================== Details ===============================
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -48,10 +48,10 @@ abstract class OnePunchManOnline : KeiSource() {
     private fun createManga(): SManga = SManga.create().apply {
         title = "One Punch Man"
         url = "/"
-        thumbnail_url = "https://1punchman.com/wp-content/uploads/2024/02/9782380712018_1_75.jpg"
+        thumbnailUrl = "https://1punchman.com/wp-content/uploads/2024/02/9782380712018_1_75.jpg"
         author = "ONE"
         artist = "Murata Yusuke"
-        status = SManga.ONGOING
+        status = SManga.Status.ONGOING
         genre = "Action, Comedy, Superhero, Seinen"
         description = "One-Punch Man is a superhero who has trained so hard that his hair has fallen out, and who can overcome any enemy with one punch."
     }

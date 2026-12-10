@@ -5,17 +5,17 @@ import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.firstInstance
 import keiyoushi.utils.getPreferencesLazy
@@ -93,9 +93,9 @@ abstract class Luscious :
         }
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getAlbumList(page, getSortFilters(POPULAR_DEFAULT_SORT_STATE, lusLang))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getAlbumList(page, getSortFilters(POPULAR_DEFAULT_SORT_STATE, lusLang))
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getAlbumList(page, getSortFilters(LATEST_DEFAULT_SORT_STATE, lusLang))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getAlbumList(page, getSortFilters(LATEST_DEFAULT_SORT_STATE, lusLang))
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = getAlbumList(page, filters, query)
 
@@ -220,7 +220,7 @@ abstract class Luscious :
                     SManga.create().apply {
                         url = it.url
                         title = it.title
-                        thumbnail_url = it.cover.url
+                        thumbnailUrl = it.cover.url
                     }
                 },
                 this.info.hasNextPage,
@@ -239,7 +239,7 @@ abstract class Luscious :
         fetch = Fetch.XHR,
     ).parseGraphQLAs<AlbumGetData>()
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -254,8 +254,8 @@ abstract class Luscious :
                 SChapter.create().apply {
                     url = picture.url!!
                     name = listOfNotNull(i + 1, picture.title?.trim()?.takeIf { it.isNotEmpty() }).joinToString(" - ")
-                    chapter_number = (i + 1).toFloat()
-                    date_upload = (picture.created?.toLong() ?: 0L) * 1000L
+                    chapterNumber = (i + 1).toFloat()
+                    dateUpload = (picture.created?.toLong() ?: 0L) * 1000L
                 }
             }.reversed()
         } else {
@@ -285,7 +285,7 @@ abstract class Luscious :
                 .field("Animated Pictures", data.numberOfAnimatedPictures.toString())
                 .build()
             genre = genres.joinToString()
-            thumbnail_url = data.cover.url
+            thumbnailUrl = data.cover.url
         }
     }
 

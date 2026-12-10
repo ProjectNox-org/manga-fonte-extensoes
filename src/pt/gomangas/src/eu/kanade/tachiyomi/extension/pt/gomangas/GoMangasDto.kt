@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.extension.pt.gomangas
 
-import eu.kanade.tachiyomi.source.model.SChapter
+import keiyoushi.source.model.SChapter
 import kotlinx.serialization.Serializable
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -39,8 +39,8 @@ class AuthorSchemaDto(
 fun GoMangasChapterDto.toSChapter(): SChapter = SChapter.create().apply {
     this.name = formatChapterName(numberLabel, number, title)
     this.url = "/ler/$slug"
-    this.chapter_number = numberLabel?.toFloatOrNull() ?: number?.toFloat() ?: -1f
-    this.date_upload = parseIsoDate(sourcePublishedAt ?: createdAt)
+    this.chapterNumber = numberLabel?.toFloatOrNull() ?: number?.toFloat() ?: -1f
+    this.dateUpload = parseIsoDate(sourcePublishedAt ?: createdAt)
 }
 
 internal fun formatChapterName(numberLabel: String?, number: Double?, rawTitle: String?): String {

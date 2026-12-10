@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.pt.tomato
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -43,14 +43,14 @@ import kotlinx.serialization.Serializable
     val name: String,
     val number: Float,
     @SerialName("source_url") val sourceUrl: String? = null,
-    @SerialName("date_upload") val dateUpload: String? = null,
+    @SerialName("dateUpload") val dateUpload: String? = null,
     val scanlator: String? = null,
 ) {
     fun toSChapter() = SChapter.create().apply {
         url = "/chapter/${sourceUrl?.takeIf { it.isNotEmpty() } ?: id}"
         name = this@ChapterDto.name
-        chapter_number = number
-        date_upload = dateUpload?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrDefault(0L) } ?: 0L
+        chapterNumber = number
+        dateUpload = this@ChapterDto.dateUpload?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrDefault(0L) } ?: 0L
         this.scanlator = this@ChapterDto.scanlator
     }
 }
@@ -80,10 +80,10 @@ import kotlinx.serialization.Serializable
 fun FeedMangaDto.toSManga() = SManga.create().apply {
     url = "/v2/manga/$id"
     title = name
-    thumbnail_url = thumbnail
+    thumbnailUrl = thumbnail
 }
 fun SearchMangaDto.toSManga() = SManga.create().apply {
     url = "/v2/manga/$id"
     title = name
-    thumbnail_url = image
+    thumbnailUrl = image
 }

@@ -81,7 +81,7 @@ class TagDto(@SerialName("tag_name") val tagName: String)
 @Serializable
 class ChapterDto(
     @SerialName("chapter_title") private val chapterTitle: String?,
-    @SerialName("chapter_number") private val chapterNumber: Float,
+    @SerialName("chapterNumber") private val chapterNumber: Float,
     @SerialName("chapter_date_published") private val chapterDatePublished: String?,
 ) {
     val number get() = chapterNumber.toString().removeSuffix(".0")

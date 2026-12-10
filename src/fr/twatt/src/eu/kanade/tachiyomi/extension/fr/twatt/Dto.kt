@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.extension.fr.twatt
 
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SManga
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -21,13 +21,13 @@ class Project(
     fun toSManga(baseUrl: String) = SManga.create().apply {
         url = "/serie/$id"
         title = this@Project.title
-        thumbnail_url = coverImage?.let { resolvePath(it, baseUrl) }
+        thumbnailUrl = coverImage?.let { resolvePath(it, baseUrl) }
         description = this@Project.description
         genre = listOfNotNull(this@Project.genre, this@Project.type).joinToString()
         status = when (this@Project.status) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            else -> SManga.Status.UNKNOWN
         }
     }
 }

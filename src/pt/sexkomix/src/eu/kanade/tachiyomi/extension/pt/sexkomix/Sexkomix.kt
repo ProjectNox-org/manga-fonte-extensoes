@@ -1,15 +1,15 @@
 package eu.kanade.tachiyomi.extension.pt.sexkomix
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -23,14 +23,14 @@ abstract class Sexkomix : KeiSource() {
 
     // ============================== Popular (Navegar) ==============================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val response = client.get("$baseUrl/search/?lang=pt&sort=date&page=$page".toHttpUrl())
         return parseMangaList(response.body.string(), response.request.url.toString())
     }
 
     // ============================== Latest (Recentes) ==============================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val response = client.get("$baseUrl/home/?lang=pt&sort=date&page=$page".toHttpUrl())
         return parseMangaList(response.body.string(), response.request.url.toString())
     }
@@ -52,7 +52,7 @@ abstract class Sexkomix : KeiSource() {
             .apply { setUrlWithoutDomain(url.toString()) }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -69,7 +69,7 @@ abstract class Sexkomix : KeiSource() {
                 SChapter.create().apply {
                     url = manga.url
                     name = "Ler Comic"
-                    chapter_number = 1f
+                    chapterNumber = 1f
                 },
             )
         } else {
@@ -102,7 +102,7 @@ abstract class Sexkomix : KeiSource() {
                 title = el.selectFirst(".comix_title h2 p, .comix_title h2")?.text()?.trim()
                     ?: el.selectFirst("img.comix_img")?.attr("alt")?.trim()
                     ?: href.trimEnd('/').substringAfterLast("/")
-                thumbnail_url = el.selectFirst("img.comix_img")?.let {
+                thumbnailUrl = el.selectFirst("img.comix_img")?.let {
                     resolveUrl(it.attr("data-src").ifBlank { it.attr("src") }, baseUrlStr)
                 }
             }
@@ -115,7 +115,7 @@ abstract class Sexkomix : KeiSource() {
         val doc = Jsoup.parse(html, baseUrlStr)
         return SManga.create().apply {
             title = doc.selectFirst("h1, .comix_title h1, .comix_title h2")?.text()?.trim().orEmpty()
-            thumbnail_url = doc.selectFirst("img.comix_img, .comix_img_box img")?.let {
+            thumbnailUrl = doc.selectFirst("img.comix_img, .comix_img_box img")?.let {
                 resolveUrl(it.attr("data-src").ifBlank { it.attr("src") }, baseUrlStr)
             }
             description = doc.selectFirst(".description, .sinopsis, .comix_description")?.text()?.trim()

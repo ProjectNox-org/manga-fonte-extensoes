@@ -1,15 +1,15 @@
 package eu.kanade.tachiyomi.extension.pt.bakai
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.source.model.UpdateStrategy
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.tryParse
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -23,7 +23,7 @@ abstract class Bakai : KeiSource() {
 
     // ============================== Popular ===============================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val document = client.get(baseUrl).asJsoup()
 
         val mangas = document.select("[data-blockid^=app_tools_taMostViewedRecords] [id$=_week_panel] li.ipsData__item").map { element ->
@@ -31,7 +31,7 @@ abstract class Bakai : KeiSource() {
                 setUrlWithoutDomain(element.selectFirst("a.ipsLinkPanel")!!.attr("href"))
                 val img = element.selectFirst(".ipsData__image img")
                 title = img?.attr("alt").orEmpty()
-                thumbnail_url = img?.attr("abs:src")
+                thumbnailUrl = img?.attr("abs:src")
             }
         }
 
@@ -40,7 +40,7 @@ abstract class Bakai : KeiSource() {
 
     // =============================== Latest ===============================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val url = if (page == 1) {
             "$baseUrl/home/"
         } else {
@@ -53,7 +53,7 @@ abstract class Bakai : KeiSource() {
             SManga.create().apply {
                 title = a.text()
                 setUrlWithoutDomain(a.attr("href"))
-                thumbnail_url = element.selectFirst(".ipsCmsEntries__thumb img")?.attr("abs:src")
+                thumbnailUrl = element.selectFirst(".ipsCmsEntries__thumb img")?.attr("abs:src")
             }
         }
 
@@ -87,7 +87,7 @@ abstract class Bakai : KeiSource() {
                 SManga.create().apply {
                     title = a.text()
                     setUrlWithoutDomain(a.attr("href"))
-                    thumbnail_url = element.selectFirst(".ipsStreamItem__content-thumb img")?.attr("abs:src")
+                    thumbnailUrl = element.selectFirst(".ipsStreamItem__content-thumb img")?.attr("abs:src")
                 }
             }
 
@@ -98,7 +98,7 @@ abstract class Bakai : KeiSource() {
 
     // =========================== Manga Details ============================
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -113,7 +113,7 @@ abstract class Bakai : KeiSource() {
 
         val updatedManga = manga.apply {
             title = document.selectFirst("h1")?.text() ?: title
-            thumbnail_url = document.selectFirst(".mangaInfoBox__cover img")?.attr("abs:src")
+            thumbnailUrl = document.selectFirst(".mangaInfoBox__cover img")?.attr("abs:src")
             author = info("Artista").joinToString().ifEmpty { null }
             genre = (info("Tipo") + info("Cor") + info("Parody") + document.select(".mangaGenres__item a").map { it.text() })
                 .distinct()
@@ -121,8 +121,8 @@ abstract class Bakai : KeiSource() {
             description = document.selectFirst("article:not(.ipsEntry) div[data-role=commentContent]")?.text()?.takeIf { it != "-" }
 
             // Site behaves mainly as a gallery
-            status = SManga.COMPLETED
-            update_strategy = UpdateStrategy.ONLY_FETCH_ONCE
+            status = SManga.Status.COMPLETED
+            updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
         }
 
         // Single post gallery structure
@@ -132,7 +132,7 @@ abstract class Bakai : KeiSource() {
 
             val dateStr = document.selectFirst("time")?.attr("datetime")
             if (dateStr != null) {
-                date_upload = Instant.tryParse(dateStr)
+                dateUpload = Instant.tryParse(dateStr)
             }
         }
 

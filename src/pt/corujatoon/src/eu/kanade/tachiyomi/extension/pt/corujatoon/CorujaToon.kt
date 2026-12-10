@@ -17,15 +17,15 @@ import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
@@ -55,10 +55,10 @@ abstract class CorujaToon :
     private var latestCache: List<SeriesDto>? = null
     private var latestAt = 0L
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getSeries(page, sort = "popular")
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getSeries(page, sort = "popular")
 
     // /api/series/latest pins boosted series first; re-sort by the newest chapter date.
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val updates = latestFeed()
         val from = (page - 1).coerceAtLeast(0) * PAGE_SIZE
         if (from >= updates.size) return MangasPage(emptyList(), false)
@@ -126,7 +126,7 @@ abstract class CorujaToon :
         }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -147,7 +147,7 @@ abstract class CorujaToon :
         val details = apiSeries?.toSManga() ?: parsed?.details ?: manga
         val apiChapters = apiSeries?.chapter.orEmpty()
             .map { it.toSChapter(slug, id) }
-            .sortedByDescending { it.chapter_number }
+            .sortedByDescending { it.chapterNumber }
         val chapterList = parsed?.chapters?.takeIf(List<SChapter>::isNotEmpty)
             ?: apiChapters.takeIf(List<SChapter>::isNotEmpty)
             ?: chapters

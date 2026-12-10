@@ -1,16 +1,16 @@
 package eu.kanade.tachiyomi.extension.fr.twatt
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.lib.dataimage.DataImageInterceptor
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.tryParse
 import okhttp3.OkHttpClient
@@ -25,7 +25,7 @@ abstract class Twatt : KeiSource() {
 
     // ============================== Popular ===============================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val projects = client.get("$baseUrl/api/projects", Fetch.XHR).parseAs<ProjectsResponse>().projects
         val mangas = projects.map { it.toSManga(baseUrl) }
         return MangasPage(mangas, false)
@@ -33,19 +33,19 @@ abstract class Twatt : KeiSource() {
 
     // =============================== Latest ===============================
 
-    override suspend fun getLatestUpdates(page: Int) = throw UnsupportedOperationException()
+    override suspend fun getLatestMangaList(page: Int) = throw UnsupportedOperationException()
 
     // =============================== Search ===============================
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
-        val mangasPage = getPopularManga(page)
+        val mangasPage = getPopularMangaList(page)
         val filtered = mangasPage.mangas.filter { it.title.contains(query, ignoreCase = true) }
         return MangasPage(filtered, false)
     }
 
     // ============================= Manga Update ===========================
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -71,8 +71,8 @@ abstract class Twatt : KeiSource() {
             url = "/chapitre/${entry.id}"
             name = entry.title?.ifBlank { null }
                 ?: "Chapitre ${entry.number}"
-            chapter_number = entry.number.toFloat()
-            date_upload = Instant.tryParse(entry.releasedAt)
+            chapterNumber = entry.number.toFloat()
+            dateUpload = Instant.tryParse(entry.releasedAt)
         }
     }
 

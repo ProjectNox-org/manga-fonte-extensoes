@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.pt.blitztoons
 
-import eu.kanade.tachiyomi.source.model.Page
 import keiyoushi.network.call
+import keiyoushi.source.model.Page
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject

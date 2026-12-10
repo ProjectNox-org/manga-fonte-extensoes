@@ -1,16 +1,16 @@
 package eu.kanade.tachiyomi.extension.pt.astratoons
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
@@ -29,9 +29,9 @@ abstract class Astratoons : KeiSource() {
 
     override fun OkHttpClient.Builder.configureClient() = rateLimit(2)
 
-    override suspend fun getPopularManga(page: Int): MangasPage = client.get(catalogUrl(ordem = "vistas", page = page), Fetch.DOCUMENT).asJsoup().toMangasPage()
+    override suspend fun getPopularMangaList(page: Int): MangasPage = client.get(catalogUrl(ordem = "vistas", page = page), Fetch.DOCUMENT).asJsoup().toMangasPage()
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val url = "$baseUrl/manga/ajax/load-more-releases/?page=$page".toHttpUrl()
         val dto = client.get(url, Fetch.XHR).parseAs<ReleasesDto>()
         val mangas = dto.html.asJsoup(baseUrl).toMangas()
@@ -56,7 +56,7 @@ abstract class Astratoons : KeiSource() {
         return client.get(url.build(), Fetch.DOCUMENT).asJsoup().toMangasPage()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -114,13 +114,13 @@ abstract class Astratoons : KeiSource() {
         SManga.create().apply {
             title = link.attr("title")
             setUrlWithoutDomain(link.absUrl("href"))
-            thumbnail_url = article.selectFirst("img")?.absUrl("src")
+            thumbnailUrl = article.selectFirst("img")?.absUrl("src")
         }
     }
 
     private fun Document.parseDetails(manga: SManga) = manga.apply {
         title = selectFirst("h1")?.text() ?: title
-        thumbnail_url = selectFirst("img[alt$=Capa]")?.absUrl("src") ?: thumbnail_url
+        thumbnailUrl = selectFirst("img[alt$=Capa]")?.absUrl("src") ?: thumbnailUrl
         description = selectFirst("[data-sinopse-texto]")?.text()?.trim()?.takeUnless(String::isEmpty)
         genre = select("a[href^=\"/manga/todos/?genero=\"]")
             .map { it.text().trim() }
@@ -130,7 +130,7 @@ abstract class Astratoons : KeiSource() {
         artist = detail("Artista")
 
         status = select("span.etiqueta").firstNotNullOfOrNull { STATUS[it.text().trim().lowercase()] }
-            ?: SManga.UNKNOWN
+            ?: SManga.Status.UNKNOWN
     }
 
     private fun Document.detail(label: String): String? = select("dl dt").firstOrNull { it.text().trim().equals(label, ignoreCase = true) }
@@ -162,8 +162,8 @@ abstract class Astratoons : KeiSource() {
             setUrlWithoutDomain(href)
             name = link.selectFirst("span.truncate")?.text() ?: "Capítulo"
             if (item.selectFirst("span.bg-vip") != null) name = "🔒 $name"
-            chapter_number = CHAPTER_NUMBER.find(href)?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
-            date_upload = DATE_FORMAT.tryParseDate(item.selectFirst("p.text-xs span")?.text(), TIMEZONE)
+            chapterNumber = CHAPTER_NUMBER.find(href)?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
+            dateUpload = DATE_FORMAT.tryParseDate(item.selectFirst("p.text-xs span")?.text(), TIMEZONE)
         }
     }
 
@@ -174,10 +174,10 @@ abstract class Astratoons : KeiSource() {
         private val TIMEZONE = ZoneId.of("America/Sao_Paulo")
 
         private val STATUS = mapOf(
-            "em andamento" to SManga.ONGOING,
-            "completo" to SManga.COMPLETED,
-            "hiato" to SManga.ON_HIATUS,
-            "cancelado" to SManga.CANCELLED,
+            "em andamento" to SManga.Status.ONGOING,
+            "completo" to SManga.Status.COMPLETED,
+            "hiato" to SManga.Status.ON_HIATUS,
+            "cancelado" to SManga.Status.CANCELLED,
         )
     }
 }

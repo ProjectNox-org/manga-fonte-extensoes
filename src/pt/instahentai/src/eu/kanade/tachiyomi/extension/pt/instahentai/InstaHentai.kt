@@ -2,13 +2,13 @@ package eu.kanade.tachiyomi.extension.pt.instahentai
 
 import android.util.Log
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.asJsoup
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -20,9 +20,9 @@ abstract class InstaHentai : KeiSource() {
 
     override val supportsLatest = true
 
-    override suspend fun getPopularManga(page: Int): MangasPage = client.get("$baseUrl/melhores/page/$page/").asJsoup().toMangasPage()
+    override suspend fun getPopularMangaList(page: Int): MangasPage = client.get("$baseUrl/melhores/page/$page/").asJsoup().toMangasPage()
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = client.get(if (page == 1) baseUrl else "$baseUrl/page/$page/").asJsoup().toMangasPage()
+    override suspend fun getLatestMangaList(page: Int): MangasPage = client.get(if (page == 1) baseUrl else "$baseUrl/page/$page/").asJsoup().toMangasPage()
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = client
         .get("$baseUrl/page/$page/?s=${java.net.URLEncoder.encode(query, Charsets.UTF_8.name())}")
@@ -32,8 +32,8 @@ abstract class InstaHentai : KeiSource() {
         setUrlWithoutDomain(url.toString())
     }
 
-    override suspend fun fetchMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean) = client.get(getMangaUrl(manga)).asJsoup().let { document ->
-        keiyoushi.source.SMangaUpdate(
+    override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean) = client.get(getMangaUrl(manga)).asJsoup().let { document ->
+        keiyoushi.source.model.SMangaUpdate(
             if (fetchDetails) parseMangaDetails(document).apply { url = manga.url } else manga,
             if (fetchChapters) parseChapterList(document) else chapters,
         )
@@ -42,14 +42,14 @@ abstract class InstaHentai : KeiSource() {
     private fun parseMangaDetails(document: Document): SManga {
         val manga = SManga.create()
         manga.title = document.selectFirst("h1")?.text()?.trim().orEmpty()
-        manga.thumbnail_url = document.selectFirst("img[itemprop=image]")?.absUrl("src")
+        manga.thumbnailUrl = document.selectFirst("img[itemprop=image]")?.absUrl("src")
         manga.author = document.selectFirst("a[href*=/autor/]")?.text()?.trim()
         manga.artist = document.selectFirst("a[href*=/artista/]")?.text()?.trim()
         manga.genre = document.select("a[href*=/genero/], a[href*=/categoria/]")
             .joinToString { it.text().trim() }.takeIf { it.isNotBlank() }
         manga.description = document.selectFirst(".description, .sinopse, [class*=sinopse]")?.text()?.trim()
             ?: document.select("p").map { it.text().trim() }.maxByOrNull { it.length }
-        manga.status = SManga.UNKNOWN
+        manga.status = SManga.Status.UNKNOWN
         manga.initialized = true
         return manga
     }
@@ -60,12 +60,12 @@ abstract class InstaHentai : KeiSource() {
             SChapter.create().apply {
                 url = link.attr("href")
                 name = link.text().trim().ifBlank { "Capítulo ${parseChapterNumber(url)}" }
-                chapter_number = parseChapterNumber(url)
-                date_upload = link.parent()?.select("span")?.lastOrNull()?.text()?.let(::parseDate) ?: 0L
+                chapterNumber = parseChapterNumber(url)
+                dateUpload = link.parent()?.select("span")?.lastOrNull()?.text()?.let(::parseDate) ?: 0L
             }
         }
         .distinctBy { it.url }
-        .sortedWith(compareByDescending<SChapter> { it.chapter_number }.thenByDescending { it.date_upload })
+        .sortedWith(compareByDescending<SChapter> { it.chapterNumber }.thenByDescending { it.dateUpload })
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
         val echoUrl = getChapterUrl(chapter).toHttpUrl().newBuilder()

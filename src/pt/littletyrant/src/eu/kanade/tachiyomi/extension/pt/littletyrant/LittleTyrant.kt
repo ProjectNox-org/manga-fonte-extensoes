@@ -4,12 +4,12 @@ import android.util.Log
 import eu.kanade.tachiyomi.multisrc.madara.Madara
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.HttpException
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.network.rateLimit
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
 import keiyoushi.utils.asJsoup
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -110,14 +110,14 @@ abstract class LittleTyrant : Madara() {
         return SChapter.create().apply {
             url = path
             name = element.selectFirst(chapterNameSelector)?.text() ?: link.text()
-            date_upload = parseChapterDate(
+            dateUpload = parseChapterDate(
                 element.selectFirst("img:not(.thumb)")?.attr("alt")?.takeIf(String::isNotBlank)
                     ?: element.selectFirst("span a")?.attr("title")?.takeIf(String::isNotBlank)
                     ?: element.selectFirst(chapterDateSelector)?.text(),
             )
             val num = parseChapterNumber(name)
             if (num > 0f) {
-                chapter_number = num
+                chapterNumber = num
             }
         }
     }
@@ -168,11 +168,11 @@ abstract class LittleTyrant : Madara() {
         }
 
         // 3. Merge upload dates from detailed chapters into nav chapters
-        val detailedDateByUrl = detailedChapters.associateBy({ it.url }, { it.date_upload })
+        val detailedDateByUrl = detailedChapters.associateBy({ it.url }, { it.dateUpload })
         navChapters.forEach { chapter ->
             val date = detailedDateByUrl[chapter.url]
             if (date != null && date > 0) {
-                chapter.date_upload = date
+                chapter.dateUpload = date
             }
         }
 
@@ -428,7 +428,7 @@ abstract class LittleTyrant : Madara() {
                         put("slug", mangaSlug)
                     }
                     if (entry.chapterNumber > 0f) {
-                        chapter_number = entry.chapterNumber
+                        chapterNumber = entry.chapterNumber
                     }
                 }
             }

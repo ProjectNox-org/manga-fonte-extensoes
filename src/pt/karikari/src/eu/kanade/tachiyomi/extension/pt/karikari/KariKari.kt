@@ -2,15 +2,15 @@ package eu.kanade.tachiyomi.extension.pt.karikari
 
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
@@ -51,13 +51,13 @@ abstract class KariKari :
         .set("Accept", "application/json")
         .build()
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         if (page > 1) return MangasPage(emptyList(), false)
         val mangas = parseRanking(client.get("$baseUrl/em-alta").asJsoup())
         return MangasPage(mangas, false)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val ids = getRecentWorkIds(page)
         val pageIds = ids.drop((page - 1) * PAGE_SIZE).take(PAGE_SIZE + 1)
         val mangas = getWorksByIds(pageIds.take(PAGE_SIZE))
@@ -135,7 +135,7 @@ abstract class KariKari :
         return buildManga(work)
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -334,7 +334,7 @@ abstract class KariKari :
         SManga.create().apply {
             url = card.url
             title = card.title
-            thumbnail_url = card.cover
+            thumbnailUrl = card.cover
         }
     }
 

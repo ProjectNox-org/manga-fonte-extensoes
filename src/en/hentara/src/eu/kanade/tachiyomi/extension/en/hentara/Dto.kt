@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.extension.en.hentara
 
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SManga
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -13,7 +13,7 @@ class HentaraIndexDto(
 class HentaraComicDto(
     val title: String,
     private val slug: String,
-    @SerialName("thumbnail_url") private val thumbnailUrl: String? = null,
+    @SerialName("thumbnailUrl") private val thumbnailUrl: String? = null,
     @SerialName("view_count") val viewCount: Int = 0,
     @SerialName("latest_episode_date") val latestEpisodeDate: String? = null,
     val genres: List<HentaraGenreDto> = emptyList(),
@@ -21,7 +21,7 @@ class HentaraComicDto(
     fun toSManga() = SManga.create().apply {
         url = "/manhwa/$slug"
         title = this@HentaraComicDto.title
-        thumbnail_url = thumbnailUrl
+        this.thumbnailUrl = thumbnailUrl
         genre = genres.joinToString { it.name }
     }
 }
@@ -42,13 +42,13 @@ class HentaraComicFullDto(
     private val title: String,
     val slug: String,
     private val description: String? = null,
-    @SerialName("thumbnail_url") private val thumbnailUrl: String? = null,
+    @SerialName("thumbnailUrl") private val thumbnailUrl: String? = null,
     private val genres: List<HentaraGenreDto> = emptyList(),
 ) {
     fun toSManga() = SManga.create().apply {
         url = "/manhwa/$slug"
         title = this@HentaraComicFullDto.title
-        thumbnail_url = thumbnailUrl
+        this.thumbnailUrl = thumbnailUrl
         description = this@HentaraComicFullDto.description
         genre = genres.joinToString { it.name }
     }

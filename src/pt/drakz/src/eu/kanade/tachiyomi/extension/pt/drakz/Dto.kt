@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.pt.drakz
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.time.Instant
@@ -20,16 +20,16 @@ internal class WorkDto(
     fun toSManga(signedCoverUrl: String? = coverUrl?.takeIf { it.startsWith("http") }) = SManga.create().apply {
         url = id
         title = this@WorkDto.title
-        thumbnail_url = signedCoverUrl
+        thumbnailUrl = signedCoverUrl
         author = this@WorkDto.author?.takeIf(String::isNotBlank)
         genre = genres.joinToString().takeIf(String::isNotBlank)
         description = synopsis?.takeIf(String::isNotBlank)
         status = when (this@WorkDto.status) {
-            "Em andamento" -> SManga.ONGOING
-            "Completo" -> SManga.COMPLETED
-            "Hiato" -> SManga.ON_HIATUS
-            "Cancelado" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "Em andamento" -> SManga.Status.ONGOING
+            "Completo" -> SManga.Status.COMPLETED
+            "Hiato" -> SManga.Status.ON_HIATUS
+            "Cancelado" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
     }
 }
@@ -56,7 +56,7 @@ internal class ChapterSummaryDto(
 
 @Serializable
 internal class ChapterDto(
-    @SerialName("chapter_number") private val chapterNumber: Float,
+    @SerialName("chapterNumber") private val chapterNumber: Float,
     private val title: String? = null,
     @SerialName("created_at") private val createdAt: String? = null,
 ) {
@@ -64,8 +64,8 @@ internal class ChapterDto(
         val number = chapterNumber.display()
         url = "$manhwaId/$number"
         name = title?.takeIf(String::isNotBlank) ?: "Capítulo $number"
-        chapter_number = chapterNumber
-        date_upload = createdAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrDefault(0L) } ?: 0L
+        this.chapterNumber = chapterNumber
+        dateUpload = createdAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrDefault(0L) } ?: 0L
     }
 }
 

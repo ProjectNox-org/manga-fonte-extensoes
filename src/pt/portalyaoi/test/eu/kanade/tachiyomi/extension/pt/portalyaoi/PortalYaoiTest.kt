@@ -163,7 +163,7 @@ class PortalYaoiTest {
         assertNotNull(manga.genre)
         assertTrue(manga.genre!!.contains("Yaoi"))
         assertTrue(manga.genre!!.contains("Drama"))
-        assertEquals("https://portalyaoi.com/wp-content/uploads/cover.jpg", manga.thumbnail_url)
+        assertEquals("https://portalyaoi.com/wp-content/uploads/cover.jpg", manga.thumbnailUrl)
 
         val chapters = PortalYaoi.parseChapterListFromDocument(doc)
         assertEquals(2, chapters.size)

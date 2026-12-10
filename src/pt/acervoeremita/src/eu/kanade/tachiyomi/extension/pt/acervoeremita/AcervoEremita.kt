@@ -1,16 +1,16 @@
 package eu.kanade.tachiyomi.extension.pt.acervoeremita
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.extractNextJs
 import keiyoushi.utils.parseAs
@@ -30,9 +30,9 @@ abstract class AcervoEremita : KeiSource() {
 
     override fun OkHttpClient.Builder.configureClient() = rateLimit(3, 1.seconds)
 
-    override suspend fun getPopularManga(page: Int) = parseMangasPage(client.get("$baseUrl/explore?page=$page", Fetch.DOCUMENT))
+    override suspend fun getPopularMangaList(page: Int) = parseMangasPage(client.get("$baseUrl/explore?page=$page", Fetch.DOCUMENT))
 
-    override suspend fun getLatestUpdates(page: Int) = parseMangasPage(client.get("$baseUrl/explore?page=$page&sort=release&dir=desc", Fetch.DOCUMENT))
+    override suspend fun getLatestMangaList(page: Int) = parseMangasPage(client.get("$baseUrl/explore?page=$page&sort=release&dir=desc", Fetch.DOCUMENT))
 
     private val mangaSubString = "work"
 
@@ -63,9 +63,9 @@ abstract class AcervoEremita : KeiSource() {
         }
     }
 
-    override fun getChapterUrl(chapter: SChapter) = "$baseUrl/$mangaSubString/${chapter.memo["slug"]!!.string}/read?chapter=${chapter.chapter_number}&page=1"
+    override fun getChapterUrl(chapter: SChapter) = "$baseUrl/$mangaSubString/${chapter.memo["slug"]!!.string}/read?chapter=${chapter.chapterNumber}&page=1"
 
-    override suspend fun fetchMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean): SMangaUpdate {
+    override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean): SMangaUpdate {
         val manga = when {
             fetchDetails -> parseSManga(client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup())
             else -> manga
@@ -81,7 +81,7 @@ abstract class AcervoEremita : KeiSource() {
 
     private fun parseSManga(document: Document) = SManga.create().apply {
         title = document.selectFirst("h1")!!.text()
-        thumbnail_url = document.selectFirst("img[data-component*=cover]")?.absUrl("src")
+        thumbnailUrl = document.selectFirst("img[data-component*=cover]")?.absUrl("src")
         description = document.selectFirst("p[data-component*=description]")?.text()
         genre = document.select("[data-component*=tags] > span").joinToString { it.text() }
         url = document.extractNextJs<WorkId>()!!.workId.toString()

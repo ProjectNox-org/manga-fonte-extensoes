@@ -3,14 +3,14 @@ package eu.kanade.tachiyomi.extension.pt.lycantoons
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.runWebView
 import kotlinx.coroutines.Dispatchers
@@ -114,7 +114,7 @@ abstract class LycanToons : KeiSource() {
 
     // =====================Popular=====================
 
-    override suspend fun getPopularManga(page: Int): MangasPage = withContext(Dispatchers.IO) {
+    override suspend fun getPopularMangaList(page: Int): MangasPage = withContext(Dispatchers.IO) {
         ensureNotBlocked()
         if (page > 1) {
             return@withContext MangasPage(emptyList(), false)
@@ -178,12 +178,12 @@ abstract class LycanToons : KeiSource() {
         }
 
         // Fallback to Latest Updates if Ranking page cannot be parsed
-        return@withContext getLatestUpdates(1)
+        return@withContext getLatestMangaList(1)
     }
 
     // =====================Latest=====================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getSearchMangaList(page, "", FilterList())
 
     // =====================Search=====================
 
@@ -324,7 +324,7 @@ abstract class LycanToons : KeiSource() {
 
     // =====================Details & Chapters=====================
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -361,7 +361,7 @@ abstract class LycanToons : KeiSource() {
                         if (apiData.chapters.isNotEmpty()) {
                             fetchedChapters = apiData.chapters
                                 .map { it.toSChapter(slug) }
-                                .sortedByDescending { it.chapter_number }
+                                .sortedByDescending { it.chapterNumber }
 
                             // Remember the numbers we just saw so opening a chapter needs no extra lookup.
                             chapterIndexCache[slug] = ChapterIndexCacheEntry(
@@ -426,7 +426,7 @@ abstract class LycanToons : KeiSource() {
         val updatedDetails = if (fetchDetails && html.isNotBlank()) {
             SManga.create().apply {
                 title = OG_TITLE_REGEX.find(html)?.groupValues?.get(1)?.let { Parser.unescapeEntities(it, false) } ?: manga.title
-                thumbnail_url = normalizeImageUrl(OG_IMAGE_REGEX.find(html)?.groupValues?.get(1), baseUrl) ?: manga.thumbnail_url
+                thumbnailUrl = normalizeImageUrl(OG_IMAGE_REGEX.find(html)?.groupValues?.get(1), baseUrl) ?: manga.thumbnailUrl
 
                 // Parse Book schema from JSON-LD for untruncated synopsis and genres
                 var parsedDesc: String? = null
@@ -472,10 +472,10 @@ abstract class LycanToons : KeiSource() {
                 }
 
                 status = when (STATUS_REGEX.find(html)?.groupValues?.get(1)?.lowercase()) {
-                    "ongoing" -> SManga.ONGOING
-                    "completed" -> SManga.COMPLETED
-                    "hiatus" -> SManga.ON_HIATUS
-                    "cancelled" -> SManga.CANCELLED
+                    "ongoing" -> SManga.Status.ONGOING
+                    "completed" -> SManga.Status.COMPLETED
+                    "hiatus" -> SManga.Status.ON_HIATUS
+                    "cancelled" -> SManga.Status.CANCELLED
                     else -> manga.status
                 }
                 initialized = true
@@ -494,7 +494,7 @@ abstract class LycanToons : KeiSource() {
                     try {
                         fetchedChapters = json.decodeFromString<List<ChapterDto>>(jsonString)
                             .map { it.toSChapter(slug) }
-                            .sortedByDescending { it.chapter_number }
+                            .sortedByDescending { it.chapterNumber }
                     } catch (_: Exception) {}
                 }
             }

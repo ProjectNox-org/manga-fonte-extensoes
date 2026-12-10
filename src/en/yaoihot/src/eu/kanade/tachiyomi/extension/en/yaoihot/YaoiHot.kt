@@ -1,15 +1,15 @@
 package eu.kanade.tachiyomi.extension.en.yaoihot
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -20,7 +20,7 @@ import java.util.Calendar
 abstract class YaoiHot : KeiSource() {
 
     // ============================== Popular ===============================
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val url = baseUrl.toHttpUrl().newBuilder().apply {
             addPathSegment("manga")
             if (page > 1) {
@@ -34,7 +34,7 @@ abstract class YaoiHot : KeiSource() {
     }
 
     // =============================== Latest ===============================
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val url = baseUrl.toHttpUrl().newBuilder().apply {
             addPathSegment("manga")
             if (page > 1) {
@@ -78,7 +78,7 @@ abstract class YaoiHot : KeiSource() {
                 this.url = "/manga/$slug/"
             }
             return getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false)
-                .manga
+                .manga()
                 .apply {
                     initialized = true
                     this.url = "/manga/$slug"
@@ -90,12 +90,12 @@ abstract class YaoiHot : KeiSource() {
     private fun parseMangaList(response: Response): MangasPage {
         val document = response.asJsoup()
 
-        val mangas = document.select(".manga-grid .manga-card").map { element ->
+        val mangas = document.select(".manga()-grid .manga()-card").map { element ->
             SManga.create().apply {
-                val link = element.selectFirst(".manga-card-link")!!
+                val link = element.selectFirst(".manga()-card-link")!!
                 setUrlWithoutDomain(link.attr("abs:href"))
-                title = element.selectFirst(".manga-card-title")!!.text()
-                thumbnail_url = element.selectFirst(".manga-cover-img")?.attr("abs:src")
+                title = element.selectFirst(".manga()-card-title")!!.text()
+                thumbnailUrl = element.selectFirst(".manga()-cover-img")?.attr("abs:src")
             }
         }
 
@@ -105,7 +105,7 @@ abstract class YaoiHot : KeiSource() {
     }
 
     // =========================== Manga Updates ============================
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -114,18 +114,18 @@ abstract class YaoiHot : KeiSource() {
         val document = client.get(baseUrl + manga.url, Fetch.DOCUMENT).asJsoup()
 
         val manga = SManga.create().apply {
-            title = document.selectFirst(".manga-title")!!.text()
+            title = document.selectFirst(".manga()-title")!!.text()
             author = document.selectFirst(".author-line")?.text()?.substringAfter("Author:")?.trim()
             description = document.selectFirst(".summary-content")?.text()
             genre = document.select(".genre-tag").joinToString { it.text() }
-            thumbnail_url = document.selectFirst(".manga-cover-img")?.attr("abs:src")
+            thumbnailUrl = document.selectFirst(".manga()-cover-img")?.attr("abs:src")
         }
 
         val chapters = document.select(".chapters-list .chapter-item").map { element ->
             SChapter.create().apply {
                 setUrlWithoutDomain(element.attr("abs:href"))
                 name = element.selectFirst(".chapter-title")!!.text()
-                date_upload = element.selectFirst(".chapter-date")?.text()?.let { parseRelativeDate(it) } ?: 0L
+                dateUpload = element.selectFirst(".chapter-date")?.text()?.let { parseRelativeDate(it) } ?: 0L
             }
         }
 

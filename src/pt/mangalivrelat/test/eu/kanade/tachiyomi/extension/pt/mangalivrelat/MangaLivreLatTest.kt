@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.extension.pt.mangalivrelat
 
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SManga
 import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -32,13 +32,13 @@ class MangaLivreLatTest {
 
     @Test
     fun testParseStatus() {
-        assertEquals(SManga.ONGOING, parseStatus("Em Andamento"))
-        assertEquals(SManga.ONGOING, parseStatus("Em Lançamento"))
-        assertEquals(SManga.COMPLETED, parseStatus("Completo"))
-        assertEquals(SManga.CANCELLED, parseStatus("Cancelado"))
-        assertEquals(SManga.ON_HIATUS, parseStatus("Pausado"))
-        assertEquals(SManga.ON_HIATUS, parseStatus("Hiato"))
-        assertEquals(SManga.UNKNOWN, parseStatus("Desconhecido"))
+        assertEquals(SManga.Status.ONGOING, parseStatus("Em Andamento"))
+        assertEquals(SManga.Status.ONGOING, parseStatus("Em Lançamento"))
+        assertEquals(SManga.Status.COMPLETED, parseStatus("Completo"))
+        assertEquals(SManga.Status.CANCELLED, parseStatus("Cancelado"))
+        assertEquals(SManga.Status.ON_HIATUS, parseStatus("Pausado"))
+        assertEquals(SManga.Status.ON_HIATUS, parseStatus("Hiato"))
+        assertEquals(SManga.Status.UNKNOWN, parseStatus("Desconhecido"))
     }
 
     @Test
@@ -110,7 +110,7 @@ class MangaLivreLatTest {
         assertEquals("Action, Comedy", genre)
 
         val status = parseStatus(doc.select(".manga-meta-item:contains(Status:) .meta-value").text())
-        assertEquals(SManga.ONGOING, status)
+        assertEquals(SManga.Status.ONGOING, status)
     }
 
     @Test

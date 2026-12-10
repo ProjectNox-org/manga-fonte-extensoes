@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.vi.mangamori
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.Serializable
 import kotlin.time.Instant
@@ -21,7 +21,7 @@ class SearchComic(
     fun toSManga() = SManga.create().apply {
         url = slug
         title = this@SearchComic.title
-        thumbnail_url = thumbnail
+        thumbnailUrl = thumbnail
         author = this@SearchComic.author
     }
 }
@@ -34,7 +34,7 @@ class ChapterPayload(
     fun toSChapterList(slug: String): List<SChapter> = buildList {
         chapters.mapTo(this) { it.toSChapter(slug, "VietSub") }
         rawChapters.mapTo(this) { it.toSChapter(slug, "Raw", raw = true) }
-    }.sortedByDescending(SChapter::chapter_number)
+    }.sortedByDescending(SChapter::chapterNumber)
 }
 
 @Serializable
@@ -50,9 +50,9 @@ class ChapterDto(
             append("Ch. ", number, " (", language, ")")
             title?.takeIf(String::isNotBlank)?.let { append(" - ", it) }
         }
-        chapter_number = chapterNumber
+        this.chapterNumber = chapterNumber
         scanlator = language
-        date_upload = Instant.tryParse(createdAt)
+        dateUpload = Instant.tryParse(createdAt)
     }
 }
 

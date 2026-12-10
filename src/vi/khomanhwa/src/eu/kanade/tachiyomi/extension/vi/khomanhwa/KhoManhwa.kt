@@ -3,16 +3,16 @@ package eu.kanade.tachiyomi.extension.vi.khomanhwa
 import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
@@ -37,11 +37,11 @@ abstract class KhoManhwa : KeiSource() {
 
     // ============================== Popular ===============================
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseMangaList(client.get("$baseUrl/popular?page=$page", Fetch.DOCUMENT))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseMangaList(client.get("$baseUrl/popular?page=$page", Fetch.DOCUMENT))
 
     // ============================== Latest ===============================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseMangaList(client.get("$baseUrl/latest?page=$page", Fetch.DOCUMENT))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseMangaList(client.get("$baseUrl/latest?page=$page", Fetch.DOCUMENT))
 
     private fun parseMangaList(response: Response): MangasPage {
         val document = response.asJsoup()
@@ -50,7 +50,7 @@ abstract class KhoManhwa : KeiSource() {
             SManga.create().apply {
                 title = el.selectFirst("strong")!!.text()
                 setUrlWithoutDomain(el.absUrl("href"))
-                thumbnail_url = el.selectFirst("img")?.let {
+                thumbnailUrl = el.selectFirst("img")?.let {
                     it.absUrl("src").ifEmpty { it.absUrl("data-src") }
                 }
             }
@@ -95,14 +95,14 @@ abstract class KhoManhwa : KeiSource() {
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         val slug = url.pathSegments.firstOrNull() ?: return null
         val manga = SManga.create().apply { this.url = "/$slug" }
-        return fetchMangaUpdate(manga, emptyList(), true, false).manga()
+        return getMangaUpdate(manga, emptyList(), true, false).manga()
     }
 
     override fun getMangaUrl(manga: SManga): String = baseUrl + manga.url
 
     override fun getChapterUrl(chapter: SChapter): String = baseUrl + chapter.url
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -120,28 +120,28 @@ abstract class KhoManhwa : KeiSource() {
     private fun parseDetails(document: Document, manga: SManga): SManga = SManga.create().apply {
         title = document.selectFirst(".series-main h1")!!.text()
         setUrlWithoutDomain(manga.url)
-        thumbnail_url = document.selectFirst(".cover-card img")?.absUrl("src")
+        thumbnailUrl = document.selectFirst(".cover-card img")?.absUrl("src")
         description = document.selectFirst(".summary-inline p")?.text()
         author = document.selectFirst("a[href*=\"author=\"] span")?.text()
         artist = document.selectFirst("a[href*=\"artist=\"] span")?.text()
         status = parseStatus(document.selectFirst(".status-badge")?.text())
     }
 
-    private fun parseStatus(text: String?): Int = when (text?.lowercase()) {
-        "ongoing" -> SManga.ONGOING
-        "completed" -> SManga.COMPLETED
-        "hiatus" -> SManga.ON_HIATUS
-        else -> SManga.UNKNOWN
+    private fun parseStatus(text: String?): SManga.Status = when (text?.lowercase()) {
+        "ongoing" -> SManga.Status.ONGOING
+        "completed" -> SManga.Status.COMPLETED
+        "hiatus" -> SManga.Status.ON_HIATUS
+        else -> SManga.Status.UNKNOWN
     }
 
     private fun parseChapters(document: Document): List<SChapter> = document.select(".chapter-row").map { el ->
         SChapter.create().apply {
             name = el.selectFirst(".chapter-name strong")!!.text()
-            date_upload = chapterDateFormat.tryParseDate(
+            dateUpload = chapterDateFormat.tryParseDate(
                 el.selectFirst(".chapter-age")?.text(),
                 chapterDateZone,
             )
-            chapter_number = el.attr("data-number").toFloatOrNull() ?: 0f
+            chapterNumber = el.attr("data-number").toFloatOrNull() ?: 0f
             setUrlWithoutDomain(el.selectFirst("a.chapter-main")!!.absUrl("href"))
         }
     }
@@ -194,13 +194,13 @@ abstract class KhoManhwa : KeiSource() {
 
     override val supportsRelatedMangas: Boolean = true
 
-    override suspend fun fetchRelatedMangaList(manga: SManga): List<SManga> {
+    override suspend fun getRelatedMangaList(manga: SManga): List<SManga> {
         val document = client.get("$baseUrl${manga.url}", Fetch.DOCUMENT).asJsoup()
         return document.select(".similar-series a.series-card").map { el ->
             SManga.create().apply {
                 title = el.selectFirst("strong")!!.text()
                 setUrlWithoutDomain(el.absUrl("href"))
-                thumbnail_url = el.selectFirst("img")?.absUrl("src")
+                thumbnailUrl = el.selectFirst("img")?.absUrl("src")
             }
         }
     }

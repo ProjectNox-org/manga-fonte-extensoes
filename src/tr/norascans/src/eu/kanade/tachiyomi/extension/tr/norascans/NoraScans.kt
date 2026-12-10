@@ -1,16 +1,16 @@
 package eu.kanade.tachiyomi.extension.tr.norascans
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -23,14 +23,14 @@ abstract class NoraScans : KeiSource() {
 
     override fun OkHttpClient.Builder.configureClient() = rateLimit(2, 1.seconds)
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val url = "$baseUrl/seri/".toHttpUrl().newBuilder().apply {
             if (page > 1) addPathSegment("page").addPathSegment(page.toString())
         }.build()
         return parseMangasPage(client.get(url, Fetch.DOCUMENT))
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getPopularManga(page)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getPopularMangaList(page)
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val url = "$baseUrl/".toHttpUrl().newBuilder()
@@ -48,7 +48,7 @@ abstract class NoraScans : KeiSource() {
                 val link = element.selectFirst("h2 a.uk-link-heading")!!
                 title = link.text()
                 setUrlWithoutDomain(link.attr("href"))
-                thumbnail_url = element.selectFirst("img.image-3-4")?.attr("abs:src")
+                thumbnailUrl = element.selectFirst("img.image-3-4")?.attr("abs:src")
             }
         }
         val hasNext = document.selectFirst("a[href*='/seri/page/${getPageNumber(response.request.url) + 1}/']") != null
@@ -67,7 +67,7 @@ abstract class NoraScans : KeiSource() {
 
     override fun getFilterList(data: JsonElement?): FilterList = FilterList()
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -77,7 +77,7 @@ abstract class NoraScans : KeiSource() {
 
         val updatedManga = SManga.create().apply {
             title = document.selectFirst("h1")!!.text()
-            thumbnail_url = document.selectFirst("meta[property=og:image]")?.attr("content")
+            thumbnailUrl = document.selectFirst("meta[property=og:image]")?.attr("content")
             description = document.selectFirst("div#manga-description")?.text()
             initialized = true
         }
@@ -88,9 +88,9 @@ abstract class NoraScans : KeiSource() {
             SChapter.create().apply {
                 setUrlWithoutDomain(href)
                 name = "Bölüm $num"
-                chapter_number = num
+                chapterNumber = num
             }
-        }.distinctBy { it.url }.sortedByDescending { it.chapter_number }
+        }.distinctBy { it.url }.sortedByDescending { it.chapterNumber }
 
         return SMangaUpdate(updatedManga, chapterList)
     }

@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.extension.pt.instahentai
 
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.tryParse
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -13,7 +13,7 @@ internal fun parseMangas(document: org.jsoup.nodes.Document, baseUrl: String): L
     SManga.create().apply {
         this.title = title
         url = "/serie/$slug/"
-        thumbnail_url = article.selectFirst("img[src*=/uploads/], img[data-src*=/uploads/]")
+        thumbnailUrl = article.selectFirst("img[src*=/uploads/], img[data-src*=/uploads/]")
             ?.let { it.attr("data-src").ifBlank { it.attr("src") } }
             ?.absoluteUrl(baseUrl)
     }

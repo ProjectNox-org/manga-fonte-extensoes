@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.extension.tr.outcatsscans
 
 import eu.kanade.tachiyomi.multisrc.madara.MadaraNoAjax
-import eu.kanade.tachiyomi.source.model.Page
 import keiyoushi.annotation.Source
+import keiyoushi.source.model.Page
 import org.jsoup.nodes.Document
 
 // The site's admin-ajax archive query returns no series, so the lists are read from its archive pages

@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.multisrc.aurora
 
 import eu.kanade.tachiyomi.network.HttpException
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.parseAs
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -333,7 +333,7 @@ class ReaderCoordinatorTest {
             number = "5",
             releaseDate = "5 de nov de 2026",
         ).toSChapter(manga, "one-piece", ::fakeChapter)
-        assertTrue(chapter.date_upload > 0L)
+        assertTrue(chapter.dateUpload > 0L)
         assertEquals("Capítulo 5", chapter.name)
 
         val dottedChapter = ChapterDto(
@@ -341,7 +341,7 @@ class ReaderCoordinatorTest {
             number = "15",
             releaseDate = "15 de nov. de 2026",
         ).toSChapter(manga, "one-piece", ::fakeChapter)
-        assertTrue(dottedChapter.date_upload > chapter.date_upload)
+        assertTrue(dottedChapter.dateUpload > chapter.dateUpload)
     }
 
     @Test

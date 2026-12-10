@@ -1,15 +1,15 @@
 package eu.kanade.tachiyomi.extension.pt.nhentaibr
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.UpdateStrategy
 import keiyoushi.utils.asJsoup
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -31,8 +31,8 @@ abstract class NhentaiBR : KeiSource() {
         .set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
         .set("Accept-Language", "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7")
 
-    override suspend fun getPopularManga(page: Int): MangasPage = client.get(pageUrl("$baseUrl/popular/", page)).asJsoup().let(::parseMangas)
-    override suspend fun getLatestUpdates(page: Int): MangasPage = client.get(pageUrl("$baseUrl/ultimos/", page)).asJsoup().let(::parseMangas)
+    override suspend fun getPopularMangaList(page: Int): MangasPage = client.get(pageUrl("$baseUrl/popular/", page)).asJsoup().let(::parseMangas)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = client.get(pageUrl("$baseUrl/ultimos/", page)).asJsoup().let(::parseMangas)
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = client
         .get("$baseUrl/page/$page/".toHttpUrl().newBuilder().addQueryParameter("s", query).build())
         .asJsoup().let(::parseMangas)
@@ -42,8 +42,8 @@ abstract class NhentaiBR : KeiSource() {
         return parseMangaDetails(client.get(url).asJsoup(), url.encodedPath)
     }
 
-    override suspend fun fetchMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean) = client.get(getMangaUrl(manga)).asJsoup().let { document ->
-        keiyoushi.source.SMangaUpdate(
+    override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean) = client.get(getMangaUrl(manga)).asJsoup().let { document ->
+        keiyoushi.source.model.SMangaUpdate(
             if (fetchDetails) parseMangaDetails(document, manga.url) else manga,
             if (fetchChapters) parseChapterList(document, manga.url) else chapters,
         )
@@ -55,7 +55,7 @@ abstract class NhentaiBR : KeiSource() {
         return SManga.create().apply {
             setUrlWithoutDomain(path)
             title = box.selectFirst("h1.post-titulo")!!.text()
-            thumbnail_url = box.selectFirst("div.post-capa > img.wp-post-image")?.imageUrl()?.replace(IMAGE_SIZE, "")
+            thumbnailUrl = box.selectFirst("div.post-capa > img.wp-post-image")?.imageUrl()?.replace(IMAGE_SIZE, "")
             author = metadata(box, "Artista")
             genre = box.select("ul.post-itens > li").filter {
                 metadataLabel(it) in setOf("Categorias", "Tags")
@@ -63,8 +63,8 @@ abstract class NhentaiBR : KeiSource() {
             description = listOf("Cor", "Paródia", "Páginas").mapNotNull { label ->
                 metadata(box, label)?.let { "$label: $it" }
             }.joinToString("\n").takeIf(String::isNotEmpty)
-            status = SManga.COMPLETED
-            update_strategy = if (!hasChapters) {
+            status = SManga.Status.COMPLETED
+            updateStrategy = if (!hasChapters) {
                 UpdateStrategy.ONLY_FETCH_ONCE
             } else {
                 UpdateStrategy.ALWAYS_UPDATE
@@ -84,8 +84,8 @@ abstract class NhentaiBR : KeiSource() {
                 title.isEmpty() -> chapter
                 else -> "$chapter: $title"
             }
-            chapter_number = NUMBER.find(chapter)?.groupValues?.get(1)?.toFloatOrNull() ?: index + 1f
-            date_upload = document.selectFirst("meta[property=\"article:published_time\"]")
+            chapterNumber = NUMBER.find(chapter)?.groupValues?.get(1)?.toFloatOrNull() ?: index + 1f
+            dateUpload = document.selectFirst("meta[property=\"article:published_time\"]")
                 ?.attr("content")?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L
         }
     }.ifEmpty {
@@ -93,7 +93,7 @@ abstract class NhentaiBR : KeiSource() {
             SChapter.create().apply {
                 url = path
                 name = "Capítulo único"
-                chapter_number = 1f
+                chapterNumber = 1f
             },
         )
     }
@@ -120,7 +120,7 @@ abstract class NhentaiBR : KeiSource() {
                 SManga.create().apply {
                     setUrlWithoutDomain(href.toHttpUrl().encodedPath)
                     this.title = title
-                    thumbnail_url = element.selectFirst("span.thumb-imagem img.wp-post-image")?.imageUrl()?.replace(IMAGE_SIZE, "")
+                    thumbnailUrl = element.selectFirst("span.thumb-imagem img.wp-post-image")?.imageUrl()?.replace(IMAGE_SIZE, "")
                 }
             }
         return MangasPage(mangas, document.selectFirst("ul.paginacao li.next > a[href]") != null)

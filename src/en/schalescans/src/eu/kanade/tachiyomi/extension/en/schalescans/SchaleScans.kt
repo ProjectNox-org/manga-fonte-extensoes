@@ -4,15 +4,15 @@ import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.boolean
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
@@ -54,9 +54,9 @@ abstract class SchaleScans :
         }
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getSearchMangaList(page, "", FilterList(SiteFilter(showNsfw), RatingFilter(showNsfw)))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getSearchMangaList(page, "", FilterList(SiteFilter(showNsfw), RatingFilter(showNsfw)))
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = throw UnsupportedOperationException()
+    override suspend fun getLatestMangaList(page: Int): MangasPage = throw UnsupportedOperationException()
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val genre = filters.firstInstanceOrNull<GenreFilter>()?.selected
@@ -102,7 +102,7 @@ abstract class SchaleScans :
         return client.get(apiUrl, apiHeaders, Fetch.XHR).parseAs<List<SeriesDto>>().firstOrNull()?.toSManga()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -112,18 +112,18 @@ abstract class SchaleScans :
             .addQueryParameter(
                 "select",
                 "id,title,slug,cover_url,description,status,is_r18,alt_titles,authors,mangadex_id,anilist_id,mal_id,store_links,read_elsewhere,series_genres(genres(name))," +
-                    "chapters(id,chapter_number,volume_number,title,published_at,created_at)",
+                    "chapters(id,chapterNumber,volume_number,title,published_at,created_at)",
             )
             .addQueryParameter("id", "eq.${manga.url}")
             .addQueryParameter("chapters.pages_ready", "eq.true")
-            .addQueryParameter("chapters.order", "chapter_number.desc")
+            .addQueryParameter("chapters.order", "chapterNumber.desc")
             .build()
 
         val series = client.get(url, apiHeaders, Fetch.XHR).parseAs<List<SeriesDetailsDto>>().first()
         return SMangaUpdate(series.toSManga(), series.toSChapterList())
     }
 
-    override suspend fun fetchRelatedMangaList(manga: SManga): List<SManga> {
+    override suspend fun getRelatedMangaList(manga: SManga): List<SManga> {
         val url = "$API_URL/series".toHttpUrl().newBuilder()
             .addQueryParameter("select", "id,title,slug,cover_url,is_r18,content_rating,created_at,series_genres(genres(name)),chapters(published_at,created_at)")
             .addQueryParameter("is_r18", "eq.${manga.memo[MEMO_R18]!!.boolean}")

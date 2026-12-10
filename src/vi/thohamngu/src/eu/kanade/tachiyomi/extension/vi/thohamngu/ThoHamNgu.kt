@@ -1,17 +1,17 @@
 package eu.kanade.tachiyomi.extension.vi.thohamngu
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
@@ -36,14 +36,14 @@ abstract class ThoHamNgu : KeiSource() {
     }
     // ============================== Popular ===============================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val document = client.get("$baseUrl/nhieu-xem-nhat/", Fetch.DOCUMENT).asJsoup()
         val mangas = document.select("ul.most-views.single-list-comic li.position-relative").map { element ->
             SManga.create().apply {
                 val linkElement = element.selectFirst("p.super-title a")!!
                 title = linkElement.text()
                 setUrlWithoutDomain(linkElement.absUrl("href"))
-                thumbnail_url = element.selectFirst("img.list-left-img")?.lazyImgUrl()
+                thumbnailUrl = element.selectFirst("img.list-left-img")?.lazyImgUrl()
             }
         }
         return MangasPage(mangas, hasNextPage = false)
@@ -51,7 +51,7 @@ abstract class ThoHamNgu : KeiSource() {
 
     // ============================== Latest ===============================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val url = if (page == 1) baseUrl else "$baseUrl/page/$page/"
         return parseLatestPage(client.get(url, Fetch.DOCUMENT).asJsoup())
     }
@@ -66,7 +66,7 @@ abstract class ThoHamNgu : KeiSource() {
                 SManga.create().apply {
                     title = element.selectFirst("h3.comic-title")!!.text()
                     setUrlWithoutDomain(element.selectFirst("h3.comic-title")!!.parent()!!.absUrl("href"))
-                    thumbnail_url = element.selectFirst("img")?.lazyImgUrl()
+                    thumbnailUrl = element.selectFirst("img")?.lazyImgUrl()
                 }
             }
         val hasNextPage = document.selectFirst("ul.pager li.next:not(.disabled) a") != null
@@ -90,7 +90,7 @@ abstract class ThoHamNgu : KeiSource() {
             return parseFilterPage(client.get(baseUrl.toHttpUrl().resolve(filterPath)!!, Fetch.DOCUMENT).asJsoup())
         }
 
-        return getLatestUpdates(page)
+        return getLatestMangaList(page)
     }
 
     private fun parseSearchApiResponse(response: Response): MangasPage {
@@ -102,7 +102,7 @@ abstract class ThoHamNgu : KeiSource() {
                 SManga.create().apply {
                     title = result.title
                     setUrlWithoutDomain(result.link)
-                    thumbnail_url = result.img?.replace(smallThumbnailRegex, "$1")
+                    thumbnailUrl = result.img?.replace(smallThumbnailRegex, "$1")
                 }
             }.distinctBy { it.url }
 
@@ -118,7 +118,7 @@ abstract class ThoHamNgu : KeiSource() {
                 val linkElement = element.selectFirst("p.super-title a")!!
                 title = linkElement.text()
                 setUrlWithoutDomain(linkElement.absUrl("href"))
-                thumbnail_url = element.selectFirst("img.list-left-img")?.lazyImgUrl()
+                thumbnailUrl = element.selectFirst("img.list-left-img")?.lazyImgUrl()
             }
         }
         return MangasPage(mangas, hasNextPage = false)
@@ -144,11 +144,11 @@ abstract class ThoHamNgu : KeiSource() {
         return if (mangaUrl == url) {
             parseMangaDetails(document, manga)
         } else {
-            fetchMangaUpdate(manga, emptyList(), true, false).manga()
+            getMangaUpdate(manga, emptyList(), true, false).manga()
         }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -164,23 +164,23 @@ abstract class ThoHamNgu : KeiSource() {
     private fun parseMangaDetails(document: Document, manga: SManga): SManga = SManga.create().apply {
         setUrlWithoutDomain(manga.url)
         title = document.selectFirst("h2.info-title")!!.text()
-        thumbnail_url = document.selectFirst("div.col-sm-4 img.img-thumbnail")?.lazyImgUrl()
+        thumbnailUrl = document.selectFirst("div.col-sm-4 img.img-thumbnail")?.lazyImgUrl()
         author = document.selectFirst("strong:contains(Tác giả) + span")?.text()
         status = document.selectFirst("span.comic-stt")?.text()
             ?.let { parseStatus(it) }
-            ?: SManga.UNKNOWN
+            ?: SManga.Status.UNKNOWN
         genre = document.select("a[href*=/the-loai/]")
             .joinToString { it.text() }
             .ifEmpty { null }
         description = document.selectFirst("div.text-justify")?.text()
     }
 
-    private fun parseStatus(status: String): Int {
+    private fun parseStatus(status: String): SManga.Status {
         val normalizedStatus = status.lowercase()
         return when {
-            "đang tiến hành" in normalizedStatus -> SManga.ONGOING
-            "hoàn thành" in normalizedStatus || "trọn bộ" in normalizedStatus -> SManga.COMPLETED
-            else -> SManga.UNKNOWN
+            "đang tiến hành" in normalizedStatus -> SManga.Status.ONGOING
+            "hoàn thành" in normalizedStatus || "trọn bộ" in normalizedStatus -> SManga.Status.COMPLETED
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -193,7 +193,7 @@ abstract class ThoHamNgu : KeiSource() {
             SChapter.create().apply {
                 setUrlWithoutDomain(linkElement.absUrl("href"))
                 name = parseChapterName(linkElement.text())
-                date_upload = row.selectFirst("td.hidden-xs.hidden-sm")?.text()
+                dateUpload = row.selectFirst("td.hidden-xs.hidden-sm")?.text()
                     ?.let { parseChapterDate(it) }
                     ?: 0L
             }
@@ -261,7 +261,7 @@ abstract class ThoHamNgu : KeiSource() {
 
     override val supportsRelatedMangas get() = true
 
-    override suspend fun fetchRelatedMangaList(manga: SManga): List<SManga> {
+    override suspend fun getRelatedMangaList(manga: SManga): List<SManga> {
         val document = client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup()
         val relatedSection = document.select("h3.blue-title")
             .firstOrNull { it.text() == "Truyện liên quan" }
@@ -277,7 +277,7 @@ abstract class ThoHamNgu : KeiSource() {
             SManga.create().apply {
                 setUrlWithoutDomain(link.absUrl("href"))
                 this.title = title
-                thumbnail_url = element.selectFirst("img")?.lazyImgUrl()
+                thumbnailUrl = element.selectFirst("img")?.lazyImgUrl()
             }
         }.distinctBy { it.url }
     }

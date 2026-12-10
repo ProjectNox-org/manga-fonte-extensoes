@@ -2,16 +2,16 @@ package eu.kanade.tachiyomi.extension.pt.animexnovel
 
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.parseAs
 import kotlinx.coroutines.CoroutineScope
@@ -50,11 +50,11 @@ abstract class AnimeXNovel : KeiSource() {
         ),
     )
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getSearchMangaList(page, "", popularFilter)
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getSearchMangaList(page, "", popularFilter)
 
     // ========================== Latest ====================================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val mangas = client.get(baseUrl, Fetch.DOCUMENT).asJsoup()
             .select("div:contains(Últimos Mangás) + .axn-piz-container .axn-piz-card")
             .map(::mangaFromElement)
@@ -111,7 +111,7 @@ abstract class AnimeXNovel : KeiSource() {
 
     private fun parseMangaDetails(document: Document, url: String) = SManga.create().apply {
         title = document.selectFirst("h1")!!.text()
-        thumbnail_url = document.selectFirst("meta[itemprop=image]")?.absUrl("content")
+        thumbnailUrl = document.selectFirst("meta[itemprop=image]")?.absUrl("content")
         author = document.selectFirst("li:contains(Autor:)")?.text()?.substringAfter(":")?.trim()
         artist = document.selectFirst("li:contains(Arte:)")?.text()?.substringAfter(":")?.trim()
         genre = document.selectFirst("meta[itemprop=genre]")?.attr("content")
@@ -119,9 +119,9 @@ abstract class AnimeXNovel : KeiSource() {
             ?: document.selectFirst("meta[itemprop=description]")?.attr("content")
         document.selectFirst("meta[itemprop=creativeWorkStatus]")?.attr("content")?.let {
             status = when (it.lowercase()) {
-                "ongoing" -> SManga.ONGOING
-                "completed" -> SManga.COMPLETED
-                else -> SManga.UNKNOWN
+                "ongoing" -> SManga.Status.ONGOING
+                "completed" -> SManga.Status.COMPLETED
+                else -> SManga.Status.UNKNOWN
             }
         }
 
@@ -130,8 +130,8 @@ abstract class AnimeXNovel : KeiSource() {
 
     // ========================== Chapters ==================================
 
-    override suspend fun fetchMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean) = client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup().let { document ->
-        keiyoushi.source.SMangaUpdate(
+    override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean) = client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup().let { document ->
+        keiyoushi.source.model.SMangaUpdate(
             if (fetchDetails) parseMangaDetails(document, getMangaUrl(manga)) else manga,
             if (fetchChapters) fetchChapterList(document) else chapters,
         )
@@ -264,7 +264,7 @@ abstract class AnimeXNovel : KeiSource() {
 
     private fun mangaFromElement(element: Element): SManga = SManga.create().apply {
         title = element.selectFirst("h2, h3, .search-content")!!.text()
-        thumbnail_url = element.selectFirst("img")?.absUrl("src")
+        thumbnailUrl = element.selectFirst("img")?.absUrl("src")
         setUrlWithoutDomain(element.selectFirst("a")!!.absUrl("href"))
     }
 }

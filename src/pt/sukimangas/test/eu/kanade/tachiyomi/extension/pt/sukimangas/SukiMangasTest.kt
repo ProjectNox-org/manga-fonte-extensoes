@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.extension.pt.sukimangas
 
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SManga
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -58,15 +58,15 @@ class SukiMangasTest {
 
     @Test
     fun testParseStatus() {
-        assertEquals(SManga.ONGOING, parseStatus("Em andamento"))
-        assertEquals(SManga.ONGOING, parseStatus("Em lançamento"))
-        assertEquals(SManga.COMPLETED, parseStatus("Finalizado"))
-        assertEquals(SManga.COMPLETED, parseStatus("Completo"))
-        assertEquals(SManga.ON_HIATUS, parseStatus("Em Hiatus"))
-        assertEquals(SManga.ON_HIATUS, parseStatus("Hiato"))
-        assertEquals(SManga.CANCELLED, parseStatus("Cancelado"))
-        assertEquals(SManga.UNKNOWN, parseStatus("Desconhecido"))
-        assertEquals(SManga.UNKNOWN, parseStatus(null))
+        assertEquals(SManga.Status.ONGOING, parseStatus("Em andamento"))
+        assertEquals(SManga.Status.ONGOING, parseStatus("Em lançamento"))
+        assertEquals(SManga.Status.COMPLETED, parseStatus("Finalizado"))
+        assertEquals(SManga.Status.COMPLETED, parseStatus("Completo"))
+        assertEquals(SManga.Status.ON_HIATUS, parseStatus("Em Hiatus"))
+        assertEquals(SManga.Status.ON_HIATUS, parseStatus("Hiato"))
+        assertEquals(SManga.Status.CANCELLED, parseStatus("Cancelado"))
+        assertEquals(SManga.Status.UNKNOWN, parseStatus("Desconhecido"))
+        assertEquals(SManga.Status.UNKNOWN, parseStatus(null))
     }
 
     @Test

@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.pt.geasscomics
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.tryParse
 import keiyoushi.utils.tryParseDateTime
 import kotlinx.serialization.Serializable
@@ -36,7 +36,7 @@ class WorkDto(
     fun toSManga(details: Boolean = false) = SManga.create().apply {
         url = slug
         title = this@WorkDto.title
-        thumbnail_url = cover
+        thumbnailUrl = cover
         description = synopsis
         author = this@WorkDto.author?.takeIf(String::isNotBlank)
         genre = buildList {
@@ -44,11 +44,11 @@ class WorkDto(
             addAll(tags)
         }.distinct().joinToString().takeIf(String::isNotBlank)
         status = when (this@WorkDto.status?.lowercase()) {
-            "ongoing" -> SManga.ONGOING
-            "completed" -> SManga.COMPLETED
-            "hiatus" -> SManga.ON_HIATUS
-            "cancelled" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            "cancelled" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
         initialized = details
     }
@@ -67,8 +67,8 @@ class ChapterDto(
             ?.takeIf { it.isNotBlank() && !it.equals("Capítulo $chapterNumber", ignoreCase = true) }
             ?.let { "Capítulo $chapterNumber - $it" }
             ?: "Capítulo $chapterNumber"
-        chapter_number = number.toFloat()
-        date_upload = releasedAt?.let(::parseChapterDate) ?: 0L
+        this.chapterNumber = number.toFloat()
+        dateUpload = releasedAt?.let(::parseChapterDate) ?: 0L
     }
 }
 

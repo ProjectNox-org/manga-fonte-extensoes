@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.extension.pt.mangalivre
 
 import eu.kanade.tachiyomi.network.HttpException
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.stringOrNull
 import kotlinx.coroutines.Dispatchers
@@ -104,7 +104,7 @@ class MangaLivreTest {
         assertEquals("김현우", mangaPt.author)
         assertNull(mangaPt.artist)
         assertEquals("Manhwa, Ação, Fantasia", mangaPt.genre)
-        assertEquals(SManga.ON_HIATUS, mangaPt.status)
+        assertEquals(SManga.Status.ON_HIATUS, mangaPt.status)
         assertTrue(mangaPt.description!!.contains("Nome alternativo: The Crazy Villain Regains His Sanity"))
 
         val mangaAlt = dto.toSManga(useAlternativeTitle = true, createManga = ::fakeManga)
@@ -115,7 +115,7 @@ class MangaLivreTest {
         val ch = chapters.first()
         assertEquals("/o-psicopata-recupera-sua-sanidade/26", ch.url)
         assertEquals("Capítulo 26", ch.name)
-        assertEquals(26f, ch.chapter_number, 0.001f)
+        assertEquals(26f, ch.chapterNumber, 0.001f)
         assertEquals("obra-5da85fb8", ch.memo["mangaId"]?.stringOrNull)
         assertEquals("cap-7b9de29d-26", ch.memo["chapterId"]?.stringOrNull)
     }

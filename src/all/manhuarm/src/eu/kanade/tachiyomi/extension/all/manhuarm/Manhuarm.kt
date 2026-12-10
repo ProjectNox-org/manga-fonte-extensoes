@@ -7,10 +7,10 @@ import eu.kanade.tachiyomi.multisrc.manhuarm.interceptors.TranslationInterceptor
 import eu.kanade.tachiyomi.multisrc.manhuarm.translator.TranslatorEngine
 import eu.kanade.tachiyomi.multisrc.manhuarm.translator.bing.BingTranslator
 import eu.kanade.tachiyomi.multisrc.manhuarm.translator.google.GoogleTranslator
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
 import keiyoushi.annotation.Source
 import keiyoushi.network.rateLimit
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
 import keiyoushi.utils.getPreferencesLazy
 import okhttp3.Headers
 import okhttp3.OkHttpClient

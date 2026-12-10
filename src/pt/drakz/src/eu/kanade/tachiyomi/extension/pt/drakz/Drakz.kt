@@ -2,15 +2,15 @@ package eu.kanade.tachiyomi.extension.pt.drakz
 
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonElement
@@ -28,7 +28,7 @@ abstract class Drakz : KeiSource() {
         .set("Accept-Profile", "public")
         .set("X-Client-Info", CLIENT_INFO)
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val works = getWorks()
         val views = client.get("$REST_URL/manhwa_view_counts?select=manhwa_id,view_count")
             .parseAs<List<ViewDto>>()
@@ -51,7 +51,7 @@ abstract class Drakz : KeiSource() {
         )
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val latest = client.post(
             "$REST_URL/rpc/get_manhwa_chapter_summaries",
             headers.newBuilder().set("Content-Profile", "public").build(),
@@ -79,7 +79,7 @@ abstract class Drakz : KeiSource() {
         return getWork(url.pathSegments.getOrNull(1))?.let { toManga(it) }?.apply { initialized = true }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -130,7 +130,7 @@ abstract class Drakz : KeiSource() {
     }
 
     private suspend fun getChapters(manhwaId: String) = client.get(
-        "$REST_URL/manhwa_chapters?select=chapter_number,title,created_at&manhwa_id=eq.$manhwaId&order=chapter_number.desc",
+        "$REST_URL/manhwa_chapters?select=chapterNumber,title,created_at&manhwa_id=eq.$manhwaId&order=chapterNumber.desc",
     ).parseAs<List<ChapterDto>>().map { it.toSChapter(manhwaId) }
 
     private suspend fun paginate(works: List<WorkDto>, page: Int): MangasPage {

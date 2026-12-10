@@ -2,14 +2,14 @@ package eu.kanade.tachiyomi.extension.pt.mangaonlinetv
 
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import kotlinx.coroutines.async
@@ -24,7 +24,7 @@ import java.time.Instant
 @Source
 abstract class MangaOnlineTv : KeiSource() {
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         if (page > 1) return MangasPage(emptyList(), false)
         val document = client.get(baseUrl).asJsoup()
         val mangas = document.select("[data-mo-ranking-panel='week'] .mo-ranking-item")
@@ -33,7 +33,7 @@ abstract class MangaOnlineTv : KeiSource() {
         return MangasPage(mangas, false)
     }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         if (page > 1) return MangasPage(emptyList(), false)
         val document = client.get(baseUrl).asJsoup()
         val mangas = document.select(".mo-latest-panel .mo-manga-card")
@@ -62,12 +62,12 @@ abstract class MangaOnlineTv : KeiSource() {
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         if (url.host != baseUrl.toHttpUrl().host || url.pathSegments.firstOrNull() != "manga") return null
         val manga = SManga.create().apply { this.url = url.encodedPath }
-        return fetchMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false).manga().apply {
+        return getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false).manga().apply {
             initialized = true
         }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -117,14 +117,14 @@ abstract class MangaOnlineTv : KeiSource() {
         return SManga.create().apply {
             url = href.toHttpUrl().encodedPath
             this.title = title
-            thumbnail_url = thumbnail
+            thumbnailUrl = thumbnail
         }
     }
 
     private fun parseDetails(document: Document, url: String) = SManga.create().apply {
         this.url = url
         title = document.selectFirst(".post-title h1")?.text() ?: error("Título ausente")
-        thumbnail_url = document.selectFirst(".summary_image img")?.absUrl("src")
+        thumbnailUrl = document.selectFirst(".summary_image img")?.absUrl("src")
         author = document.select(".author-content a").eachText().joinToString().ifEmpty { null }
         artist = document.select(".artist-content a").eachText().joinToString().ifEmpty { null }
         genre = document.select(".genres-content a").eachText().joinToString().ifEmpty { null }
@@ -138,11 +138,11 @@ abstract class MangaOnlineTv : KeiSource() {
                 .firstOrNull { it.selectFirst(".summary-heading")?.text() == "Status" }
                 ?.selectFirst(".summary-content")?.text()?.lowercase()
         ) {
-            "completo", "completa" -> SManga.COMPLETED
-            "em andamento", "ongoing" -> SManga.ONGOING
-            "hiato", "em hiato" -> SManga.ON_HIATUS
-            "cancelado", "cancelada" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "completo", "completa" -> SManga.Status.COMPLETED
+            "em andamento", "ongoing" -> SManga.Status.ONGOING
+            "hiato", "em hiato" -> SManga.Status.ON_HIATUS
+            "cancelado", "cancelada" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -154,11 +154,11 @@ abstract class MangaOnlineTv : KeiSource() {
             SChapter.create().apply {
                 url = href.toHttpUrl().encodedPath
                 this.name = name
-                chapter_number = CHAPTER_NUMBER_REGEX.find(name)?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
-                date_upload = link.selectFirst("time")?.attr("datetime")?.let(Instant::parse)?.toEpochMilli() ?: 0L
+                chapterNumber = CHAPTER_NUMBER_REGEX.find(name)?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
+                dateUpload = link.selectFirst("time")?.attr("datetime")?.let(Instant::parse)?.toEpochMilli() ?: 0L
             }
         }
-        .sortedByDescending(SChapter::chapter_number)
+        .sortedByDescending(SChapter::chapterNumber)
 
     private class GenreFilter : Filter.Select<String>("Categoria/Gênero", GENRES.map { it.first }.toTypedArray()) {
         val selectedValue get() = GENRES[state].second.takeIf(String::isNotEmpty)

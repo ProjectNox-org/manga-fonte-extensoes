@@ -1,15 +1,15 @@
 package eu.kanade.tachiyomi.extension.en.comickfan
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.tryParse
@@ -26,10 +26,10 @@ import kotlin.time.Instant
 @Source
 abstract class ComicKFan : KeiSource() {
     // Popular
-    override suspend fun getPopularManga(page: Int) = getSearchMangaList(page, "", SortFilter.POPULAR)
+    override suspend fun getPopularMangaList(page: Int) = getSearchMangaList(page, "", SortFilter.POPULAR)
 
     // Latest
-    override suspend fun getLatestUpdates(page: Int) = getSearchMangaList(page, "", SortFilter.LATEST)
+    override suspend fun getLatestMangaList(page: Int) = getSearchMangaList(page, "", SortFilter.LATEST)
 
     // Search
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
@@ -37,7 +37,7 @@ abstract class ComicKFan : KeiSource() {
         val slug = url.pathSegments.getOrNull(1) ?: return null
         // Rewrite to strip suffixes after slug
         val newUrl = "$baseUrl/manga/$slug"
-        return fetchMangaUpdate(
+        return getMangaUpdate(
             SManga.create().apply {
                 setUrlWithoutDomain(newUrl)
             },
@@ -92,11 +92,11 @@ abstract class ComicKFan : KeiSource() {
 
         val img = element.selectFirst("img")!!
         title = img.attr("alt")
-        thumbnail_url = img.absUrl("src")
+        thumbnailUrl = img.absUrl("src")
     }
 
     // Details + Chapters
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -129,13 +129,13 @@ abstract class ComicKFan : KeiSource() {
             genre = infoRoot?.select("div.font-medium:contains(Genres) + div a")?.joinToString(transform = Element::text)
 
             status = when (infoRoot?.getValue("Status")?.lowercase()) {
-                "ongoing" -> SManga.ONGOING
-                "completed" -> SManga.COMPLETED
-                // "cancelled" -> SManga.CANCELLED // Shows as '❓ Unknown'
-                "hiatus" -> SManga.ON_HIATUS
-                else -> SManga.UNKNOWN
+                "ongoing" -> SManga.Status.ONGOING
+                "completed" -> SManga.Status.COMPLETED
+                // "cancelled" -> SManga.Status.CANCELLED // Shows as '❓ Unknown'
+                "hiatus" -> SManga.Status.ON_HIATUS
+                else -> SManga.Status.UNKNOWN
             }
-            thumbnail_url = infoRoot?.selectFirst("div.thumb-cover img")?.absUrl("src")
+            thumbnailUrl = infoRoot?.selectFirst("div.thumb-cover img")?.absUrl("src")
         }
     }
 
@@ -178,7 +178,7 @@ abstract class ComicKFan : KeiSource() {
         setUrlWithoutDomain("/manga/$comicId/chapter-$chapter-$hashId")
         name = "Chapter $chapter"
         scanlator = groupNames.joinToString()
-        chapter.toFloatOrNull()?.also { chapter_number = it }
-        date_upload = Instant.tryParse(createdAt ?: publishedAt)
+        chapter.toFloatOrNull()?.also { chapterNumber = it }
+        dateUpload = Instant.tryParse(createdAt ?: publishedAt)
     }
 }

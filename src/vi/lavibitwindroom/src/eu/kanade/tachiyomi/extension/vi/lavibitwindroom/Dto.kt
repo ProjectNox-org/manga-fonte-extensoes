@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.vi.lavibitwindroom
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -23,22 +23,22 @@ class SeriesDto(
     fun toSManga() = SManga.create().apply {
         url = slug
         title = this@SeriesDto.title
-        thumbnail_url = coverUrl
+        thumbnailUrl = coverUrl
     }
 
     fun toSMangaDetails() = SManga.create().apply {
         url = slug
         title = this@SeriesDto.title
-        thumbnail_url = coverUrl
+        thumbnailUrl = coverUrl
         author = this@SeriesDto.author
         description = this@SeriesDto.description
         genre = tags?.joinToString()
         status = when (this@SeriesDto.status?.lowercase()) {
-            "đang ra" -> SManga.ONGOING
-            "hoàn thành" -> SManga.COMPLETED
-            "tạm ngưng" -> SManga.ON_HIATUS
-            "drop", "đã drop" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "đang ra" -> SManga.Status.ONGOING
+            "hoàn thành" -> SManga.Status.COMPLETED
+            "tạm ngưng" -> SManga.Status.ON_HIATUS
+            "drop", "đã drop" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
     }
 
@@ -50,7 +50,7 @@ class SeriesDto(
 @Serializable
 class ChapterDto(
     private val id: Int,
-    @SerialName("chapter_number") val chapterNumber: Float,
+    @SerialName("chapterNumber") val chapterNumber: Float,
     private val title: String? = null,
     @SerialName("created_at") private val createdAt: String? = null,
     @SerialName("is_locked") private val isLocked: Boolean = false,
@@ -63,12 +63,12 @@ class ChapterDto(
             append("Chapter $number")
             this@ChapterDto.title?.takeIf { it.isNotBlank() }?.let { append(": $it") }
         }
-        date_upload = Instant.tryParse(createdAt)
+        dateUpload = Instant.tryParse(createdAt)
         memo = buildJsonObject {
             put("slug", slug)
-            put("chapter_number", number)
+            put("chapterNumber", number)
         }
-        chapter_number = chapterNumber
+        this.chapterNumber = chapterNumber
     }
 }
 

@@ -6,13 +6,13 @@ import android.graphics.Canvas
 import android.graphics.Color
 import eu.kanade.tachiyomi.multisrc.zeistmanga.ZeistManga
 import eu.kanade.tachiyomi.multisrc.zeistmanga.ZeistMangaDto
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.parseAs
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
@@ -81,7 +81,7 @@ abstract class OsakaScan : ZeistManga() {
         val contentDocument = Jsoup.parse(feedEntry?.content?.t.orEmpty(), baseUrl)
         title = feedEntry?.title?.t ?: document.title().substringBefore('|').trim()
         description = contentDocument.selectFirst("#synopsis")?.text()?.takeIf { it.isNotBlank() }
-        thumbnail_url = contentDocument.selectFirst("#osaka-cover img")?.attr("abs:src")
+        thumbnailUrl = contentDocument.selectFirst("#osaka-cover img")?.attr("abs:src")
         contentDocument.select("#extra-info dt").forEach { key ->
             val value = key.nextElementSibling()?.text().orEmpty()
             when (key.text().trim().removeSuffix(":")) {
@@ -90,7 +90,7 @@ abstract class OsakaScan : ZeistManga() {
                 "Status", "Estado" -> status = parseStatus(value)
             }
         }
-        if (status == SManga.UNKNOWN) contentDocument.selectFirst("span[data-status]")?.text()?.let { status = parseStatus(it) }
+        if (status == SManga.Status.UNKNOWN) contentDocument.selectFirst("span[data-status]")?.text()?.let { status = parseStatus(it) }
         genre = contentDocument.select("#extra-info dt").firstOrNull { it.text().contains("Gênero", true) }
             ?.nextElementSibling()?.text()
     }
@@ -124,8 +124,8 @@ abstract class OsakaScan : ZeistManga() {
             val labels = entry.category.orEmpty().map { it.term }
             isChapterEntry(entry.title?.t.orEmpty(), labels) && (entry.title?.t.orEmpty().contains(title, true) || labels.any { it.equals("Leitor", true) })
         }.distinctBy { it.url.orEmpty().firstOrNull { link -> link.rel == "alternate" }?.href }
-            .map { entry -> entry.toSChapter(baseUrl, parseDate(entry.getPublishedDate())).apply { CHAPTER_NUMBER_REGEX.find(name)?.groups?.get(1)?.value?.let { chapter_number = it.toFloat() } } }
-            .sortedByDescending(SChapter::chapter_number)
+            .map { entry -> entry.toSChapter(baseUrl, parseDate(entry.getPublishedDate())).apply { CHAPTER_NUMBER_REGEX.find(name)?.groups?.get(1)?.value?.let { chapterNumber = it.toFloat() } } }
+            .sortedByDescending(SChapter::chapterNumber)
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {

@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.extension.pt.randomscan
 
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -36,7 +36,7 @@ class MangaDto(
     fun toSManga(baseUrl: String) = SManga.create().apply {
         url = "/$slug/"
         this.title = title
-        thumbnail_url = baseUrl + capa
+        thumbnailUrl = baseUrl + capa
     }
 }
 
@@ -60,15 +60,15 @@ class MangaDetail(
     fun toSManga(baseUrl: String, slug: String) = SManga.create().apply {
         url = "/$slug/"
         title = titulo
-        thumbnail_url = baseUrl + capa
+        thumbnailUrl = baseUrl + capa
         author = autor?.ifEmpty { null }
         artist = artista?.ifEmpty { null }
         status = when (this@MangaDetail.status) {
-            "Em Lançamento" -> SManga.ONGOING
-            "Finalizado" -> SManga.COMPLETED
-            "Hiato" -> SManga.ON_HIATUS
-            "Dropado", "Cancelada" -> SManga.CANCELLED
-            else -> SManga.UNKNOWN
+            "Em Lançamento" -> SManga.Status.ONGOING
+            "Finalizado" -> SManga.Status.COMPLETED
+            "Hiato" -> SManga.Status.ON_HIATUS
+            "Dropado", "Cancelada" -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
         }
         description = MarkdownDescription.Builder()
             .info(tipo, rank?.let { "$it° rank" }, ano?.toString())
@@ -95,8 +95,8 @@ class ChapterDto(
     fun toSChapter(mangaSlug: String) = SChapter.create().apply {
         url = slug
         name = "Capítulo ${num.toString().removeSuffix(".0")}"
-        chapter_number = num.toFloat()
-        date_upload = Instant.tryParse(data)
+        chapterNumber = num.toFloat()
+        dateUpload = Instant.tryParse(data)
         memo = buildJsonObject { put("mangaSlug", mangaSlug) }
     }
 }

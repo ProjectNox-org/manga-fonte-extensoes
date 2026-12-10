@@ -1,16 +1,16 @@
 package eu.kanade.tachiyomi.extension.vi.goctruyentranh
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.parseAs
 import kotlinx.serialization.json.JsonElement
@@ -61,7 +61,7 @@ abstract class GocTruyenTranh : KeiSource() {
 
     // ============================== Popular ===============================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val url = "$baseUrl/danh-sach/truyen-hot?page=$page"
 
         return parseMangaPage(client.get(url, Fetch.DOCUMENT))
@@ -69,7 +69,7 @@ abstract class GocTruyenTranh : KeiSource() {
 
     // =============================== Latest ===============================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val url = "$baseUrl/danh-sach/truyen-moi-cap-nhat?page=$page"
 
         return parseMangaPage(client.get(url, Fetch.DOCUMENT))
@@ -116,7 +116,7 @@ abstract class GocTruyenTranh : KeiSource() {
             val manga = json.comics.data.map {
                 SManga.create().apply {
                     title = it.name
-                    thumbnail_url = getThumbnail(it.thumbnail)
+                    thumbnailUrl = getThumbnail(it.thumbnail)
                     setUrlWithoutDomain("$baseUrl/" + it.slug)
                 }
             }
@@ -132,7 +132,7 @@ abstract class GocTruyenTranh : KeiSource() {
                 val sel = element.selectFirst("a.line-clamp-2")!!
                 setUrlWithoutDomain(sel.absUrl("href"))
                 title = sel.text()
-                thumbnail_url = getImgUrl(element.selectFirst("img"))
+                thumbnailUrl = getImgUrl(element.selectFirst("img"))
             }
         }
         val hasNextPage = document.selectFirst("nav ul li") != null
@@ -150,7 +150,7 @@ abstract class GocTruyenTranh : KeiSource() {
 
     // =========================== Manga Details ============================
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -170,24 +170,24 @@ abstract class GocTruyenTranh : KeiSource() {
             val blocks = container.select("p")
             if (blocks.isNotEmpty()) blocks.joinToString("\n\n") { it.wholeText().trim() } else container.wholeText().trim()
         }
-        thumbnail_url = getImgUrl(document.selectFirst("section aside:first-child img"))
+        thumbnailUrl = getImgUrl(document.selectFirst("section aside:first-child img"))
         status = parseStatus(document.selectFirst("span:contains(Trạng thái:) + b")?.text())
         author = document.selectFirst("span:contains(Tác giả:) + b")?.text()
     }
 
     private fun parseStatus(status: String?) = when {
-        status == null -> SManga.UNKNOWN
-        listOf("Đang Tiến Hành", "Đang Cập Nhật").any { status.contains(it, ignoreCase = true) } -> SManga.ONGOING
-        listOf("Hoàn Thành", "Đã Hoàn Thành").any { status.contains(it, ignoreCase = true) } -> SManga.COMPLETED
-        listOf("Tạm Ngưng", "Tạm Hoãn").any { status.contains(it, ignoreCase = true) } -> SManga.ON_HIATUS
-        else -> SManga.UNKNOWN
+        status == null -> SManga.Status.UNKNOWN
+        listOf("Đang Tiến Hành", "Đang Cập Nhật").any { status.contains(it, ignoreCase = true) } -> SManga.Status.ONGOING
+        listOf("Hoàn Thành", "Đã Hoàn Thành").any { status.contains(it, ignoreCase = true) } -> SManga.Status.COMPLETED
+        listOf("Tạm Ngưng", "Tạm Hoãn").any { status.contains(it, ignoreCase = true) } -> SManga.Status.ON_HIATUS
+        else -> SManga.Status.UNKNOWN
     }
 
     private fun parseChapterList(document: Document): List<SChapter> = document.select("section ul li a").map { element ->
         SChapter.create().apply {
             setUrlWithoutDomain(element.absUrl("href"))
             name = element.selectFirst(".items-center:contains(Chapter)")!!.text()
-            date_upload = parseDate(element.select(".text-center").text())
+            dateUpload = parseDate(element.select(".text-center").text())
         }
     }
 

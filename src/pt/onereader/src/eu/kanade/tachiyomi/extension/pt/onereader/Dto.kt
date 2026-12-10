@@ -1,9 +1,9 @@
 package eu.kanade.tachiyomi.extension.pt.onereader
 
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.jsonInstance
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.SerialName
@@ -93,7 +93,7 @@ internal class WorkDto(
     fun toSManga(details: Boolean = false): SManga = SManga.create().apply {
         url = id
         title = this@WorkDto.title
-        thumbnail_url = coverUrl
+        thumbnailUrl = coverUrl
         author = this@WorkDto.author?.takeIf(String::isNotBlank)
         artist = this@WorkDto.artist?.takeIf(String::isNotBlank)
         genre = genres.takeIf(List<String>::isNotEmpty)?.joinToString()
@@ -136,7 +136,7 @@ internal class HomeMangaDto(
     fun toSManga(): SManga = SManga.create().apply {
         url = mangaKey
         title = displayName
-        thumbnail_url = coverImage
+        thumbnailUrl = coverImage
         status = this@HomeMangaDto.status.toStatus()
     }
 }
@@ -168,7 +168,7 @@ internal class MangaDto(
     fun toSManga(details: Boolean = false): SManga = SManga.create().apply {
         url = mangaKey
         title = displayName
-        thumbnail_url = coverImage
+        thumbnailUrl = coverImage
         author = this@MangaDto.author?.takeIf(String::isNotBlank)
         artist = this@MangaDto.artist?.takeIf(String::isNotBlank)
         genre = tags.takeIf(List<String>::isNotEmpty)?.joinToString()
@@ -215,8 +215,8 @@ internal class ChapterDto(
             put("number", numberString)
         }
         name = title?.takeIf(String::isNotBlank) ?: "Capítulo $numberString"
-        chapter_number = number.toFloat()
-        date_upload = postedAt?.let(chapterDateFormat::tryParse) ?: 0L
+        chapterNumber = number.toFloat()
+        dateUpload = postedAt?.let(chapterDateFormat::tryParse) ?: 0L
     }
 }
 
@@ -296,12 +296,12 @@ private object TagsSerializer : JsonTransformingSerializer<List<String>>(
     }
 }
 
-private fun String.toStatus(): Int = when (trim().lowercase(Locale.ROOT)) {
-    "em lançamento", "lançando" -> SManga.ONGOING
-    "completo" -> SManga.COMPLETED
-    "hiatus", "hiato" -> SManga.ON_HIATUS
-    "cancelado" -> SManga.CANCELLED
-    else -> SManga.UNKNOWN
+private fun String.toStatus(): SManga.Status = when (trim().lowercase(Locale.ROOT)) {
+    "em lançamento", "lançando" -> SManga.Status.ONGOING
+    "completo" -> SManga.Status.COMPLETED
+    "hiatus", "hiato" -> SManga.Status.ON_HIATUS
+    "cancelado" -> SManga.Status.CANCELLED
+    else -> SManga.Status.UNKNOWN
 }
 
 private val chapterDateFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.ROOT).apply {

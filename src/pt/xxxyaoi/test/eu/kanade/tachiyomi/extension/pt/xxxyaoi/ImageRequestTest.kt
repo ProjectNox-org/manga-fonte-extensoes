@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.extension.pt.xxxyaoi
 
-import eu.kanade.tachiyomi.source.model.Page
+import keiyoushi.source.model.Page
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows

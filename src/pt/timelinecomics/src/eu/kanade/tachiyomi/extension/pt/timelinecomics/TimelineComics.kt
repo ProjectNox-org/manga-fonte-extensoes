@@ -5,14 +5,14 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.parseAs
 import kotlinx.coroutines.sync.Mutex
@@ -98,7 +98,7 @@ abstract class TimelineComics : KeiSource() {
 
     // ============================== Popular ==============================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val catalog = getOrFetchCatalog()
         val startIndex = (page - 1) * PAGE_SIZE
         if (startIndex >= catalog.size) {
@@ -112,7 +112,7 @@ abstract class TimelineComics : KeiSource() {
 
     // ============================== Latest ===============================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getFeedPage(page, query = null)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getFeedPage(page, query = null)
 
     // ============================== Search ===============================
 
@@ -148,11 +148,11 @@ abstract class TimelineComics : KeiSource() {
             SManga.create().apply {
                 setUrlWithoutDomain(alternateLink)
                 title = rawTitle
-                thumbnail_url = extractCoverFromHtml(contentHtml)
+                thumbnailUrl = extractCoverFromHtml(contentHtml)
                 status = if (entry.category?.any { it.term.equals("Completos", ignoreCase = true) } == true) {
-                    SManga.COMPLETED
+                    SManga.Status.COMPLETED
                 } else {
-                    SManga.UNKNOWN
+                    SManga.Status.UNKNOWN
                 }
             }
         }
@@ -173,7 +173,7 @@ abstract class TimelineComics : KeiSource() {
         }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -192,7 +192,7 @@ abstract class TimelineComics : KeiSource() {
             ?: ""
 
         title = fullTitle
-        thumbnail_url = document.selectFirst(".post-body img, .entry-content img")?.absUrl("src")
+        thumbnailUrl = document.selectFirst(".post-body img, .entry-content img")?.absUrl("src")
             ?: document.selectFirst("meta[property='og:image']")?.attr("content")
 
         val bodyElement = document.selectFirst(".post-body, .entry-content")
@@ -217,9 +217,9 @@ abstract class TimelineComics : KeiSource() {
         }
 
         status = if (document.select(".post-labels a:contains(Completos)").isNotEmpty()) {
-            SManga.COMPLETED
+            SManga.Status.COMPLETED
         } else {
-            SManga.UNKNOWN
+            SManga.Status.UNKNOWN
         }
     }
 
@@ -255,7 +255,7 @@ abstract class TimelineComics : KeiSource() {
                         SChapter.create().apply {
                             url = chapterUrl
                             name = chapterName
-                            chapter_number = chapterNumber
+                            this.chapterNumber = chapterNumber
                         },
                     )
                 }
@@ -265,7 +265,7 @@ abstract class TimelineComics : KeiSource() {
         }
 
         if (individualFileChapters.isNotEmpty()) {
-            return individualFileChapters.sortedByDescending { it.chapter_number }
+            return individualFileChapters.sortedByDescending { it.chapterNumber }
         }
 
         // If no individual file links, parse public folders
@@ -285,14 +285,14 @@ abstract class TimelineComics : KeiSource() {
                         SChapter.create().apply {
                             url = chapterUrl
                             name = cleanName
-                            chapter_number = extractChapterNumber(cleanName, (index + 1).toFloat())
+                            this.chapterNumber = extractChapterNumber(cleanName, (index + 1).toFloat())
                         },
                     )
                 }
             }
         }
 
-        return folderChapters.sortedByDescending { it.chapter_number }
+        return folderChapters.sortedByDescending { it.chapterNumber }
     }
 
     private fun extractChapterNumber(name: String, defaultNum: Float): Float {

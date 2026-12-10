@@ -1,15 +1,15 @@
 package eu.kanade.tachiyomi.extension.en.hentaisco
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
@@ -24,9 +24,9 @@ import kotlin.time.Instant
 
 @Source
 abstract class HentaiSco : KeiSource() {
-    override suspend fun getPopularManga(page: Int): MangasPage = browse(paged("hentai-list", page)) { addQueryParameter("m_orderby", "views") }
+    override suspend fun getPopularMangaList(page: Int): MangasPage = browse(paged("hentai-list", page)) { addQueryParameter("m_orderby", "views") }
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = browse(paged("hentai-list", page)) {}
+    override suspend fun getLatestMangaList(page: Int): MangasPage = browse(paged("hentai-list", page)) {}
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         if (query.isNotBlank()) {
@@ -59,17 +59,17 @@ abstract class HentaiSco : KeiSource() {
         SManga.create().apply {
             url = card.selectFirst("a")!!.absUrl("href").toHttpUrl().pathSegments[1]
             title = card.selectFirst("h3")!!.text()
-            thumbnail_url = card.selectFirst("img")?.absUrl("src")
+            thumbnailUrl = card.selectFirst("img")?.absUrl("src")
         }
     }
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         if (url.host != baseUrl.toHttpUrl().host || url.pathSegments.firstOrNull() != "hentai") return null
         val slug = url.pathSegments.getOrNull(1)?.takeIf(String::isNotEmpty) ?: return null
-        return getMangaUpdate(SManga.create().apply { this.url = slug }, emptyList(), fetchDetails = true, fetchChapters = false).manga
+        return getMangaUpdate(SManga.create().apply { this.url = slug }, emptyList(), fetchDetails = true, fetchChapters = false).manga()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -80,7 +80,7 @@ abstract class HentaiSco : KeiSource() {
 
         manga.apply {
             title = details.selectFirst("h1")!!.text()
-            thumbnail_url = details.selectFirst(".cover-frame img")?.absUrl("src")
+            thumbnailUrl = details.selectFirst(".cover-frame img")?.absUrl("src")
             author = details.select("dt:containsOwn(Author) + dd a").joinToString { it.text() }.ifEmpty { null }
             artist = details.select("dt:containsOwn(Artist) + dd a").joinToString { it.text() }.ifEmpty { null }
             genre = details.select("a[href^=/genre/], a[href^=/tag/]").joinToString { it.text().removePrefix("#") }.ifEmpty { null }
@@ -89,9 +89,9 @@ abstract class HentaiSco : KeiSource() {
                 .ifEmpty { null }
             val info = details.selectFirst("p:has(+ h1)")?.text()?.lowercase().orEmpty()
             status = when {
-                "ongoing" in info -> SManga.ONGOING
-                "completed" in info -> SManga.COMPLETED
-                else -> SManga.UNKNOWN
+                "ongoing" in info -> SManga.Status.ONGOING
+                "completed" in info -> SManga.Status.COMPLETED
+                else -> SManga.Status.UNKNOWN
             }
         }
 
@@ -99,7 +99,7 @@ abstract class HentaiSco : KeiSource() {
             SChapter.create().apply {
                 url = link.absUrl("href").toHttpUrl().pathSegments.drop(1).filter(String::isNotEmpty).joinToString("/")
                 name = link.selectFirst("span")!!.text()
-                date_upload = Instant.tryParse(link.selectFirst("time")?.attr("datetime"))
+                dateUpload = Instant.tryParse(link.selectFirst("time")?.attr("datetime"))
             }
         }
 
@@ -108,7 +108,7 @@ abstract class HentaiSco : KeiSource() {
 
     override val supportsRelatedMangas = true
 
-    override suspend fun fetchRelatedMangaList(manga: SManga): List<SManga> = client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup().mangaList()
+    override suspend fun getRelatedMangaList(manga: SManga): List<SManga> = client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup().mangaList()
 
     // Madara-era entries: a post id with memo["path"], or a "/hentai/<slug>/" url
     private val SManga.slug: String
