@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "GoDa"
-    versionCode = 36
+    versionCode = 37
     contentWarning = ContentWarning.SAFE
     theme = "goda"
 

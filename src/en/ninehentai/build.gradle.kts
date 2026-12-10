@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "NineHentai"
-    versionCode = 2
+    versionCode = 3
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
 
     source {
         lang = "en"
@@ -16,7 +15,6 @@ keiyoushi {
     }
 
     deeplink {
-        host("9hentai.so")
         path("/g/..*")
     }
 }

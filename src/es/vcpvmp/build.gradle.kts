@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "VCPVMP"
-    versionCode = 4
+    versionCode = 5
     contentWarning = ContentWarning.NSFW
     theme = "vercomics"
 
