@@ -630,6 +630,28 @@ class PreservedInfraTest(GitFixture):
             stdout.getvalue(),
         )
 
+    def test_new_upstream_core_file_is_kept(self):
+        self.write("core/src/main/kotlin/Exist.kt", "local\n")
+        self.commit("base")
+        branch = self.git("rev-parse", "--abbrev-ref", "HEAD")
+        self.git("checkout", "-q", "-b", "upstream")
+        self.write("core/src/main/kotlin/Exist.kt", "upstream\n")
+        self.write("core/src/main/kotlin/New.kt", "new api\n")
+        self.commit("upstream")
+        self.git("checkout", "-q", branch)
+        self.git("checkout", "upstream", "--", "core/src/main/kotlin/New.kt")
+
+        import contextlib
+        import io
+
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            sync_upstream.preserve_infra_paths("HEAD", "upstream")
+
+        self.assertEqual(Path("core/src/main/kotlin/Exist.kt").read_text(), "local\n")
+        self.assertEqual(Path("core/src/main/kotlin/New.kt").read_text(), "new api\n")
+        self.assertIn("INFRA_ADDED_KEPT: core/src/main/kotlin/New.kt", stdout.getvalue())
+
 
 class LocalProjectDependencyTest(GitFixture):
     def test_missing_protected_dependency_blocks_sync_before_commit(self):

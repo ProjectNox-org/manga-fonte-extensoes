@@ -1623,6 +1623,11 @@ def preserve_infra_paths(base: str, upstream_ref: str) -> list[str]:
     if existing:
         git("restore", "--source=HEAD", "--staged", "--worktree", "--", *existing)
     for path in added_upstream:
+        # New core files are additive APIs (never overwrite Nox code); keeping
+        # them unblocks upstream extensions that compile against them.
+        if path.startswith("core/"):
+            print(f"INFRA_ADDED_KEPT: {path}")
+            continue
         if Path(path).exists():
             git("rm", "-r", "-f", "--ignore-unmatch", "--quiet", "--", path)
         else:
