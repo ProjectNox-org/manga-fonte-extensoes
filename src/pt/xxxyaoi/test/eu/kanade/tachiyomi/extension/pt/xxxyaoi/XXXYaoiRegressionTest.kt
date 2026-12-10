@@ -15,14 +15,8 @@ import java.io.IOException
 
 class XXXYaoiRegressionTest {
 
-    private fun testChapter(url: String, memo: JsonObject = buildJsonObject {}): SChapter = object : SChapter {
-        override var url: String = url
-        override var name: String = "Cap"
-        override var dateUpload: Long = 0L
-        override var chapterNumber: Float = 1f
-        override var scanlator: String? = null
-        override var memo: JsonObject = memo
-    }
+    private fun testChapter(url: String, memo: JsonObject = buildJsonObject {}): SChapter =
+        SChapter(url = url, name = "Cap", chapterNumber = 1f, dateUpload = 0L, memo = memo)
 
     @Test fun resolvesMemoAndLegacyChapterUrls() {
         val withMemo = testChapter(
