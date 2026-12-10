@@ -64,3 +64,5 @@ abstract class AllPornComic : MadaraNoAjax() {
         .map { Genre(it[0].int, it[1].string, it[3].string.toHttpUrl().encodedPath) }
         .toJsonElement()
 }
+
+// nox-sync rebuild 2026-12-10

@@ -18,3 +18,5 @@ abstract class MangaForFree : Madara() {
         else -> super.chapterListSelector()
     }
 }
+
+// nox-sync rebuild 2026-12-10

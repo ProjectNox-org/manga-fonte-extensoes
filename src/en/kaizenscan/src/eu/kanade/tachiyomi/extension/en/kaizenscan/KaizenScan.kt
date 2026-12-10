@@ -5,3 +5,5 @@ import keiyoushi.annotation.Source
 
 @Source
 abstract class KaizenScan : KeyoappV2()
+
+// nox-sync rebuild 2026-12-10

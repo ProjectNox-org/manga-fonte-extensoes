@@ -225,3 +225,5 @@ internal class ReaderInterceptor(
         private val IMAGE_TYPES = listOf("", "image/avif", "image/gif", "image/jpeg", "image/png", "image/webp")
     }
 }
+
+// nox-sync rebuild 2026-12-10

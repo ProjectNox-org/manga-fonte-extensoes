@@ -14,3 +14,5 @@ abstract class YaoiFlix : Madara() {
 
     override fun OkHttpClient.Builder.configureClient() = rateLimit(3) { !it.encodedPath.startsWith("/wp-content/uploads/") }
 }
+
+// nox-sync rebuild 2026-12-10

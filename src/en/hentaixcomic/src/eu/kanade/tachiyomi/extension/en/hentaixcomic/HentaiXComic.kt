@@ -10,3 +10,5 @@ abstract class HentaiXComic : MadaraNoAjax() {
     override val chapterDateFormat = DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.US)
     override val chapterMode = ChapterMode.MangaAjax
 }
+
+// nox-sync rebuild 2026-12-10

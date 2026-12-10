@@ -47,3 +47,5 @@ abstract class ManhwaToon : Madara() {
         private val IMAGE_RETRY_DELAYS = listOf(2.seconds, 5.seconds, 12.seconds, 25.seconds).map { it.inWholeMilliseconds }
     }
 }
+
+// nox-sync rebuild 2026-12-10

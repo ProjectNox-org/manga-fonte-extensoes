@@ -11,3 +11,5 @@ abstract class InventarioOculto : MadaraNoAjax() {
     override val chapterMode = ChapterMode.MangaAjax
     override val chapterDateFormat = DateTimeFormatter.ofPattern("dd MMMM, yyyy", Locale("es"))
 }
+
+// nox-sync rebuild 2026-12-10

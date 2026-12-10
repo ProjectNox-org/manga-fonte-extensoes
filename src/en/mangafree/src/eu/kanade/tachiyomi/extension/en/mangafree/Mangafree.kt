@@ -8,3 +8,5 @@ abstract class Mangafree : Madara() {
     override val chapterMode = ChapterMode.MangaAjax
     override val ajaxTemplate = "wp-manga/content/content-archive"
 }
+
+// nox-sync rebuild 2026-12-10
