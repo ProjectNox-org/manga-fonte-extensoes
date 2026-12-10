@@ -1,7 +1,11 @@
 package eu.kanade.tachiyomi.extension.pt.blitztoons
 
+import android.util.Log
 import keiyoushi.network.call
 import keiyoushi.source.model.Page
+import keiyoushi.utils.runWebView
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
