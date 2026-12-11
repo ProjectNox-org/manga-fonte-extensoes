@@ -1,5 +1,14 @@
 {
   "themes": {
+    "aesir": {
+      "patch_base": "63529618ed3ade0065a03adca950abb17e1c51f6",
+      "reason": "incompatible dependent selector: src/id/kaguya",
+      "units": [
+        "src/id/kaguya",
+        "src/id/kumopoi"
+      ],
+      "upstream_ref": "6df3b86585efa323fef6679f447a50a80dabd267"
+    },
     "aurora": {
       "patch_base": "1dfd0bcf25b48cb5bd42d9191918a29072c67a61",
       "reason": "functional conflict: lib-multisrc/aurora/src/eu/kanade/tachiyomi/multisrc/aurora/Aurora.kt",
@@ -9,7 +18,7 @@
         "src/pt/mangasbrasuka",
         "src/pt/mugiwarasoficial"
       ],
-      "upstream_ref": "63529618ed3ade0065a03adca950abb17e1c51f6"
+      "upstream_ref": "6df3b86585efa323fef6679f447a50a80dabd267"
     },
     "dm5": {
       "patch_base": "36b742c6656364358d0da3b154fbe6173e06580f",
@@ -18,7 +27,16 @@
         "src/zh/dm5",
         "src/zh/jisumanhua"
       ],
-      "upstream_ref": "63529618ed3ade0065a03adca950abb17e1c51f6"
+      "upstream_ref": "6df3b86585efa323fef6679f447a50a80dabd267"
+    },
+    "hentaihand": {
+      "patch_base": "63529618ed3ade0065a03adca950abb17e1c51f6",
+      "reason": "incompatible dependent selector: src/all/hentaihand",
+      "units": [
+        "src/all/hentaihand",
+        "src/all/nhentaicom"
+      ],
+      "upstream_ref": "6df3b86585efa323fef6679f447a50a80dabd267"
     },
     "initmanga": {
       "patch_base": "c0dca8a2a9865bb4a52a089fbd5ca4bdc5ed9948",
@@ -36,7 +54,17 @@
         "src/vi/meosss",
         "src/vi/sangchanhteam"
       ],
-      "upstream_ref": "63529618ed3ade0065a03adca950abb17e1c51f6"
+      "upstream_ref": "6df3b86585efa323fef6679f447a50a80dabd267"
+    },
+    "kemono": {
+      "patch_base": "63529618ed3ade0065a03adca950abb17e1c51f6",
+      "reason": "incompatible dependent selector: src/all/coomer",
+      "units": [
+        "src/all/coomer",
+        "src/all/kemono",
+        "src/all/pawchive"
+      ],
+      "upstream_ref": "6df3b86585efa323fef6679f447a50a80dabd267"
     },
     "keyoapp": {
       "patch_base": "c0dca8a2a9865bb4a52a089fbd5ca4bdc5ed9948",
@@ -59,7 +87,7 @@
         "src/en/timelesstoons",
         "src/en/writerscans"
       ],
-      "upstream_ref": "63529618ed3ade0065a03adca950abb17e1c51f6"
+      "upstream_ref": "6df3b86585efa323fef6679f447a50a80dabd267"
     },
     "madara": {
       "patch_base": "8d597e1bdbb0d9d961d941128703eaeb4bc8d1e3",
@@ -311,7 +339,7 @@
         "src/vi/truyentuoitho",
         "src/zh/bakamh"
       ],
-      "upstream_ref": "63529618ed3ade0065a03adca950abb17e1c51f6"
+      "upstream_ref": "6df3b86585efa323fef6679f447a50a80dabd267"
     },
     "mangak": {
       "patch_base": "36b742c6656364358d0da3b154fbe6173e06580f",
@@ -321,7 +349,7 @@
         "src/en/mangabuddy",
         "src/en/toonilyme"
       ],
-      "upstream_ref": "63529618ed3ade0065a03adca950abb17e1c51f6"
+      "upstream_ref": "6df3b86585efa323fef6679f447a50a80dabd267"
     },
     "mangotheme": {
       "patch_base": "c0dca8a2a9865bb4a52a089fbd5ca4bdc5ed9948",
@@ -330,7 +358,7 @@
         "src/pt/bladetoons",
         "src/pt/imperiodabritannia"
       ],
-      "upstream_ref": "63529618ed3ade0065a03adca950abb17e1c51f6"
+      "upstream_ref": "6df3b86585efa323fef6679f447a50a80dabd267"
     },
     "vinetheme": {
       "patch_base": "36b742c6656364358d0da3b154fbe6173e06580f",
@@ -343,7 +371,63 @@
         "src/en/noveldex",
         "src/en/valirscans"
       ],
-      "upstream_ref": "63529618ed3ade0065a03adca950abb17e1c51f6"
+      "upstream_ref": "6df3b86585efa323fef6679f447a50a80dabd267"
+    },
+    "zeistmanga": {
+      "patch_base": "63529618ed3ade0065a03adca950abb17e1c51f6",
+      "reason": "incompatible dependent selector: src/ar/comicverse",
+      "units": [
+        "src/ar/comicverse",
+        "src/ar/lonertranslations",
+        "src/ar/mangaailand",
+        "src/ar/manhatok",
+        "src/ar/murim",
+        "src/ar/reuomanga",
+        "src/ar/xsanomanga",
+        "src/ar/yokai",
+        "src/ar/yurimoonsub",
+        "src/en/murimscan",
+        "src/es/darkroomfansub",
+        "src/es/datgarscanlation",
+        "src/es/hibonblscanlation",
+        "src/es/jentranslation",
+        "src/es/kokkokuteiscankt",
+        "src/id/aarlas",
+        "src/id/inazumanga",
+        "src/id/iniotaku",
+        "src/id/lepoytl",
+        "src/id/lightsaberscanlation",
+        "src/id/ngamenkomik",
+        "src/id/shiyurasub",
+        "src/pt/apenasumafa",
+        "src/pt/duoscans",
+        "src/pt/galaxscanlator",
+        "src/pt/hanmokkuscan",
+        "src/pt/leitorreverse",
+        "src/pt/ler999",
+        "src/pt/osakascan",
+        "src/pt/pinkrosa",
+        "src/pt/temakimangas",
+        "src/pt/traducoesdolipe",
+        "src/pt/yaoifanclub",
+        "src/tr/aesirscans",
+        "src/tr/kazescans",
+        "src/tr/shadowceviri"
+      ],
+      "upstream_ref": "6df3b86585efa323fef6679f447a50a80dabd267"
+    },
+    "zmanga": {
+      "patch_base": "63529618ed3ade0065a03adca950abb17e1c51f6",
+      "reason": "incompatible dependent selector: src/id/crotpedia",
+      "units": [
+        "src/id/crotpedia",
+        "src/id/maidmanga",
+        "src/id/mangapoi",
+        "src/id/shirodoujin",
+        "src/th/oremanga",
+        "src/th/rankermanga"
+      ],
+      "upstream_ref": "6df3b86585efa323fef6679f447a50a80dabd267"
     }
   }
 }

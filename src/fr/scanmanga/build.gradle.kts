@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Scan-Manga"
-    versionCode = 5
+    versionCode = 6
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
 
     source {
         baseUrl = "https://m.scan-manga.com"
