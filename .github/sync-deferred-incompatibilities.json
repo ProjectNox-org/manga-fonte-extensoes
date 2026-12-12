@@ -1,14 +1,14 @@
 {
   "incompatibilities": {
     "src/all/mangaplus": {
-      "attempts": 111,
+      "attempts": 112,
       "cause": "Unresolved reference 'Thumbnail'.",
-      "compilation_evidence": "e: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/mangaplus/src/eu/kanade/tachiyomi/extension/all/mangaplus/Dto.kt:219:9 Unresolved reference 'thumbnail'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/mangaplus/src/eu/kanade/tachiyomi/extension/all/mangaplus/Dto.kt:219:35 Cannot infer type for type parameter 'R'. Specify it explicitly.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/mangaplus/src/eu/kanade/tachiyomi/extension/all/mangaplus/Dto.kt:219:50 Unresolved reference 'Thumbnail'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/webtoons/src/eu/kanade/tachiyomi/extension/all/webtoons/Webtoons.kt:412:63 Unresolved reference 'Thumbnail'.",
+      "compilation_evidence": "e: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/webtoons/src/eu/kanade/tachiyomi/extension/all/webtoons/Webtoons.kt:412:63 Unresolved reference 'Thumbnail'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/mangaplus/src/eu/kanade/tachiyomi/extension/all/mangaplus/Dto.kt:219:9 Unresolved reference 'thumbnail'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/mangaplus/src/eu/kanade/tachiyomi/extension/all/mangaplus/Dto.kt:219:35 Cannot infer type for type parameter 'R'. Specify it explicitly.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/mangaplus/src/eu/kanade/tachiyomi/extension/all/mangaplus/Dto.kt:219:50 Unresolved reference 'Thumbnail'.",
       "dependencies": [
         ":core"
       ],
       "incompatibility_type": "API_SIGNATURE_MISMATCH",
-      "last_attempt_at": "2026-12-12T00:57:55.333679+00:00",
+      "last_attempt_at": "2026-12-12T01:08:20.286193+00:00",
       "last_functional_version": {
         "android_code": 106070,
         "lib": "1.6",
@@ -16,19 +16,19 @@
         "raw": 70
       },
       "module": "src/all/mangaplus",
-      "next_attempt_at": "2026-12-12T01:12:55.333696+00:00",
+      "next_attempt_at": "2026-12-12T01:23:20.286210+00:00",
       "recovery_state": "DEFERRED_INCOMPATIBLE",
       "upstream_commit": "845bdcac2c"
     },
     "src/all/webtoons": {
-      "attempts": 111,
+      "attempts": 112,
       "cause": "Unresolved reference 'Thumbnail'.",
-      "compilation_evidence": "e: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/mangaplus/src/eu/kanade/tachiyomi/extension/all/mangaplus/Dto.kt:219:50 Unresolved reference 'Thumbnail'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/webtoons/src/eu/kanade/tachiyomi/extension/all/webtoons/Webtoons.kt:412:17 Unresolved reference 'thumbnail'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/webtoons/src/eu/kanade/tachiyomi/extension/all/webtoons/Webtoons.kt:412:48 Cannot infer type for type parameter 'R'. Specify it explicitly.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/webtoons/src/eu/kanade/tachiyomi/extension/all/webtoons/Webtoons.kt:412:63 Unresolved reference 'Thumbnail'.",
+      "compilation_evidence": "e: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/webtoons/src/eu/kanade/tachiyomi/extension/all/webtoons/Webtoons.kt:412:17 Unresolved reference 'thumbnail'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/webtoons/src/eu/kanade/tachiyomi/extension/all/webtoons/Webtoons.kt:412:48 Cannot infer type for type parameter 'R'. Specify it explicitly.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/webtoons/src/eu/kanade/tachiyomi/extension/all/webtoons/Webtoons.kt:412:63 Unresolved reference 'Thumbnail'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/mangaplus/src/eu/kanade/tachiyomi/extension/all/mangaplus/Dto.kt:219:50 Unresolved reference 'Thumbnail'.",
       "dependencies": [
         ":core"
       ],
       "incompatibility_type": "API_SIGNATURE_MISMATCH",
-      "last_attempt_at": "2026-12-12T00:57:54.932724+00:00",
+      "last_attempt_at": "2026-12-12T01:08:19.609740+00:00",
       "last_functional_version": {
         "android_code": 106006,
         "lib": "1.6",
@@ -36,7 +36,7 @@
         "raw": 6
       },
       "module": "src/all/webtoons",
-      "next_attempt_at": "2026-12-12T01:12:54.932752+00:00",
+      "next_attempt_at": "2026-12-12T01:23:19.609764+00:00",
       "recovery_state": "DEFERRED_INCOMPATIBLE",
       "upstream_commit": "845bdcac2c"
     },
