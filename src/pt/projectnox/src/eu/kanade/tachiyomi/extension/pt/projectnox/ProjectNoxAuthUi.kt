@@ -1,0 +1,856 @@
+package eu.kanade.tachiyomi.extension.pt.projectnox
+
+import android.app.AlertDialog
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.text.InputType
+import android.text.method.HideReturnsTransformationMethod
+import android.text.method.PasswordTransformationMethod
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.NumberFormat
+import java.util.Locale
+
+class ProjectNoxAuthUi(
+    private val baseUrl: String,
+    private val loadSession: () -> NoxStoredSession?,
+    private val loginWithCredentials: suspend (identifier: String, password: String, totpCode: String?) -> LoginResult,
+    private val requestPasswordRecovery: suspend (identifier: String) -> Result<String>,
+    private val refreshProfile: suspend () -> Result<NoxStoredSession>,
+    private val fetchRanking: suspend () -> Result<NoxRankingResponseDto>,
+    private val fetchImageBytes: suspend (url: String) -> ByteArray?,
+    private val logout: suspend () -> Unit,
+    private val onAuthStateChanged: () -> Unit,
+) {
+    sealed class LoginResult {
+        class Success(val session: NoxStoredSession) : LoginResult()
+        class RequiresTwoFactor(val message: String) : LoginResult()
+        class Error(val message: String) : LoginResult()
+    }
+
+    private val numberFormat = NumberFormat.getIntegerInstance(Locale.forLanguageTag("pt-BR"))
+
+    fun showDirectLoginDialog(context: Context) {
+        val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+        val root = createDarkContainer(context)
+
+        val brandRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(context, 12))
+        }
+        val logoDrawable = listOf(
+            "eu.kanade.tachiyomi.extension.pt.projectnox",
+            "eu.kanade.tachiyomi.extension.pt.projectnox.debug",
+        ).firstNotNullOfOrNull { pkg ->
+            runCatching { context.packageManager.getApplicationIcon(pkg) }.getOrNull()
+        }
+        if (logoDrawable != null) {
+            val logoView = ImageView(context).apply {
+                setImageDrawable(logoDrawable)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = "Project Nox"
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                layoutParams = LinearLayout.LayoutParams(dp(context, 42), dp(context, 42)).apply {
+                    marginEnd = dp(context, 12)
+                }
+            }
+            brandRow.addView(logoView)
+        }
+        val titleCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        titleCol.addView(
+            createSectionHeader(context, "PROJECT NOX", "#8B5CF6").apply {
+                setPadding(0, 0, 0, dp(context, 2))
+            },
+        )
+        titleCol.addView(
+            createBodyText(
+                context,
+                "Entre com seu e-mail ou @usuário e senha",
+                "#D1D5DB",
+                13f,
+            ),
+        )
+        brandRow.addView(titleCol)
+        root.addView(brandRow)
+
+        fun styleField(edit: EditText) {
+            edit.setTextColor(Color.parseColor("#F9FAFB"))
+            edit.setHintTextColor(Color.parseColor("#6B7280"))
+            edit.setSingleLine(true)
+            edit.setPadding(dp(context, 12), dp(context, 11), dp(context, 12), dp(context, 11))
+            edit.background = GradientDrawable().apply {
+                setColor(Color.parseColor("#11111F"))
+                setStroke(dp(context, 1), Color.parseColor("#4C1D95"))
+                cornerRadius = dp(context, 8).toFloat()
+            }
+        }
+
+        val identifierInput = EditText(context).apply {
+            hint = "E-mail ou @usuário"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            styleField(this)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+
+        val passwordRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#11111F"))
+                setStroke(dp(context, 1), Color.parseColor("#4C1D95"))
+                cornerRadius = dp(context, 8).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(context, 10)
+            }
+        }
+
+        var passwordVisible = false
+        val passwordInput = EditText(context).apply {
+            hint = "Senha"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            transformationMethod = PasswordTransformationMethod.getInstance()
+            setTextColor(Color.parseColor("#F9FAFB"))
+            setHintTextColor(Color.parseColor("#6B7280"))
+            setSingleLine(true)
+            background = null
+            setPadding(dp(context, 12), dp(context, 11), dp(context, 6), dp(context, 11))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val togglePasswordBtn = TextView(context).apply {
+            text = "Mostrar"
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#C4B5FD"))
+            contentDescription = "Mostrar ou ocultar senha"
+            setPadding(dp(context, 10), dp(context, 10), dp(context, 12), dp(context, 10))
+            setOnClickListener {
+                passwordVisible = !passwordVisible
+                passwordInput.transformationMethod = if (passwordVisible) {
+                    HideReturnsTransformationMethod.getInstance()
+                } else {
+                    PasswordTransformationMethod.getInstance()
+                }
+                passwordInput.setSelection(passwordInput.text?.length ?: 0)
+                text = if (passwordVisible) "Ocultar" else "Mostrar"
+            }
+        }
+        passwordRow.addView(passwordInput)
+        passwordRow.addView(togglePasswordBtn)
+
+        val totpInput = EditText(context).apply {
+            hint = "Código 2FA (6 dígitos ou código de recuperação)"
+            inputType = InputType.TYPE_CLASS_TEXT
+            styleField(this)
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(context, 10)
+            }
+        }
+
+        val statusText = createBodyText(context, "", "#FCA5A5", 12f).apply {
+            visibility = View.GONE
+            setPadding(0, dp(context, 8), 0, dp(context, 2))
+        }
+
+        val loadingBar = ProgressBar(context).apply {
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                dp(context, 26),
+                dp(context, 26),
+            ).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = dp(context, 8)
+            }
+        }
+
+        val loginBtn = createActionButton(context, "Entrar", "#7C3AED", "#FFFFFF").apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(context, 14)
+            }
+        }
+
+        val recoverBtn = createActionButton(context, "Esqueci minha senha", "#1F2937", "#C4B5FD").apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(context, 8)
+            }
+        }
+
+        val webRecoverBtn = createActionButton(context, "Abrir recuperação no site", "#141423", "#9CA3AF").apply {
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(context, 6)
+            }
+        }
+
+        root.addView(identifierInput)
+        root.addView(passwordRow)
+        root.addView(totpInput)
+        root.addView(statusText)
+        root.addView(loadingBar)
+        root.addView(loginBtn)
+        root.addView(recoverBtn)
+        root.addView(webRecoverBtn)
+
+        val dialog = AlertDialog.Builder(context)
+            .setView(wrapScroll(context, root))
+            .setNegativeButton("Cancelar", null)
+            .create()
+
+        dialog.setOnDismissListener { scope.cancel() }
+
+        fun setBusy(busy: Boolean) {
+            loginBtn.isEnabled = !busy
+            recoverBtn.isEnabled = !busy
+            identifierInput.isEnabled = !busy
+            passwordInput.isEnabled = !busy
+            totpInput.isEnabled = !busy
+            loadingBar.visibility = if (busy) View.VISIBLE else View.GONE
+        }
+
+        loginBtn.setOnClickListener {
+            val identifier = identifierInput.text?.toString()?.trim().orEmpty()
+            val password = passwordInput.text?.toString().orEmpty()
+            val totp = totpInput.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+
+            if (identifier.isEmpty()) {
+                statusText.text = "Informe seu e-mail ou @usuário."
+                statusText.setTextColor(Color.parseColor("#FCA5A5"))
+                statusText.visibility = View.VISIBLE
+                return@setOnClickListener
+            }
+            if (password.isEmpty()) {
+                statusText.text = "Informe sua senha."
+                statusText.setTextColor(Color.parseColor("#FCA5A5"))
+                statusText.visibility = View.VISIBLE
+                return@setOnClickListener
+            }
+            if (totpInput.visibility == View.VISIBLE && totp == null) {
+                statusText.text = "Informe o código 2FA para concluir o login."
+                statusText.setTextColor(Color.parseColor("#FCA5A5"))
+                statusText.visibility = View.VISIBLE
+                return@setOnClickListener
+            }
+
+            setBusy(true)
+            statusText.text = "Entrando na sua conta..."
+            statusText.setTextColor(Color.parseColor("#C4B5FD"))
+            statusText.visibility = View.VISIBLE
+
+            scope.launch {
+                val res = withContext(Dispatchers.IO) { loginWithCredentials(identifier, password, totp) }
+                if (!isActive) return@launch
+                setBusy(false)
+                when (res) {
+                    is LoginResult.Success -> {
+                        onAuthStateChanged()
+                        Toast.makeText(
+                            context,
+                            "Bem-vindo, ${res.session.displayName.ifBlank { res.session.username }}!",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                        dialog.dismiss()
+                    }
+                    is LoginResult.RequiresTwoFactor -> {
+                        totpInput.visibility = View.VISIBLE
+                        totpInput.requestFocus()
+                        statusText.text = res.message
+                        statusText.setTextColor(Color.parseColor("#FDE68A"))
+                        statusText.visibility = View.VISIBLE
+                    }
+                    is LoginResult.Error -> {
+                        statusText.text = res.message
+                        statusText.setTextColor(Color.parseColor("#FCA5A5"))
+                        statusText.visibility = View.VISIBLE
+                    }
+                }
+            }
+        }
+
+        recoverBtn.setOnClickListener {
+            val identifier = identifierInput.text?.toString()?.trim().orEmpty()
+            if (identifier.isEmpty()) {
+                webRecoverBtn.visibility = View.VISIBLE
+                statusText.text = "Digite seu e-mail ou @usuário acima para enviar a recuperação, ou abra o site."
+                statusText.setTextColor(Color.parseColor("#FDE68A"))
+                statusText.visibility = View.VISIBLE
+                identifierInput.requestFocus()
+                return@setOnClickListener
+            }
+
+            setBusy(true)
+            statusText.text = "Enviando instruções de recuperação..."
+            statusText.setTextColor(Color.parseColor("#C4B5FD"))
+            statusText.visibility = View.VISIBLE
+
+            scope.launch {
+                val res = withContext(Dispatchers.IO) { requestPasswordRecovery(identifier) }
+                if (!isActive) return@launch
+                setBusy(false)
+                res.onSuccess { msg ->
+                    webRecoverBtn.visibility = View.VISIBLE
+                    statusText.text = msg
+                    statusText.setTextColor(Color.parseColor("#86EFAC"))
+                    statusText.visibility = View.VISIBLE
+                }.onFailure { err ->
+                    webRecoverBtn.visibility = View.VISIBLE
+                    statusText.text = err.message ?: "Não foi possível solicitar recuperação agora."
+                    statusText.setTextColor(Color.parseColor("#FCA5A5"))
+                    statusText.visibility = View.VISIBLE
+                }
+            }
+        }
+
+        webRecoverBtn.setOnClickListener {
+            runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$baseUrl/recuperar")))
+            }.onFailure {
+                Toast.makeText(context, "Não foi possível abrir o navegador.", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        dialog.show()
+    }
+
+    fun showRecoverPasswordDialog(context: Context) {
+        val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+        val root = createDarkContainer(context)
+        root.addView(createSectionHeader(context, "RECUPERAR SENHA · PROJECT NOX", "#8B5CF6"))
+        root.addView(
+            createBodyText(
+                context,
+                "Informe seu e-mail ou @usuário cadastrado. Enviaremos o link para redefinir sua senha com segurança.",
+                "#D1D5DB",
+                13f,
+            ),
+        )
+
+        val input = EditText(context).apply {
+            hint = "E-mail ou @usuário"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            setTextColor(Color.parseColor("#F9FAFB"))
+            setHintTextColor(Color.parseColor("#6B7280"))
+            setSingleLine(true)
+            setPadding(dp(context, 12), dp(context, 11), dp(context, 12), dp(context, 11))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#11111F"))
+                setStroke(dp(context, 1), Color.parseColor("#4C1D95"))
+                cornerRadius = dp(context, 8).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(context, 12)
+            }
+        }
+
+        val statusText = createBodyText(context, "", "#FCA5A5", 12f).apply {
+            visibility = View.GONE
+            setPadding(0, dp(context, 8), 0, dp(context, 2))
+        }
+
+        val openSiteBtn = createActionButton(context, "Abrir projectnox.org/recuperar", "#1F2937", "#E5E7EB").apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(context, 10)
+            }
+        }
+
+        root.addView(input)
+        root.addView(statusText)
+        root.addView(openSiteBtn)
+
+        val dialog = AlertDialog.Builder(context)
+            .setView(wrapScroll(context, root))
+            .setPositiveButton("Enviar e-mail", null)
+            .setNegativeButton("Fechar", null)
+            .create()
+
+        openSiteBtn.setOnClickListener {
+            runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$baseUrl/recuperar")))
+            }
+        }
+
+        dialog.setOnDismissListener { scope.cancel() }
+        dialog.show()
+
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+            val identifier = input.text?.toString()?.trim().orEmpty()
+            if (identifier.isEmpty()) {
+                statusText.text = "Informe seu e-mail ou @usuário."
+                statusText.setTextColor(Color.parseColor("#FCA5A5"))
+                statusText.visibility = View.VISIBLE
+                return@setOnClickListener
+            }
+            statusText.text = "Enviando..."
+            statusText.setTextColor(Color.parseColor("#C4B5FD"))
+            statusText.visibility = View.VISIBLE
+
+            scope.launch {
+                val res = withContext(Dispatchers.IO) { requestPasswordRecovery(identifier) }
+                if (!isActive) return@launch
+                res.onSuccess { msg ->
+                    statusText.text = msg
+                    statusText.setTextColor(Color.parseColor("#86EFAC"))
+                }.onFailure { err ->
+                    statusText.text = err.message ?: "Erro ao solicitar recuperação."
+                    statusText.setTextColor(Color.parseColor("#FCA5A5"))
+                }
+            }
+        }
+    }
+
+    fun showProfileDialog(context: Context) {
+        val current = loadSession()
+        if (current == null) {
+            showDirectLoginDialog(context)
+            return
+        }
+
+        val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+        val root = createDarkContainer(context)
+        val statusLabel = createBodyText(context, "Sincronizando perfil...", "#A78BFA", 12f)
+
+        val bannerView = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(context, 108),
+            ).apply {
+                bottomMargin = dp(context, 10)
+            }
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#2E1065"), Color.parseColor("#0F172A")),
+            ).apply {
+                cornerRadius = dp(context, 12).toFloat()
+            }
+            clipToOutline = true
+        }
+
+        val identityRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = dp(context, 12)
+            }
+        }
+
+        val avatarView = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            val size = dp(context, 64)
+            layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                marginEnd = dp(context, 12)
+            }
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#1E1B4B"))
+                setStroke(dp(context, 2), parseFrameColor(current.frameCss))
+            }
+            setImageBitmap(createInitialAvatarBitmap(current.displayName.ifBlank { current.username }, size))
+        }
+
+        val nameCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val displayTitle = TextView(context).apply {
+            text = current.displayName.ifBlank { current.username }
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#F9FAFB"))
+        }
+        val subtitleView = TextView(context).apply {
+            text = buildSubtitle(current)
+            textSize = 13f
+            setTextColor(Color.parseColor("#C4B5FD"))
+        }
+        nameCol.addView(displayTitle)
+        nameCol.addView(subtitleView)
+        identityRow.addView(avatarView)
+        identityRow.addView(nameCol)
+
+        val xpTitle = createBodyText(context, formatLevelLine(current), "#E9D5FF", 14f)
+        val xpBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = current.progressPercent.coerceIn(0, 100)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(context, 10),
+            ).apply {
+                topMargin = dp(context, 6)
+                bottomMargin = dp(context, 8)
+            }
+        }
+        val rankLine = createBodyText(context, formatRankLine(current), "#D1D5DB", 13f)
+        val detailsBox = createBodyText(context, "", "#9CA3AF", 12f)
+
+        val actionsRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(context, 14)
+            }
+        }
+        val openProfileBtn = createActionButton(context, "Ver perfil", "#7C3AED", "#FFFFFF").apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(context, 8)
+            }
+        }
+        val rankingBtn = createActionButton(context, "Ranking", "#1F2937", "#E5E7EB").apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        actionsRow.addView(openProfileBtn)
+        actionsRow.addView(rankingBtn)
+
+        root.addView(createSectionHeader(context, "PROJECT NOX · MINHA CONTA", "#8B5CF6"))
+        root.addView(bannerView)
+        root.addView(identityRow)
+        root.addView(xpTitle)
+        root.addView(xpBar)
+        root.addView(rankLine)
+        root.addView(detailsBox)
+        root.addView(statusLabel)
+        root.addView(actionsRow)
+
+        val dialog = AlertDialog.Builder(context)
+            .setView(wrapScroll(context, root))
+            .setPositiveButton("Fechar", null)
+            .setNeutralButton("Desconectar") { _, _ ->
+                val appContext = context.applicationContext
+                CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+                    logout()
+                    withContext(Dispatchers.Main) {
+                        onAuthStateChanged()
+                        Toast.makeText(appContext, "Conta Project Nox desconectada.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .create()
+
+        openProfileBtn.setOnClickListener {
+            val userSlug = loadSession()?.username?.takeIf { it.isNotBlank() } ?: current.username
+            val url = if (userSlug.isNotBlank()) "$baseUrl/u/$userSlug" else "$baseUrl/perfil"
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        }
+        rankingBtn.setOnClickListener {
+            dialog.dismiss()
+            showRankingDialog(context)
+        }
+
+        dialog.setOnDismissListener { scope.cancel() }
+        dialog.show()
+
+        scope.launch {
+            val profileResult = withContext(Dispatchers.IO) { refreshProfile() }
+            if (!isActive) return@launch
+            profileResult.onSuccess { fresh ->
+                onAuthStateChanged()
+                displayTitle.text = fresh.displayName.ifBlank { fresh.username }
+                subtitleView.text = buildSubtitle(fresh)
+                xpTitle.text = formatLevelLine(fresh)
+                xpBar.progress = fresh.progressPercent.coerceIn(0, 100)
+                rankLine.text = formatRankLine(fresh)
+                detailsBox.text = buildString {
+                    append("Conquistas: ${fresh.unlockedAchievements}/${fresh.totalAchievements}")
+                    append(" · Conteúdo +18: ")
+                    append(if (fresh.adultEligible) "Elegível" else "Restrito")
+                    if (fresh.frameName.isNotBlank()) {
+                        append("\nMoldura: ${fresh.frameName}")
+                    }
+                }
+                avatarView.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor("#1E1B4B"))
+                    setStroke(dp(context, 2), parseFrameColor(fresh.frameCss))
+                }
+                statusLabel.text = "Sincronizado com projectnox.org"
+
+                if (fresh.avatarUrl.isNotBlank()) {
+                    launch {
+                        val circled = withContext(Dispatchers.IO) {
+                            fetchImageBytes(fresh.avatarUrl)?.let { decodeCircleBitmap(it) }
+                        }
+                        if (isActive && circled != null) {
+                            avatarView.setImageBitmap(circled)
+                        }
+                    }
+                }
+                if (fresh.bannerUrl.isNotBlank()) {
+                    launch {
+                        val bannerBmp = withContext(Dispatchers.IO) {
+                            fetchImageBytes(fresh.bannerUrl)?.let { decodeSampledBitmap(it, 1080, 420) }
+                        }
+                        if (isActive && bannerBmp != null) {
+                            bannerView.setImageBitmap(bannerBmp)
+                        }
+                    }
+                }
+            }.onFailure { err ->
+                statusLabel.text = err.message ?: "Usando dados em cache local."
+                statusLabel.setTextColor(Color.parseColor("#FCA5A5"))
+            }
+        }
+    }
+
+    fun showRankingDialog(context: Context) {
+        val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+        val root = createDarkContainer(context)
+        val header = createSectionHeader(context, "PROJECT NOX · RANKING DA TEMPORADA", "#8B5CF6")
+        val statusText = createBodyText(context, "Carregando classificação oficial...", "#D1D5DB")
+        val listBox = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        root.addView(header)
+        root.addView(statusText)
+        root.addView(listBox)
+
+        val dialog = AlertDialog.Builder(context)
+            .setView(wrapScroll(context, root))
+            .setPositiveButton("Fechar", null)
+            .create()
+
+        dialog.setOnDismissListener { scope.cancel() }
+        dialog.show()
+
+        scope.launch {
+            val res = withContext(Dispatchers.IO) { fetchRanking() }
+            if (!isActive) return@launch
+            res.onFailure { err ->
+                statusText.text = err.message ?: "Não foi possível carregar o ranking."
+                statusText.setTextColor(Color.parseColor("#FCA5A5"))
+            }.onSuccess { data ->
+                val seasonName = data.season?.name?.takeIf { it.isNotBlank() } ?: "Temporada Atual"
+                statusText.text = buildString {
+                    append("$seasonName · ${numberFormat.format(data.totalMembers)} leitores")
+                    data.me?.let {
+                        append("\nSua posição: #${it.rank} · Nível ${it.level} · ${numberFormat.format(it.seasonXp)} XP")
+                    }
+                }
+                listBox.removeAllViews()
+                for (entry in data.members.take(25)) {
+                    val row = createBodyText(
+                        context,
+                        "#${entry.rank}  ${entry.displayName.ifBlank { entry.username }}  —  Nv.${entry.level} (${numberFormat.format(entry.seasonXp)} XP)",
+                        if (entry.rank <= 3) "#FDE68A" else "#E5E7EB",
+                        13f,
+                    ).apply {
+                        setPadding(0, dp(context, 4), 0, dp(context, 4))
+                    }
+                    listBox.addView(row)
+                }
+                if (data.members.isEmpty()) {
+                    listBox.addView(createBodyText(context, "Nenhum leitor ranqueado nesta temporada ainda.", "#9CA3AF", 13f))
+                }
+            }
+        }
+    }
+
+    fun showXpPolicyDialog(context: Context) {
+        val root = createDarkContainer(context)
+        root.addView(createSectionHeader(context, "POLÍTICA ANTIFRAUDE DE XP", "#8B5CF6"))
+        root.addView(
+            createBodyText(
+                context,
+                "• Por segurança e integridade do ranking oficial, o ganho de XP permanece desativado na extensão Mihon.\n\n" +
+                    "• Motivo técnico: a API padrão de extensões do Mihon não distingue abertura real de capítulo de preload automático, download offline ou marcação manual como lido.\n\n" +
+                    "• Seu histórico e progresso continuam disponíveis para sincronização segura sem conceder XP falso ou duplicado.\n\n" +
+                    "• Sessões validadas no navegador e futuramente no aplicativo oficial Nox aplicam cooldown (90s), limite por hora (15 caps) e limite diário (40 caps).",
+                "#D1D5DB",
+                13f,
+            ),
+        )
+
+        AlertDialog.Builder(context)
+            .setView(wrapScroll(context, root))
+            .setPositiveButton("Entendi", null)
+            .show()
+    }
+
+    private fun buildSubtitle(session: NoxStoredSession): String = buildString {
+        append("@${session.username}")
+        if (session.titleName.isNotBlank()) {
+            append(" · ${session.titleName}")
+        }
+    }
+
+    private fun formatLevelLine(session: NoxStoredSession): String {
+        val formattedXp = numberFormat.format(session.seasonXp.coerceAtLeast(session.xp))
+        return "Nível ${session.level} · $formattedXp XP (${session.progressPercent}% para Nv.${session.level + 1})"
+    }
+
+    private fun formatRankLine(session: NoxStoredSession): String = if (session.rankPosition > 0) {
+        "Posição no ranking: #${session.rankPosition}"
+    } else {
+        "Posição no ranking: —"
+    }
+
+    private fun parseFrameColor(raw: String): Int = try {
+        if (raw.startsWith("#")) Color.parseColor(raw) else Color.parseColor("#8B5CF6")
+    } catch (_: Throwable) {
+        Color.parseColor("#8B5CF6")
+    }
+
+    private fun decodeSampledBitmap(bytes: ByteArray, reqWidth: Int, reqHeight: Int): Bitmap? {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, boundsOpts)
+        var sampleSize = 1
+        while (boundsOpts.outWidth / sampleSize > reqWidth * 2 ||
+            boundsOpts.outHeight / sampleSize > reqHeight * 2
+        ) {
+            sampleSize *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize.coerceAtLeast(1)
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+    }
+
+    private fun decodeCircleBitmap(bytes: ByteArray): Bitmap? {
+        val source = decodeSampledBitmap(bytes, 512, 512) ?: return null
+        val size = minOf(source.width, source.height).coerceAtLeast(1)
+        val xOffset = (source.width - size) / 2
+        val yOffset = (source.height - size) / 2
+        val squared = Bitmap.createBitmap(source, xOffset, yOffset, size, size)
+        if (squared != source) source.recycle()
+        val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = BitmapShader(squared, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        }
+        canvas.drawOval(RectF(0f, 0f, size.toFloat(), size.toFloat()), paint)
+        squared.recycle()
+        return output
+    }
+
+    private fun createInitialAvatarBitmap(label: String, pxSize: Int): Bitmap {
+        val size = pxSize.coerceAtLeast(64)
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val initial = label.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "N"
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#E9D5FF")
+            textSize = size * 0.44f
+            typeface = Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.CENTER
+        }
+        val fm = textPaint.fontMetrics
+        val yPos = size / 2f - (fm.ascent + fm.descent) / 2f
+        canvas.drawText(initial, size / 2f, yPos, textPaint)
+        return bmp
+    }
+
+    private fun createDarkContainer(context: Context): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(Color.parseColor("#0B0B14"))
+        setPadding(dp(context, 18), dp(context, 18), dp(context, 18), dp(context, 14))
+    }
+
+    private fun createSectionHeader(context: Context, title: String, accentHex: String): TextView = TextView(context).apply {
+        text = title
+        textSize = 13f
+        typeface = Typeface.DEFAULT_BOLD
+        letterSpacing = 0.08f
+        setTextColor(Color.parseColor(accentHex))
+        setPadding(0, 0, 0, dp(context, 10))
+    }
+
+    private fun createBodyText(
+        context: Context,
+        content: String,
+        colorHex: String,
+        sizeSp: Float = 14f,
+    ): TextView = TextView(context).apply {
+        text = content
+        textSize = sizeSp
+        setTextColor(Color.parseColor(colorHex))
+        setPadding(0, dp(context, 2), 0, dp(context, 2))
+    }
+
+    private fun createActionButton(
+        context: Context,
+        label: String,
+        bgHex: String,
+        fgHex: String,
+    ): Button = Button(context).apply {
+        text = label
+        isAllCaps = false
+        setTextColor(Color.parseColor(fgHex))
+        background = GradientDrawable().apply {
+            setColor(Color.parseColor(bgHex))
+            cornerRadius = dp(context, 10).toFloat()
+        }
+    }
+
+    private fun wrapScroll(context: Context, view: View): ScrollView = ScrollView(context).apply {
+        setBackgroundColor(Color.parseColor("#0B0B14"))
+        addView(view)
+    }
+
+    private fun dp(context: Context, value: Int): Int = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP,
+        value.toFloat(),
+        context.resources.displayMetrics,
+    ).toInt()
+}
