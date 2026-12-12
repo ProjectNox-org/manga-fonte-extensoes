@@ -1,14 +1,14 @@
 {
   "incompatibilities": {
     "src/all/mangaplus": {
-      "attempts": 137,
+      "attempts": 138,
       "cause": "Unresolved reference 'Thumbnail'.",
       "compilation_evidence": "e: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/webtoons/src/eu/kanade/tachiyomi/extension/all/webtoons/Webtoons.kt:412:63 Unresolved reference 'Thumbnail'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/mangaplus/src/eu/kanade/tachiyomi/extension/all/mangaplus/Dto.kt:219:9 Unresolved reference 'thumbnail'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/mangaplus/src/eu/kanade/tachiyomi/extension/all/mangaplus/Dto.kt:219:35 Cannot infer type for type parameter 'R'. Specify it explicitly.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/mangaplus/src/eu/kanade/tachiyomi/extension/all/mangaplus/Dto.kt:219:50 Unresolved reference 'Thumbnail'.",
       "dependencies": [
         ":core"
       ],
       "incompatibility_type": "API_SIGNATURE_MISMATCH",
-      "last_attempt_at": "2026-12-12T05:24:16.408508+00:00",
+      "last_attempt_at": "2026-12-12T05:35:14.209871+00:00",
       "last_functional_version": {
         "android_code": 106070,
         "lib": "1.6",
@@ -16,19 +16,19 @@
         "raw": 70
       },
       "module": "src/all/mangaplus",
-      "next_attempt_at": "2026-12-12T05:39:16.408524+00:00",
+      "next_attempt_at": "2026-12-12T05:50:14.209883+00:00",
       "recovery_state": "DEFERRED_INCOMPATIBLE",
       "upstream_commit": "845bdcac2c"
     },
     "src/all/webtoons": {
-      "attempts": 137,
+      "attempts": 138,
       "cause": "Unresolved reference 'Thumbnail'.",
       "compilation_evidence": "e: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/webtoons/src/eu/kanade/tachiyomi/extension/all/webtoons/Webtoons.kt:412:17 Unresolved reference 'thumbnail'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/webtoons/src/eu/kanade/tachiyomi/extension/all/webtoons/Webtoons.kt:412:48 Cannot infer type for type parameter 'R'. Specify it explicitly.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/webtoons/src/eu/kanade/tachiyomi/extension/all/webtoons/Webtoons.kt:412:63 Unresolved reference 'Thumbnail'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/all/mangaplus/src/eu/kanade/tachiyomi/extension/all/mangaplus/Dto.kt:219:50 Unresolved reference 'Thumbnail'.",
       "dependencies": [
         ":core"
       ],
       "incompatibility_type": "API_SIGNATURE_MISMATCH",
-      "last_attempt_at": "2026-12-12T05:24:15.931973+00:00",
+      "last_attempt_at": "2026-12-12T05:35:13.456895+00:00",
       "last_functional_version": {
         "android_code": 106006,
         "lib": "1.6",
@@ -36,7 +36,7 @@
         "raw": 6
       },
       "module": "src/all/webtoons",
-      "next_attempt_at": "2026-12-12T05:39:15.931996+00:00",
+      "next_attempt_at": "2026-12-12T05:50:13.456921+00:00",
       "recovery_state": "DEFERRED_INCOMPATIBLE",
       "upstream_commit": "845bdcac2c"
     },
