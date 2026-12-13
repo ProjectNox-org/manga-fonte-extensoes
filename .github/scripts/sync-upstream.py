@@ -1661,7 +1661,7 @@ def _follows_upstream(path: str) -> bool:
     return path.startswith(CORE_UPSTREAM_PREFIXES + ("compiler/", "common/"))
 
 
-UPSTREAM_OWNED_FILES = ("core/build.gradle.kts",)
+UPSTREAM_OWNED_FILES = ("core/build.gradle.kts", "stub")
 
 
 def reconcile_upstream_owned_files(upstream_ref: str) -> None:

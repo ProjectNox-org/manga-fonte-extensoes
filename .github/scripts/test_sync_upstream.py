@@ -630,16 +630,19 @@ class PreservedInfraTest(GitFixture):
 
     def test_reconcile_applies_upstream_owned_core_build(self):
         self.write("core/build.gradle.kts", "nox artifact\n")
+        self.write("stub/src/Model.kt", "old api\n")
         self.commit("base")
         branch = self.git("rev-parse", "--abbrev-ref", "HEAD")
         self.git("checkout", "-q", "-b", "upstream")
-        self.write("core/build.gradle.kts", "project(\":stub\")\n")
+        self.write("core/build.gradle.kts", 'project(":stub")\n')
+        self.write("stub/src/Model.kt", "new api\n")
         self.commit("upstream build")
         self.git("checkout", "-q", branch)
 
         sync_upstream.reconcile_upstream_owned_files("upstream")
 
         self.assertEqual(Path("core/build.gradle.kts").read_text(), 'project(":stub")\n')
+        self.assertEqual(Path("stub/src/Model.kt").read_text(), "new api\n")
 
     def test_new_upstream_core_file_is_kept(self):
         self.write("core/src/main/kotlin/keiyoushi/source/model/Exist.kt", "local\n")
