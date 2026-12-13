@@ -8,7 +8,7 @@
   "last_signature": "64c4ea559488c7a44f823328deb860672f7ccc5dcc54430e118e853df981f848",
   "local_head": "7d86e17ef5ad076e937ed1114cdde6eb080a6cc2",
   "recorded_at": "2026-12-13T22:25:36.881058+00:00",
-  "skip_count": 0,
+  "skip_count": 1,
   "state": "BLOCKED_STRUCTURAL",
   "upstream_head": "f8ef75b49256ddacb56b2595b1e5a5d1de0b4afc"
 }
