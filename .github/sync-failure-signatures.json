@@ -1,13 +1,13 @@
 {
-  "cause": "Build infrastructure validation failed (core): ore help at https://help.gradle.org.\n==============================================================================\n\n2: Task failed with an exception.\n-----------\n* What went wrong:\nExecution failed for task ':core:compileReleaseKotlin' (registered by plugin 'com.android.internal.library').\n> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.btapi.BuildToolsApiCompilationWork\n   > Compilation error. See log for more details\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights from a Build Scan (powered by Develocity).\n> Get more help at https://help.gradle.org.\n==============================================================================\n\nBUILD FAILED in 1m 5s\n",
-  "code_sha": "996a65c97682f7765a04393d6a365390536d9c17",
-  "error_signature": "a98bee64ae25b51445bd3b725180d39eb08cd92977ef9d3063c71c6f8b495a81",
+  "cause": "Build infrastructure validation failed (core): et more help at https://help.gradle.org.\n==============================================================================\n\n2: Task failed with an exception.\n-----------\n* What went wrong:\nExecution failed for task ':core:compileDebugKotlin' (registered by plugin 'com.android.internal.library').\n> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.btapi.BuildToolsApiCompilationWork\n   > Compilation error. See log for more details\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights from a Build Scan (powered by Develocity).\n> Get more help at https://help.gradle.org.\n==============================================================================\n\nBUILD FAILED in 51s\n",
+  "code_sha": "eaf6c6d31f4f15be3e390f47b2ac70ebfd4b9728",
+  "error_signature": "f1caac35ef792d72ebd2712def49dbb94e9e21c4c7a853590c6f770189a6891b",
   "failed_units": [
     "core"
   ],
-  "last_signature": "226117d7d616fb603bf8bb2ac75020883e619057c44f25785402164d6fb39562",
-  "local_head": "996a65c97682f7765a04393d6a365390536d9c17",
-  "recorded_at": "2026-12-13T23:17:35.406111+00:00",
+  "last_signature": "ff146045e00afc190984b6f6352797f378855f8b1d20a3718f34665f1738c2e2",
+  "local_head": "eaf6c6d31f4f15be3e390f47b2ac70ebfd4b9728",
+  "recorded_at": "2026-12-13T23:36:19.594773+00:00",
   "skip_count": 0,
   "state": "BLOCKED_STRUCTURAL",
   "upstream_head": "f8ef75b49256ddacb56b2595b1e5a5d1de0b4afc"
