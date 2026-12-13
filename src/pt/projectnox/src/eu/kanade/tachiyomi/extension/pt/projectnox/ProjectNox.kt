@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.extension.pt.projectnox
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.widget.Toast
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
@@ -277,7 +278,7 @@ abstract class ProjectNox :
             data?.takeIf { it != JsonNull }?.parseAs<NoxTagsResponseDto>()?.tags
         }.getOrNull().orEmpty()
 
-        val adultAllowed = isAdultSettingEnabled() && (vault.loadSession()?.adultEligible == true)
+        val adultAllowed = isAdultSettingEnabled() && isAdultAccountEligible()
         return ProjectNoxFilters.buildFilterList(tags, adultAllowed)
     }
 
@@ -322,7 +323,7 @@ abstract class ProjectNox :
 
         if (res.code == 401 || res.code == 403) {
             res.close()
-            throw Exception("Esta obra (+18) exige conta Project Nox conectada e maior de idade.")
+            throw Exception("Esta obra (+18) exige conta Project Nox conectada e elegível.")
         }
         if (!res.isSuccessful) {
             val code = res.code
@@ -439,14 +440,14 @@ abstract class ProjectNox :
 
         refreshPreferenceSummaries()
 
-        SwitchPreferenceCompat(context).apply {
+        val adultSwitchPref = SwitchPreferenceCompat(context).apply {
             key = PREF_ADULT_ENABLED
             title = "Exibir conteúdo adulto (+18)"
-            summary = "Desativado por padrão. Requer conta Project Nox conectada e maior de idade no servidor."
+            summary = "Desativado por padrão. Requer conta Project Nox conectada (bloqueado para menores de 18 anos)."
             setDefaultValue(false)
-        }.also { screen.addPreference(it) }
+        }
 
-        ListPreference(context).apply {
+        val catalogModePref = ListPreference(context).apply {
             key = PREF_CATALOG_MODE
             title = "Modo de catálogo padrão"
             summary = "%s"
@@ -457,7 +458,77 @@ abstract class ProjectNox :
             )
             entryValues = arrayOf("normal", "adult", "all")
             setDefaultValue("normal")
-        }.also { screen.addPreference(it) }
+        }
+
+        var syncingAdultPrefs = false
+        adultSwitchPref.setOnPreferenceChangeListener { _, newValue ->
+            if (syncingAdultPrefs) return@setOnPreferenceChangeListener true
+            val enable = newValue == true
+            if (enable && !hasConnectedSession()) {
+                Toast.makeText(
+                    context,
+                    "Entre na sua conta Project Nox para habilitar o conteúdo +18.",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                return@setOnPreferenceChangeListener false
+            }
+            if (enable && !isAdultAccountEligible()) {
+                Toast.makeText(
+                    context,
+                    "Conteúdo +18 bloqueado para contas menores de 18 anos.",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                return@setOnPreferenceChangeListener false
+            }
+            syncingAdultPrefs = true
+            try {
+                if (!enable) {
+                    if (catalogModePref.value != "normal") {
+                        catalogModePref.value = "normal"
+                    }
+                } else if (catalogModePref.value == "normal" || catalogModePref.value.isNullOrBlank()) {
+                    catalogModePref.value = "all"
+                }
+            } finally {
+                syncingAdultPrefs = false
+            }
+            true
+        }
+
+        catalogModePref.setOnPreferenceChangeListener { _, newValue ->
+            if (syncingAdultPrefs) return@setOnPreferenceChangeListener true
+            val mode = newValue?.toString() ?: "normal"
+            val wantsAdult = mode == "adult" || mode == "all"
+            if (wantsAdult && !hasConnectedSession()) {
+                Toast.makeText(
+                    context,
+                    "Entre na sua conta Project Nox para habilitar o conteúdo +18.",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                return@setOnPreferenceChangeListener false
+            }
+            if (wantsAdult && !isAdultAccountEligible()) {
+                Toast.makeText(
+                    context,
+                    "Conteúdo +18 bloqueado para contas menores de 18 anos.",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                return@setOnPreferenceChangeListener false
+            }
+            syncingAdultPrefs = true
+            try {
+                val targetChecked = wantsAdult
+                if (adultSwitchPref.isChecked != targetChecked) {
+                    adultSwitchPref.isChecked = targetChecked
+                }
+            } finally {
+                syncingAdultPrefs = false
+            }
+            true
+        }
+
+        screen.addPreference(adultSwitchPref)
+        screen.addPreference(catalogModePref)
 
         SwitchPreferenceCompat(context).apply {
             key = PREF_SYNC_PROGRESS
@@ -545,7 +616,7 @@ abstract class ProjectNox :
 
         if (res.code == 401 || res.code == 403) {
             res.close()
-            throw Exception("Conteúdo adulto (+18) requer conta Project Nox conectada e maior de idade.")
+            throw Exception("Conteúdo adulto (+18) requer conta Project Nox conectada e elegível.")
         }
         if (!res.isSuccessful) {
             val code = res.code
@@ -646,10 +717,27 @@ abstract class ProjectNox :
         cachedV1CheckedAtMs = System.currentTimeMillis()
     }
 
+    private fun hasConnectedSession(): Boolean = vault.loadSession() != null || preferences.getBoolean(PREF_NOX_HOST_SESSION_ACTIVE, false)
+
+    private fun isAdultAccountEligible(): Boolean {
+        val hostActive = preferences.getBoolean(PREF_NOX_HOST_SESSION_ACTIVE, false)
+        val hostAge = preferences.getString(PREF_NOX_HOST_AGE_STATUS, "UNKNOWN") ?: "UNKNOWN"
+        val hostIsMinor = hostActive && hostAge.trim().equals("MINOR", ignoreCase = true)
+
+        vault.loadSession()?.let { session ->
+            val sessionIsMinor = session.ageStatus.trim().equals("MINOR", ignoreCase = true)
+            return !sessionIsMinor && !hostIsMinor
+        }
+        if (hostActive) {
+            return !hostIsMinor
+        }
+        return false
+    }
+
     private fun isAdultSettingEnabled(): Boolean = preferences.getBoolean(PREF_ADULT_ENABLED, false)
 
     private fun resolveEffectiveCatalogMode(filterOverride: String = "default"): String {
-        if (!isAdultSettingEnabled()) return "NORMAL"
+        if (!isAdultSettingEnabled() || !isAdultAccountEligible()) return "NORMAL"
         val requested = if (filterOverride == "default") {
             preferences.getString(PREF_CATALOG_MODE, "normal") ?: "normal"
         } else {
@@ -658,7 +746,8 @@ abstract class ProjectNox :
         return when (requested.lowercase()) {
             "adult" -> "ADULT"
             "all" -> "ALL"
-            else -> "NORMAL"
+            "normal" -> if (filterOverride == "default") "ALL" else "NORMAL"
+            else -> "ALL"
         }
     }
 
@@ -770,6 +859,11 @@ abstract class ProjectNox :
         if (v1Res.isSuccessful) {
             val dto = v1Res.parseAs<NoxMeResponseDto>()
             val user = dto.user ?: throw Exception("Perfil indisponível.")
+            val normalizedAge = dto.preferences?.ageStatus
+                ?.trim()
+                ?.uppercase()
+                ?.takeIf { it == "ADULT" || it == "MINOR" || it == "UNKNOWN" }
+                ?: "UNKNOWN"
             val updated = NoxStoredSession(
                 accessToken = current.accessToken,
                 refreshToken = current.refreshToken,
@@ -793,8 +887,11 @@ abstract class ProjectNox :
                 rankPosition = dto.ranking?.position ?: 0,
                 unlockedAchievements = dto.achievements?.unlockedCount ?: 0,
                 totalAchievements = dto.achievements?.totalActive ?: 0,
-                adultEligible = dto.preferences?.adultAllowed == true,
-                blurNsfw = dto.preferences?.blurNsfw != false,
+                ageStatus = normalizedAge,
+                adultEligible = dto.preferences?.let { prefs ->
+                    prefs.adultAllowed || !normalizedAge.equals("MINOR", ignoreCase = true)
+                } ?: true,
+                blurNsfw = if (normalizedAge == "MINOR") true else dto.preferences?.blurNsfw != false,
                 lastSyncedEpochMs = System.currentTimeMillis(),
             )
             vault.saveSession(updated)
@@ -828,6 +925,11 @@ abstract class ProjectNox :
         }
 
         val user = legacy.user
+        val legacyAge = legacy.ageStatus
+            .trim()
+            .uppercase()
+            .takeIf { it == "ADULT" || it == "MINOR" || it == "UNKNOWN" }
+            ?: "UNKNOWN"
         val updated = NoxStoredSession(
             accessToken = current.accessToken,
             refreshToken = current.refreshToken,
@@ -842,7 +944,8 @@ abstract class ProjectNox :
             xp = user.xp,
             seasonXp = user.seasonXp,
             lifetimeXp = user.lifetimeXp,
-            adultEligible = legacy.ageStatus == "ADULT",
+            ageStatus = legacyAge,
+            adultEligible = !legacyAge.equals("MINOR", ignoreCase = true),
             lastSyncedEpochMs = System.currentTimeMillis(),
         )
         vault.saveSession(updated)
@@ -881,6 +984,10 @@ abstract class ProjectNox :
             }
         }
         vault.clearSession()
+        preferences.edit()
+            .putBoolean(PREF_ADULT_ENABLED, false)
+            .putString(PREF_CATALOG_MODE, "normal")
+            .apply()
     }
 
     private fun interceptWithNoxAuth(chain: Interceptor.Chain): Response {
@@ -987,7 +1094,8 @@ abstract class ProjectNox :
                         rankSeasonPosition = latest.rankSeasonPosition,
                         unlockedAchievements = latest.unlockedAchievements,
                         totalAchievements = latest.totalAchievements,
-                        adultEligible = latest.adultEligible,
+                        ageStatus = latest.ageStatus,
+                        adultEligible = !latest.ageStatus.trim().equals("MINOR", ignoreCase = true),
                         blurNsfw = latest.blurNsfw,
                         lastSyncedEpochMs = latest.lastSyncedEpochMs,
                     ),
@@ -1019,5 +1127,7 @@ abstract class ProjectNox :
         private const val PREF_ADULT_ENABLED = "pref_show_adult_18"
         private const val PREF_CATALOG_MODE = "pref_catalog_mode"
         private const val PREF_SYNC_PROGRESS = "pref_sync_progress"
+        private const val PREF_NOX_HOST_SESSION_ACTIVE = "pref_nox_host_session_active"
+        private const val PREF_NOX_HOST_AGE_STATUS = "pref_nox_host_age_status"
     }
 }
