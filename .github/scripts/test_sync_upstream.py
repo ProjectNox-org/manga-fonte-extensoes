@@ -586,27 +586,28 @@ class GitFixture(unittest.TestCase):
 
 
 class PreservedInfraTest(GitFixture):
-    def test_upstream_core_changes_apply_unless_nox_diverged(self):
+    def test_upstream_core_follows_upstream_except_nox_owned_files(self):
         foo = "core/src/main/kotlin/keiyoushi/source/model/Foo.kt"
-        baz = "core/src/main/kotlin/keiyoushi/source/model/Baz.kt"
+        okhttp = "core/src/main/kotlin/keiyoushi/network/OkHttp.kt"
         for path, content in (
             ("gradle/build-logic/src/main/kotlin/ExtensionPlugin.kt", "local build logic\n"),
             (foo, "head\nbody\n"),
-            (baz, "local baz\n"),
+            (okhttp, "line1\n"),
             ("src/pt/foo/build.gradle.kts", "local unit\n"),
         ):
             self.write(path, content)
         base = self.commit("base")
         self.write(foo, "head\nbody\nnox\n")
+        self.write(okhttp, "line1\nnox\n")
         self.commit("nox change")
         branch = self.git("rev-parse", "--abbrev-ref", "HEAD")
         self.git("checkout", "-q", "-b", "upstream")
         self.write(foo, "HEAD\nbody\n")
-        self.write(baz, "upstream baz\n")
+        self.write(okhttp, "line1\nupstream\n")
         self.write("gradle/build-logic/src/main/kotlin/ExtensionPlugin.kt", "upstream logic\n")
         self.commit("upstream")
         self.git("checkout", "-q", branch)
-        self.git("checkout", "upstream", "--", baz, foo)
+        self.git("checkout", "upstream", "--", foo, okhttp)
 
         import contextlib
         import io
@@ -614,20 +615,31 @@ class PreservedInfraTest(GitFixture):
         with contextlib.redirect_stdout(stdout):
             sync_upstream.preserve_infra_paths(base, "upstream")
 
-        merged = Path(foo).read_text()
-        self.assertIn("nox", merged)
-        self.assertIn("HEAD", merged)
-        self.assertEqual(Path(baz).read_text(), "upstream baz\n")
+        self.assertEqual(Path(foo).read_text(), "HEAD\nbody\n")
+        self.assertEqual(Path(okhttp).read_text(), "line1\nnox\n")
         self.assertEqual(
             Path("gradle/build-logic/src/main/kotlin/ExtensionPlugin.kt").read_text(),
             "local build logic\n",
         )
-        self.assertIn(f"INFRA_MERGED: {foo}", stdout.getvalue())
-        self.assertIn(f"INFRA_UPSTREAM_APPLIED: {baz}", stdout.getvalue())
+        self.assertIn(f"INFRA_UPSTREAM_APPLIED: {foo}", stdout.getvalue())
+        self.assertIn("INFRA_MERGE_CONFLICT: " + okhttp, stdout.getvalue())
         self.assertIn(
             "INFRA_PRESERVED: gradle/build-logic/src/main/kotlin/ExtensionPlugin.kt",
             stdout.getvalue(),
         )
+
+    def test_reconcile_applies_upstream_owned_core_build(self):
+        self.write("core/build.gradle.kts", "nox artifact\n")
+        self.commit("base")
+        branch = self.git("rev-parse", "--abbrev-ref", "HEAD")
+        self.git("checkout", "-q", "-b", "upstream")
+        self.write("core/build.gradle.kts", "project(\":stub\")\n")
+        self.commit("upstream build")
+        self.git("checkout", "-q", branch)
+
+        sync_upstream.reconcile_upstream_owned_files("upstream")
+
+        self.assertEqual(Path("core/build.gradle.kts").read_text(), 'project(":stub")\n')
 
     def test_new_upstream_core_file_is_kept(self):
         self.write("core/src/main/kotlin/keiyoushi/source/model/Exist.kt", "local\n")

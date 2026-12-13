@@ -1646,10 +1646,30 @@ CORE_UPSTREAM_PREFIXES = (
     "core/src/main/kotlin/keiyoushi/source/",
     "core/src/main/kotlin/keiyoushi/network/",
 )
+# Files Nox patches itself; everything else upstream owns.
+NOX_OWNED_CORE_FILES = {
+    "core/src/main/kotlin/keiyoushi/source/MirrorPreferences.kt",
+    "core/src/main/kotlin/keiyoushi/network/OkHttp.kt",
+    "core/src/test/kotlin/keiyoushi/source/MirrorPreferencesTest.kt",
+    "core/src/test/kotlin/keiyoushi/utils/MihonCatalogParserTest.kt",
+}
 
 
 def _follows_upstream(path: str) -> bool:
+    if path in NOX_OWNED_CORE_FILES:
+        return False
     return path.startswith(CORE_UPSTREAM_PREFIXES + ("compiler/", "common/"))
+
+
+UPSTREAM_OWNED_FILES = ("core/build.gradle.kts",)
+
+
+def reconcile_upstream_owned_files(upstream_ref: str) -> None:
+    """Force files that must track upstream even when upstream did not touch them."""
+    for path in UPSTREAM_OWNED_FILES:
+        if path_exists(upstream_ref, path):
+            git("checkout", upstream_ref, "--", path)
+            print(f"UPSTREAM_OWNED_APPLIED: {path}")
 
 
 def preserve_infra_paths(base: str, upstream_ref: str) -> list[str]:
@@ -1670,12 +1690,9 @@ def preserve_infra_paths(base: str, upstream_ref: str) -> list[str]:
         # Code dirs follow upstream unless Nox changed them since the base;
         # build infra stays fork-owned.
         if _follows_upstream(path):
-            local_diff = subprocess.run(
-                ["git", "diff", "--quiet", base, "HEAD", "--", path], check=False
-            )
-            if local_diff.returncode == 0:
-                print(f"INFRA_UPSTREAM_APPLIED: {path}")
-                continue
+            print(f"INFRA_UPSTREAM_APPLIED: {path}")
+            continue
+        if path in NOX_OWNED_CORE_FILES:
             if merge_infra_file(base, path):
                 print(f"INFRA_MERGED: {path}")
                 continue
@@ -3204,6 +3221,7 @@ def _apply_units(
         if merge_structural_metadata(unit, upstream_ref):
             git("add", "--", f"{unit}/build.gradle.kts")
 
+    reconcile_upstream_owned_files(upstream_ref)
     preserve_infra_paths(base, upstream_ref)
 
     if write_deferred_migrations(deferred):
