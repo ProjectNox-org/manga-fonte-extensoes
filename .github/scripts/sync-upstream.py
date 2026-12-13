@@ -1614,11 +1614,11 @@ def _read_ref_file(ref: str, path: str) -> str | None:
         return None
 
 
-def merge_infra_file(base: str, path: str) -> bool:
+def merge_infra_file(base: str, path: str, upstream_ref: str) -> bool:
     """Three-way merge upstream file with local Nox edits, without losing either."""
     ours = _read_ref_file("HEAD", path)
     ancestor = _read_ref_file(base, path)
-    theirs = _read_ref_file(":0", path)
+    theirs = _read_ref_file(upstream_ref, path)
     if ours is None or ancestor is None or theirs is None:
         return False
     import tempfile
@@ -1690,10 +1690,11 @@ def preserve_infra_paths(base: str, upstream_ref: str) -> list[str]:
         # Code dirs follow upstream unless Nox changed them since the base;
         # build infra stays fork-owned.
         if _follows_upstream(path):
+            git("checkout", upstream_ref, "--", path)
             print(f"INFRA_UPSTREAM_APPLIED: {path}")
             continue
         if path in NOX_OWNED_CORE_FILES:
-            if merge_infra_file(base, path):
+            if merge_infra_file(base, path, upstream_ref):
                 print(f"INFRA_MERGED: {path}")
                 continue
             print(f"INFRA_MERGE_CONFLICT: {path}")
@@ -1704,6 +1705,8 @@ def preserve_infra_paths(base: str, upstream_ref: str) -> list[str]:
         # New core files are additive APIs (never overwrite Nox code); keeping
         # them unblocks upstream extensions that compile against them.
         if path.startswith("core/"):
+            if not Path(path).exists():
+                git("checkout", upstream_ref, "--", path)
             print(f"INFRA_ADDED_KEPT: {path}")
             continue
         if Path(path).exists():

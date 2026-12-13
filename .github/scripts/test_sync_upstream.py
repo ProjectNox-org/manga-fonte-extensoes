@@ -661,7 +661,7 @@ class PreservedInfraTest(GitFixture):
         with contextlib.redirect_stdout(stdout):
             sync_upstream.preserve_infra_paths("HEAD", "upstream")
 
-        self.assertEqual(Path("core/src/main/kotlin/keiyoushi/source/model/Exist.kt").read_text(), "local\n")
+        self.assertEqual(Path("core/src/main/kotlin/keiyoushi/source/model/Exist.kt").read_text(), "upstream\n")
         self.assertEqual(Path("core/src/main/kotlin/keiyoushi/source/model/New.kt").read_text(), "new api\n")
         self.assertIn("INFRA_ADDED_KEPT: core/src/main/kotlin/keiyoushi/source/model/New.kt", stdout.getvalue())
 
