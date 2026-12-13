@@ -41,6 +41,7 @@ class NoxStoredSession(
     val rankSeasonPosition: Int = 0,
     val unlockedAchievements: Int = 0,
     val totalAchievements: Int = 0,
+    val ageStatus: String = "UNKNOWN",
     val adultEligible: Boolean = false,
     val blurNsfw: Boolean = true,
     val lastSyncedEpochMs: Long = 0L,
