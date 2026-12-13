@@ -1,7 +1,7 @@
 name: Sync Request
 
-# Manual recovery lever: touch .github/sync-request to dispatch a sync
-# without needing a local GitHub token (uses the runner's own token).
+# Recovery lever: touch .github/sync-request to clear a stuck sync run and
+# dispatch a fresh one using the runner's own token (no local credentials).
 on:
   push:
     paths:
@@ -16,7 +16,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Dispatch Sync Upstream
+      - name: Cancel stuck runs and dispatch Sync Upstream
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run sync_upstream.yml -R "$GITHUB_REPOSITORY" --ref main -f trigger_source=heartbeat
+        run: |
+          set -uo pipefail
+          for id in $(gh run list -R "$GITHUB_REPOSITORY" --workflow sync_upstream.yml --status in_progress --json databaseId --jq '.[].databaseId'); do
+            echo "Cancelling stuck run $id"
+            gh run cancel "$id" -R "$GITHUB_REPOSITORY" || true
+          done
+          sleep 10
+          queued=$(gh run list -R "$GITHUB_REPOSITORY" --workflow sync_upstream.yml --status queued --json databaseId --jq 'length')
+          if [ "$queued" -eq 0 ]; then
+            gh workflow run sync_upstream.yml -R "$GITHUB_REPOSITORY" --ref main -f trigger_source=heartbeat
+            echo "Dispatched Sync Upstream"
+          else
+            echo "A queued sync run already exists ($queued); leaving it to start."
+          fi
