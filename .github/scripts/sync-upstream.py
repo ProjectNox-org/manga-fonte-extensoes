@@ -1607,6 +1607,51 @@ def is_preserved_infra_path(path: str) -> bool:
     )
 
 
+def _read_ref_file(ref: str, path: str) -> str | None:
+    try:
+        return git("show", f"{ref}:{path}")
+    except Exception:
+        return None
+
+
+def merge_infra_file(base: str, path: str) -> bool:
+    """Three-way merge upstream file with local Nox edits, without losing either."""
+    ours = _read_ref_file("HEAD", path)
+    ancestor = _read_ref_file(base, path)
+    theirs = _read_ref_file(":0", path)
+    if ours is None or ancestor is None or theirs is None:
+        return False
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        files = {}
+        for name, text in (("ours", ours), ("base", ancestor), ("theirs", theirs)):
+            p = Path(tmp) / name
+            p.write_text(text)
+            files[name] = str(p)
+        merged = subprocess.run(
+            ["git", "merge-file", "-p", files["ours"], files["base"], files["theirs"]],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if merged.returncode != 0:
+            return False
+        Path(path).write_text(merged.stdout)
+        git("add", "--", path)
+        return True
+
+
+CORE_UPSTREAM_PREFIXES = (
+    "core/src/main/kotlin/keiyoushi/source/",
+    "core/src/main/kotlin/keiyoushi/network/",
+)
+
+
+def _follows_upstream(path: str) -> bool:
+    return path.startswith(CORE_UPSTREAM_PREFIXES + ("compiler/", "common/"))
+
+
 def preserve_infra_paths(base: str, upstream_ref: str) -> list[str]:
     """Restore fork build infrastructure changed upstream back to the pre-merge HEAD."""
     changed = sorted({
@@ -1620,8 +1665,24 @@ def preserve_infra_paths(base: str, upstream_ref: str) -> list[str]:
 
     existing = [path for path in changed if path_exists("HEAD", path)]
     added_upstream = [path for path in changed if path not in existing]
-    if existing:
-        git("restore", "--source=HEAD", "--staged", "--worktree", "--", *existing)
+    restore_paths = []
+    for path in existing:
+        # Code dirs follow upstream unless Nox changed them since the base;
+        # build infra stays fork-owned.
+        if _follows_upstream(path):
+            local_diff = subprocess.run(
+                ["git", "diff", "--quiet", base, "HEAD", "--", path], check=False
+            )
+            if local_diff.returncode == 0:
+                print(f"INFRA_UPSTREAM_APPLIED: {path}")
+                continue
+            if merge_infra_file(base, path):
+                print(f"INFRA_MERGED: {path}")
+                continue
+            print(f"INFRA_MERGE_CONFLICT: {path}")
+        restore_paths.append(path)
+    if restore_paths:
+        git("restore", "--source=HEAD", "--staged", "--worktree", "--", *restore_paths)
     for path in added_upstream:
         # New core files are additive APIs (never overwrite Nox code); keeping
         # them unblocks upstream extensions that compile against them.
@@ -3428,6 +3489,16 @@ def main() -> None:
         skip_count = int(signatures.get("skip_count", 0)) + 1
         signatures["skip_count"] = skip_count
         write_failure_signatures(signatures)
+        if args.push:
+            try:
+                ensure_main_unchanged(start_main)
+                git("add", "--", str(FAILURE_SIGNATURES_FILE))
+                if has_staged_changes():
+                    git("commit", "-m", "[skip ci] chore: bump dedup skip counter")
+                    git("push", "origin", "HEAD:main", check=False)
+                    print("Persisted dedup skip counter.")
+            except Exception as exc:
+                print(f"Warning: could not persist dedup counter: {exc}", file=sys.stderr)
         print("==================================================")
         print("DEDUPLICATED DETERMINISTIC FAILURE DETECTED")
         print(f"State: {recorded_state}")

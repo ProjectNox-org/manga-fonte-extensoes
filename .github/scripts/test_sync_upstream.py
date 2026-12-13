@@ -543,7 +543,7 @@ class StructuralMetadataTest(unittest.TestCase):
             "gradle/libs.versions.toml",
             "gradlew",
             "gradlew.bat",
-            "core/src/main/kotlin/Foo.kt",
+            "core/src/main/kotlin/keiyoushi/source/model/Foo.kt",
             "compiler/src/main/kotlin/Bar.kt",
             "common/AndroidManifest.xml",
         )
@@ -586,72 +586,69 @@ class GitFixture(unittest.TestCase):
 
 
 class PreservedInfraTest(GitFixture):
-    def test_upstream_infra_changes_are_restored_from_head(self):
+    def test_upstream_core_changes_apply_unless_nox_diverged(self):
+        foo = "core/src/main/kotlin/keiyoushi/source/model/Foo.kt"
+        baz = "core/src/main/kotlin/keiyoushi/source/model/Baz.kt"
         for path, content in (
             ("gradle/build-logic/src/main/kotlin/ExtensionPlugin.kt", "local build logic\n"),
-            ("core/src/main/kotlin/Foo.kt", "local core\n"),
+            (foo, "head\nbody\n"),
+            (baz, "local baz\n"),
             ("src/pt/foo/build.gradle.kts", "local unit\n"),
         ):
             self.write(path, content)
-        self.commit("base")
+        base = self.commit("base")
+        self.write(foo, "head\nbody\nnox\n")
+        self.commit("nox change")
         branch = self.git("rev-parse", "--abbrev-ref", "HEAD")
         self.git("checkout", "-q", "-b", "upstream")
-        for path in (
-            "gradle/build-logic/src/main/kotlin/ExtensionPlugin.kt",
-            "core/src/main/kotlin/Foo.kt",
-            "src/pt/foo/build.gradle.kts",
-        ):
-            self.write(path, "upstream\n")
+        self.write(foo, "HEAD\nbody\n")
+        self.write(baz, "upstream baz\n")
+        self.write("gradle/build-logic/src/main/kotlin/ExtensionPlugin.kt", "upstream logic\n")
         self.commit("upstream")
         self.git("checkout", "-q", branch)
+        self.git("checkout", "upstream", "--", baz, foo)
 
         import contextlib
         import io
-
         stdout = io.StringIO()
         with contextlib.redirect_stdout(stdout):
-            changed = sync_upstream.preserve_infra_paths("HEAD", "upstream")
+            sync_upstream.preserve_infra_paths(base, "upstream")
 
-        self.assertEqual(
-            changed,
-            [
-                "core/src/main/kotlin/Foo.kt",
-                "gradle/build-logic/src/main/kotlin/ExtensionPlugin.kt",
-            ],
-        )
-        self.assertEqual(Path("core/src/main/kotlin/Foo.kt").read_text(), "local core\n")
+        merged = Path(foo).read_text()
+        self.assertIn("nox", merged)
+        self.assertIn("HEAD", merged)
+        self.assertEqual(Path(baz).read_text(), "upstream baz\n")
         self.assertEqual(
             Path("gradle/build-logic/src/main/kotlin/ExtensionPlugin.kt").read_text(),
             "local build logic\n",
         )
-        self.assertIn("INFRA_PRESERVED: core/src/main/kotlin/Foo.kt", stdout.getvalue())
+        self.assertIn(f"INFRA_MERGED: {foo}", stdout.getvalue())
+        self.assertIn(f"INFRA_UPSTREAM_APPLIED: {baz}", stdout.getvalue())
         self.assertIn(
             "INFRA_PRESERVED: gradle/build-logic/src/main/kotlin/ExtensionPlugin.kt",
             stdout.getvalue(),
         )
 
     def test_new_upstream_core_file_is_kept(self):
-        self.write("core/src/main/kotlin/Exist.kt", "local\n")
+        self.write("core/src/main/kotlin/keiyoushi/source/model/Exist.kt", "local\n")
         self.commit("base")
         branch = self.git("rev-parse", "--abbrev-ref", "HEAD")
         self.git("checkout", "-q", "-b", "upstream")
-        self.write("core/src/main/kotlin/Exist.kt", "upstream\n")
-        self.write("core/src/main/kotlin/New.kt", "new api\n")
+        self.write("core/src/main/kotlin/keiyoushi/source/model/Exist.kt", "upstream\n")
+        self.write("core/src/main/kotlin/keiyoushi/source/model/New.kt", "new api\n")
         self.commit("upstream")
         self.git("checkout", "-q", branch)
-        self.git("checkout", "upstream", "--", "core/src/main/kotlin/New.kt")
+        self.git("checkout", "upstream", "--", "core/src/main/kotlin/keiyoushi/source/model/New.kt")
 
         import contextlib
         import io
-
         stdout = io.StringIO()
         with contextlib.redirect_stdout(stdout):
             sync_upstream.preserve_infra_paths("HEAD", "upstream")
 
-        self.assertEqual(Path("core/src/main/kotlin/Exist.kt").read_text(), "local\n")
-        self.assertEqual(Path("core/src/main/kotlin/New.kt").read_text(), "new api\n")
-        self.assertIn("INFRA_ADDED_KEPT: core/src/main/kotlin/New.kt", stdout.getvalue())
-
+        self.assertEqual(Path("core/src/main/kotlin/keiyoushi/source/model/Exist.kt").read_text(), "local\n")
+        self.assertEqual(Path("core/src/main/kotlin/keiyoushi/source/model/New.kt").read_text(), "new api\n")
+        self.assertIn("INFRA_ADDED_KEPT: core/src/main/kotlin/keiyoushi/source/model/New.kt", stdout.getvalue())
 
 class LocalProjectDependencyTest(GitFixture):
     def test_missing_protected_dependency_blocks_sync_before_commit(self):
@@ -2951,7 +2948,10 @@ class SyncRecoveryRegressionTest(unittest.TestCase):
                 sync_upstream.main()
             self.assertEqual(cm.exception.code, 1)
 
-        self.assertEqual(int(self.git("rev-list", "--count", "HEAD")), commits_before)
+        self.assertEqual(int(self.git("rev-list", "--count", "HEAD")), commits_before + 1)
+        self.assertEqual(
+            json.loads(Path(".github/sync-failure-signatures.json").read_text())["skip_count"], 1
+        )
 
     def test_same_error_signature_does_not_create_duplicate_skip_ci_commit(self):
         self._write("core/Dummy.kt", "class Dummy\n")
