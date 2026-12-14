@@ -45,8 +45,8 @@ abstract class InstaHentai : KeiSource() {
         manga.thumbnailUrl = document.selectFirst("img[itemprop=image]")?.absUrl("src")
         manga.author = document.selectFirst("a[href*=/autor/]")?.text()?.trim()
         manga.artist = document.selectFirst("a[href*=/artista/]")?.text()?.trim()
-        manga.genre = document.select("a[href*=/genero/], a[href*=/categoria/]")
-            .joinToString { it.text().trim() }.takeIf { it.isNotBlank() }
+        manga.genres = document.select("a[href*=/genero/], a[href*=/categoria/]")
+            .map { it.text().trim() }.filter { it.isNotBlank() }
         manga.description = document.selectFirst(".description, .sinopse, [class*=sinopse]")?.text()?.trim()
             ?: document.select("p").map { it.text().trim() }.maxByOrNull { it.length }
         manga.status = SManga.Status.UNKNOWN

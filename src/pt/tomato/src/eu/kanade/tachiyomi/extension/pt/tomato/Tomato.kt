@@ -201,7 +201,7 @@ abstract class Tomato :
                 title = details.name
                 thumbnailUrl = details.cover
                 description = details.description
-                genre = details.genre
+                genres = listOfNotNull(details.genre).flatMap { it.split(",") }.map { it.trim() }.filter { it.isNotEmpty() }
                 author = details.author
                 status = details.status.toStatus()
                 initialized = true

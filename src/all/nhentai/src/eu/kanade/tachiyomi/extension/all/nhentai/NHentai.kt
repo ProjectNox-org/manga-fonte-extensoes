@@ -150,7 +150,7 @@ abstract class NHentai :
         status = SManga.Status.COMPLETED
         author = tagsByType("artist")
         artist = tagsByType("artist")
-        genre = tagsByType("tag")
+        genres = listOfNotNull(tagsByType("tag"))
         description = buildString {
             append("Pages: ", pages.size, "\n")
             append("Favorited by: ", num_favorites, "\n")
@@ -164,7 +164,7 @@ abstract class NHentai :
     private fun GalleryDto.toChapter(id: Long) = SChapter.create().apply {
         name = "Chapter"
         dateUpload = upload_date * 1000
-        scanlator = tagsByType("group")
+        scanlators = listOfNotNull(tagsByType("group"))
         setUrlWithoutDomain("/g/$id/")
     }
 

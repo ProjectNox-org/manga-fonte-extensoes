@@ -23,7 +23,7 @@ internal fun parseSeriesPage(document: Document, source: SManga): CorujaParsedPa
             ?: document.selectFirst("meta[name=description]")?.attr("content")?.takeIf(String::isNotBlank)
         author = source.author
         artist = source.artist
-        genre = source.genre
+        genres = source.genres
         status = document.select("span").asSequence()
             .map { it.text().trim() }
             .firstNotNullOfOrNull(::parseStatus)

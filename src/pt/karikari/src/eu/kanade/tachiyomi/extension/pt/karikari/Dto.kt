@@ -118,7 +118,7 @@ internal fun MangaDto.toSManga(genreNames: List<String> = emptyList(), authorNam
         title = titulo
         thumbnailUrl = coverUrl
         author = authorName
-        genre = genreNames.joinToString()
+        genres = genreNames
         description = buildString {
             descricao?.takeIf(String::isNotBlank)?.let(::append)
             ageRating?.takeIf(String::isNotBlank)?.let {
@@ -144,7 +144,7 @@ internal fun ChapterDto.toSChapter(): SChapter = SChapter.create().apply {
     name = titulo
     chapterNumber = parseChapterNumber(titulo, ordem)
     dateUpload = Instant.tryParse(publishedAt ?: releaseDate)
-    scanlator = "KariKari"
+    scanlators = listOf("KariKari")
 }
 
 internal fun parseChapterNumber(title: String, order: Int?): Float = Regex("(?<!\\d)\\d+(?:[.,]\\d+)?")

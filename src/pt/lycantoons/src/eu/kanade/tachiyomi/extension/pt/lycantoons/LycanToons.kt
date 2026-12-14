@@ -457,17 +457,17 @@ abstract class LycanToons : KeiSource() {
 
                 description = parsedDesc ?: cleanSynopsis(manga.description)
 
-                genre = if (!parsedGenres.isNullOrEmpty()) {
-                    parsedGenres.map { tagMapping[it] ?: it }.joinToString()
+                genres = if (!parsedGenres.isNullOrEmpty()) {
+                    parsedGenres.map { tagMapping[it] ?: it }
                 } else {
                     val genresMatch = GENRES_REGEX.find(html)
                     if (genresMatch != null) {
                         val g = genresMatch.groupValues[1]
                         """"([^"]+)"""".toRegex().findAll(g).map { it.groupValues[1] }
                             .map { tagMapping[it] ?: it }
-                            .joinToString()
+                            .toList()
                     } else {
-                        manga.genre
+                        manga.genres
                     }
                 }
 

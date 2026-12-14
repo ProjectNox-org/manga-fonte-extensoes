@@ -228,7 +228,7 @@ abstract class GoMangas : KeiSource() {
             }
         }
 
-        this.genre = parsedGenres.distinct().joinToString(", ").ifEmpty { null }
+        this.genres = parsedGenres.distinct()
 
         this.status = when {
             html.contains("Em andamento") -> SManga.Status.ONGOING

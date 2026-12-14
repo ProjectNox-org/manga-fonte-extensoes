@@ -89,8 +89,8 @@ abstract class PortalYaoi : MadaraNoAjax() {
             artist = document.select(".brand-badge.badge-artist a").eachText()
                 .map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(", ").ifBlank { null }
             description = document.selectFirst(".manga-hero-synopsis-box")?.text()?.trim()?.ifBlank { null }
-            genre = document.select("a[href*='/genero/']").eachText()
-                .map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(", ").ifBlank { null }
+            genres = document.select("a[href*='/genero/']").eachText()
+                .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             val badge = document.selectFirst(".brand-badge.badge-status")?.text().orEmpty()
             status = when {
                 badge.contains("Lançamento", true) || badge.contains("Lancamento", true) -> SManga.Status.ONGOING

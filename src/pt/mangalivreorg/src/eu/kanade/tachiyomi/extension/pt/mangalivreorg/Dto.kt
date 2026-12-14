@@ -149,7 +149,7 @@ class MangaDto(
         thumbnailUrl = cover.takeIf(String::isNotBlank)
         author = this@MangaDto.author.takeIf(String::isNotBlank)
         artist = this@MangaDto.artist.takeIf(String::isNotBlank)
-        genre = genres.joinToString { it.name }
+        genres = this@MangaDto.genres.map { it.name }
         status = when (this@MangaDto.status) {
             "ongoing" -> SManga.Status.ONGOING
             "completed" -> SManga.Status.COMPLETED
@@ -190,7 +190,7 @@ class ChapterDto(
         }
         chapterNumber = number
         dateUpload = publishedAt?.let(Instant::parseOrNull)?.toEpochMilliseconds() ?: 0L
-        scanlator = scan?.name?.takeIf(String::isNotBlank)
+        scanlators = listOfNotNull(scan?.name?.takeIf(String::isNotBlank))
         url = id
     }
 

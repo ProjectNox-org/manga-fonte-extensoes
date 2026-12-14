@@ -137,9 +137,9 @@ fun MangaVerdeMangaDto.toMangaDetails(): SManga = SManga.create().apply {
     val genreNames = if (genresList.isNotEmpty()) {
         genresList.map { it.trim() }
     } else {
-        genres.mapNotNull { it.genre?.name?.trim() ?: it.name?.trim() }
+        this@toMangaDetails.genres.mapNotNull { it.genre?.name?.trim() ?: it.name?.trim() }
     }
-    this.genre = genreNames.filter { it.isNotEmpty() }.distinct().joinToString(", ").ifEmpty { null }
+    this.genres = genreNames.filter { it.isNotEmpty() }.distinct()
 
     this.status = when (this@toMangaDetails.status?.uppercase()) {
         "ONGOING" -> SManga.Status.ONGOING

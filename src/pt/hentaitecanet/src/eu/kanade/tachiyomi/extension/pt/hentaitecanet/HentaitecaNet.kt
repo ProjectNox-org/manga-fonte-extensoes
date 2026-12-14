@@ -162,7 +162,7 @@ abstract class HentaitecaNet : KeiSource() {
             val tags = doc.select("div.tags-content a").eachText()
             val allGenres = (genres + tags).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             if (allGenres.isNotEmpty()) {
-                manga.genre = allGenres.joinToString(", ")
+                manga.genres = allGenres
             }
 
             val statusText = doc.select(".post-content_item:contains(Status) .summary-content").text().trim()

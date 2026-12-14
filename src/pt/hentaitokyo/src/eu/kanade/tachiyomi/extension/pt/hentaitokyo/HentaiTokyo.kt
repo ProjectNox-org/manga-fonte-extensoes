@@ -48,7 +48,7 @@ abstract class HentaiTokyo : Gattsu() {
                 listOf(
                     SChapter.create().apply {
                         name = "Capítulo único"
-                        scanlator = translator
+                        scanlators = listOfNotNull(translator)
                         dateUpload = date
                         setUrlWithoutDomain(document.location())
                     },

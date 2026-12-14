@@ -157,7 +157,7 @@ abstract class HikariComics : KeiSource() {
             val genres = doc.select("dt:matches(^Gêneros) + dd a, dt:matches(^Gêneros) + dd span").eachText()
             val allGenres = (categories + genres).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             if (allGenres.isNotEmpty()) {
-                manga.genre = allGenres.joinToString(", ")
+                manga.genres = allGenres
             }
 
             val statusText = doc.select("dt:matches(^Status) + dd span, span:contains(Status)").text().trim()

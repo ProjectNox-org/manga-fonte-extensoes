@@ -108,7 +108,7 @@ fun MangaDto.toSManga(baseUrl: String): SManga = SManga.create().apply {
             append("Ano de lançamento: ").append(it)
         }
     }
-    genre = genres.mapNotNull { it.genre?.name }.joinToString(", ").takeIf { it.isNotBlank() }
+    genres = this@toSManga.genres.mapNotNull { it.genre?.name }
     status = parseStatus(this@toSManga.status)
 }
 

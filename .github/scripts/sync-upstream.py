@@ -2505,7 +2505,22 @@ def get_protected_nox_units(base: str, upstream_ref: str) -> list[str]:
         line = line.strip()
         if line and not line.startswith("#"):
             protected.append(line)
-    return protected
+    # Only keep real local customizations; pristine copies can follow upstream.
+    filtered = []
+    for unit in protected:
+        if not path_exists(upstream_ref, unit):
+            filtered.append(unit)
+            continue
+        local_diff = subprocess.run(
+            [
+                "git", "diff", "--quiet", base, "HEAD", "--", unit,
+                f":(exclude){unit}/build.gradle.kts",
+            ],
+            check=False,
+        )
+        if local_diff.returncode != 0:
+            filtered.append(unit)
+    return filtered
 
 
 def protected_multisrc_bases(base: str, upstream_ref: str) -> dict[str, str]:

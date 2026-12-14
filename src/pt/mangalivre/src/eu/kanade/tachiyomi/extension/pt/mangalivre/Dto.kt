@@ -47,12 +47,12 @@ class MangaDto(
         thumbnailUrl = coverUrl
         author = authors.cleanNames()
         artist = artists.cleanNames()
-        genre = buildList {
+        genres = buildList {
             type?.trim()?.takeIf(String::isNotBlank)?.let(::add)
             genres?.forEach { item ->
                 item.trim().takeIf(String::isNotBlank)?.let(::add)
             }
-        }.distinct().takeIf(List<String>::isNotEmpty)?.joinToString()
+        }.distinct()
         description = buildString {
             val cleanDesc = this@MangaDto.description?.trim()
             if (!cleanDesc.isNullOrEmpty()) {

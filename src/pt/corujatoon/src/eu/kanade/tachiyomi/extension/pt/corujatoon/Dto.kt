@@ -56,7 +56,7 @@ internal class SeriesDto(
         description = this@SeriesDto.description
         author = this@SeriesDto.author?.takeIf(String::isNotBlank)
         artist = this@SeriesDto.artist?.takeIf(String::isNotBlank)
-        genre = genres.mapNotNull { it.Genre?.name }.joinToString()
+        genres = this@SeriesDto.genres.mapNotNull { it.Genre?.name }
         status = this@SeriesDto.status.toStatus()
     }
 }

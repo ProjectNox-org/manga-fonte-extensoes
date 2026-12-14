@@ -187,7 +187,7 @@ abstract class Animy : KeiSource() {
             }
             manga.author = detail.au.orEmpty()
             manga.artist = detail.au.orEmpty()
-            manga.genre = (detail.g + listOfNotNull(detail.type, detail.demographic)).joinToString(", ")
+            manga.genres = detail.g + listOfNotNull(detail.type, detail.demographic)
             manga.status = detail.status.toStatus()
             manga.url = "/manga/${slugify(detail.t)}/?id=${detail.id}"
         }
@@ -271,7 +271,7 @@ abstract class Animy : KeiSource() {
         description = desc.orEmpty()
         author = au.orEmpty()
         artist = au.orEmpty()
-        genre = (g + listOfNotNull(type, demographic)).joinToString(", ")
+        genres = g + listOfNotNull(type, demographic)
         status = this@Animy.run { this@toSManga.status.toStatus() }
     }
 

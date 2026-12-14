@@ -51,7 +51,7 @@ import kotlinx.serialization.Serializable
         name = this@ChapterDto.name
         chapterNumber = number
         dateUpload = this@ChapterDto.dateUpload?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrDefault(0L) } ?: 0L
-        this.scanlator = this@ChapterDto.scanlator
+        this.scanlators = listOfNotNull(this@ChapterDto.scanlator)
     }
 }
 

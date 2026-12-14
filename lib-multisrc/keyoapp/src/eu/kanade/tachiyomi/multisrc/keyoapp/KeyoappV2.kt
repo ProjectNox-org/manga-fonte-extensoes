@@ -131,7 +131,7 @@ abstract class KeyoappV2 : KeyoappBase() {
             .description(document.selectFirst("#series-desc"), keepNewlines = true)
             .build()
         thumbnailUrl = document.selectFirst("meta[property=og:image]")?.attrOrNull("content")
-        genre = document.select("a[href*=\"?browse&tag\"]").eachText().joinToString().ifBlank { null }
+        genres = document.select("a[href*=\"?browse&tag\"]").eachText()
         // l2 layout: "By Author, Artist, Artist2"
         val byline = document.selectFirst("p.l2-by")?.textOrNull()?.removePrefix("By ")
         author = metaValue(document, "Author") ?: byline?.substringBefore(",")?.trim()

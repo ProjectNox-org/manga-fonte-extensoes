@@ -611,7 +611,7 @@ abstract class BlackoutComics :
                 title = parsed.title
                 author = parsed.author
                 artist = parsed.artist
-                genre = parsed.genre
+                genres = listOfNotNull(parsed.genre?.takeIf { it.isNotBlank() })
                 description = parsed.description
                 this.thumbnailUrl = parsed.thumbnailUrl
                 status = SManga.Status.values()[parsed.status]

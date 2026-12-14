@@ -187,7 +187,7 @@ abstract class MangaLivreOrg : KeiSource() {
         url = release?.link ?: "/ler/$slug/online/${release?.idRelease ?: idChapter}/$number"
         name = "Capítulo ${number.formatNumber()}"
         chapterNumber = number
-        scanlator = release?.scanlators?.firstOrNull()?.name ?: scanName
+        scanlators = listOfNotNull(release?.scanlators?.firstOrNull()?.name ?: scanName)
         dateUpload = date?.let { runCatching { SimpleDateFormat("dd/MM/yyyy", Locale.ROOT).parse(it)?.time }.getOrNull() } ?: 0L
     }
 

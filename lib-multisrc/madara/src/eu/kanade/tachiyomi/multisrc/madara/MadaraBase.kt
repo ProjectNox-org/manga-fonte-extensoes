@@ -222,20 +222,20 @@ abstract class MadaraBase : KeiSource() {
             .build()
         thumbnailUrl = document.selectFirst(mangaDetailsSelectorThumbnail)?.let { processThumbnail(imageFromElement(it)) }
         status = document.select(mangaDetailsSelectorStatus).lastOrNull()?.text()?.toStatus() ?: SManga.Status.UNKNOWN
-        val genres = document.select(mangaDetailsSelectorGenre).mapNotNull { element ->
+        val genreRoutes = document.select(mangaDetailsSelectorGenre).mapNotNull { element ->
             val href = element.attr("abs:href").takeIf(String::isNotBlank) ?: return@mapNotNull null
             val path = href.toHttpUrl().encodedPath
             val slug = path.trimEnd('/').substringAfterLast('/').takeIf(String::isNotEmpty) ?: return@mapNotNull null
             GenreRoute(element.text(), slug, path)
         }
-        genre = buildList {
-            addAll(genres.map(GenreRoute::name))
+        this.genres = buildList {
+            addAll(genreRoutes.map(GenreRoute::name))
             addAll(document.select(mangaDetailsSelectorTag).eachText())
             document.selectFirst(seriesTypeSelector)?.text()?.takeIf(String::isNotEmpty)?.let(::add)
-        }.distinctBy(String::lowercase).joinToString().ifBlank { null }
+        }.distinctBy(String::lowercase)
         memo = mangaMemo(
             path = mangaPath,
-            genres = genres,
+            genres = genreRoutes,
             legacyId = id.takeIf { preserveUrl?.all(Char::isDigit) == false },
         )
     }
