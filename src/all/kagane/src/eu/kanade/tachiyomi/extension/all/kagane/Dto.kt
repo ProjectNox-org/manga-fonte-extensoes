@@ -233,7 +233,7 @@ class DetailsDto(
             markdown(this@DetailsDto.description?.let { Jsoup.parse(it.trim().replace("\n", "<br>")).wholeText() })
 
             if (showDetails) {
-                val originalName = originalLanguage?.let { LANGUAGE_NAMES[it] }
+                val originalName = this@DetailsDto.originalLanguage?.let { LANGUAGE_NAMES[it] }
                 rating(averageRating?.div(10), votes = totalRatings)
                 field("Content Rating", ageRating?.toContentRating(isPornographic, isDisturbing))
                 field("Followers", subscriberCount?.takeIf { it > 0 }?.toLong()?.toCompactCount())
@@ -265,7 +265,7 @@ class DetailsDto(
 
         author = byAuthorRoles.sortedBy { it.priority }.distinctBy { it.staffId }.joinToString { it.name }
         artist = byArtistRoles.sortedBy { it.priority }.distinctBy { it.staffId }.joinToString { it.name }
-        genre = genres.map { it.genreName }.joinToString()
+        genres = this@DetailsDto.genres.map { it.genreName }
         status = this@DetailsDto.publicationStatus.toStatus()
     }
 
@@ -391,17 +391,13 @@ class ChapterDto(
             name = buildChapterName(chapterTitleMode)
             dateUpload = Instant.tryParse(createdAt)
             if (useSourceChapterNumber) {
-                chapterNumber = number
+                chapterNumber = this@Book.number
             }
-            scanlator = buildString {
-                append(groups.joinToString(", ") { it.title })
-
-                // Extract group tags in chapter title
-                CHAPTER_GROUP_REGEX.matchEntire(METADATA_REGEX.replace(title.trim(), ""))?.let { match ->
-                    val groupTag = match.groups[1]?.value ?: match.groups[2]?.value
-                    groupTag?.let { append(" ($it)") }
-                }
+            // Extract group tags in chapter title
+            val groupTag = CHAPTER_GROUP_REGEX.matchEntire(METADATA_REGEX.replace(title.trim(), ""))?.let { match ->
+                match.groups[1]?.value ?: match.groups[2]?.value
             }
+            scanlators = groups.map { it.title } + listOfNotNull(groupTag)
         }
 
         private fun buildChapterName(mode: String = "optional"): String {

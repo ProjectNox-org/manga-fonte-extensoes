@@ -4,11 +4,11 @@ import android.content.SharedPreferences
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
 import keiyoushi.lib.i18n.Intl
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.XorInterceptor
 import keiyoushi.network.get
@@ -218,7 +218,7 @@ abstract class MangaPlus :
     override val supportsRelatedMangas get() = true
 
     override suspend fun getRelatedMangaList(manga: SManga): List<SManga> {
-        val genres = manga.genre?.split(", ")?.filter(String::isNotEmpty)?.toSet().orEmpty()
+        val genres = manga.genres.filter(String::isNotEmpty).toSet()
         if (genres.isEmpty()) return emptyList()
 
         val titleId = manga.url.substringAfterLast("/")
@@ -263,7 +263,11 @@ abstract class MangaPlus :
         val imageHeaders = headersBuilder()
             .set("Plus-Vw-Token", page.url)
             .build()
-        return GET(page.imageUrl!!, imageHeaders)
+        return Request.Builder()
+            .url(page.imageUrl!!)
+            .headers(imageHeaders)
+            .cacheControl(DEFAULT_CACHE_CONTROL)
+            .build()
     }
 
     private suspend fun getTitleDetails(titleId: String): TitleDetailView {

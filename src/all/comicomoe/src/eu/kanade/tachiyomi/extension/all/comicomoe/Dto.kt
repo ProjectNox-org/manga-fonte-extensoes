@@ -45,9 +45,8 @@ class MangaDto(
         // The site shows the metadata provider's fields when the title's own record lacks them
         val tagNames = tags.map { it.name }.ifEmpty { metadata?.genres?.map { it.name }.orEmpty() }
         val extraTags = comickTags.ifEmpty { metadata?.tags?.map { it.name }.orEmpty() }
-        genre = (listOfNotNull(format, demographic ?: metadata?.demographic).map { it.replaceFirstChar(Char::uppercase) } + tagNames + extraTags)
+        genres = (listOfNotNull(format, demographic ?: metadata?.demographic).map { it.replaceFirstChar(Char::uppercase) } + tagNames + extraTags)
             .distinct()
-            .joinToString()
         author = authors.filter { it.role == "author" }.joinToString { it.name }.ifEmpty { null }
         artist = authors.filter { it.role == "artist" }.joinToString { it.name }.ifEmpty { null }
         val mangaDexLink = sourceMangaId?.takeIf { sourceId == "mangadex" }?.let {
@@ -58,13 +57,13 @@ class MangaDto(
             .rating(metadata?.rating?.takeIf { (metadata.ratingCount ?: 0) > 0 }, votes = metadata?.ratingCount)
             .info(
                 year?.toString(),
-                contentRating.replaceFirstChar(Char::uppercase),
-                originalLanguage?.let { Locale.forLanguageTag(it).getDisplayLanguage(Locale.ENGLISH) },
+                this@MangaDto.contentRating.replaceFirstChar(Char::uppercase),
+                this@MangaDto.originalLanguage?.let { Locale.forLanguageTag(it).getDisplayLanguage(Locale.ENGLISH) },
                 metadata?.publishers?.joinToString(),
                 metadata?.followCount?.let { "$it follows" },
             )
             .description(metadata?.description?.takeIf(String::isNotBlank) ?: this@MangaDto.description)
-            .altTitles(altTitles.ifEmpty { metadata?.altTitles.orEmpty() }.map { it.title })
+            .altTitles(this@MangaDto.altTitles.ifEmpty { metadata?.altTitles.orEmpty() }.map { it.title })
             // The site merges both link lists, one per host
             .links(
                 (links.map { it.label to it.url } + metadataLinks + listOfNotNull(mangaDexLink))
@@ -166,14 +165,14 @@ class ChapterDto(
     fun toSChapter(provider: String) = SChapter.create().apply {
         url = id
         name = buildString {
-            volume?.let { append("Vol. ", it, " ") }
-            number?.let { append("Ch. ", it) }
+            this@ChapterDto.volume?.let { append("Vol. ", it, " ") }
+            this@ChapterDto.number?.let { append("Ch. ", it) }
             title?.let { if (isEmpty()) append(it) else append(" - ", it) }
             if (isEmpty()) append("Oneshot")
         }.trim()
-        number?.toFloatOrNull()?.let { chapterNumber = it }
+        this@ChapterDto.number?.toFloatOrNull()?.let { chapterNumber = it }
         dateUpload = Instant.tryParse(publishedAt)
-        scanlator = listOfNotNull(scanlationGroup?.trim(), provider).distinct().joinToString(" · ")
+        scanlators = listOfNotNull(scanlationGroup?.trim(), provider).distinct()
     }
 }
 

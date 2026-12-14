@@ -6,14 +6,18 @@ plugins {
 
 keiyoushi {
     name = "Pixiv Comic"
-    versionCode = 9
+    versionCode = 10
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
 
     source {
         name = "Pixivコミック"
         lang = "ja"
         baseUrl = "https://comic.pixiv.net"
+    }
+
+    deeplink {
+        path("/works/..*")
+        path("/store/products/..*")
     }
 }
 
