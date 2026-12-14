@@ -1,14 +1,14 @@
 {
-  "cause": "Build infrastructure validation failed (core): et more help at https://help.gradle.org.\n==============================================================================\n\n2: Task failed with an exception.\n-----------\n* What went wrong:\nExecution failed for task ':core:compileDebugKotlin' (registered by plugin 'com.android.internal.library').\n> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.btapi.BuildToolsApiCompilationWork\n   > Compilation error. See log for more details\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights from a Build Scan (powered by Develocity).\n> Get more help at https://help.gradle.org.\n==============================================================================\n\nBUILD FAILED in 51s\n",
-  "code_sha": "eaf6c6d31f4f15be3e390f47b2ac70ebfd4b9728",
-  "error_signature": "f1caac35ef792d72ebd2712def49dbb94e9e21c4c7a853590c6f770189a6891b",
+  "cause": "Build infrastructure validation failed (src/pt/xxxyaoi): e: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/src/pt/xxxyaoi/src/eu/kanade/tachiyomi/extension/pt/xxxyaoi/XXXYaoi.kt:160:17 Unresolved reference 'scanlator'.\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':src:pt:xxxyaoi:compileReleaseKotlin' (registered by plugin 'com.android.internal.application').\n> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.btapi.BuildToolsApiCompilationWork\n   > Compilation error. See log for more details\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights from a Build Scan (powered by Develocity).\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1m 24s\n",
+  "code_sha": "c8e147f4465062f3f037431a611f9744eee3b023",
+  "error_signature": "69e314e10bd3679a96bad4222f44ba0eca636cc1444fde0715fa4e9002ba81c8",
   "failed_units": [
-    "core"
+    "src/pt/xxxyaoi"
   ],
-  "last_signature": "ff146045e00afc190984b6f6352797f378855f8b1d20a3718f34665f1738c2e2",
-  "local_head": "eaf6c6d31f4f15be3e390f47b2ac70ebfd4b9728",
-  "recorded_at": "2026-12-13T23:36:19.594773+00:00",
-  "skip_count": 1,
+  "last_signature": "83ed9339194684ef69e916d475d6e6a448bad6ac0519a21b330ee8d61301ddf9",
+  "local_head": "c8e147f4465062f3f037431a611f9744eee3b023",
+  "recorded_at": "2026-12-14T00:05:57.195897+00:00",
+  "skip_count": 0,
   "state": "BLOCKED_STRUCTURAL",
   "upstream_head": "f8ef75b49256ddacb56b2595b1e5a5d1de0b4afc"
 }
