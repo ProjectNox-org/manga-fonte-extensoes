@@ -56,3 +56,6 @@
 
 # dont obfuscate chromium boundry interfaces, needed for reflections; used by runWebView
 -keepnames interface org.chromium.support_lib_boundary.** { *; }
+
+# Stub/app model classes are provided at runtime by the host app (compileOnly).
+-dontwarn eu.kanade.tachiyomi.source.model.**
