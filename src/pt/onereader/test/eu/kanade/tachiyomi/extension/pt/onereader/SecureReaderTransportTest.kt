@@ -3,7 +3,9 @@ package eu.kanade.tachiyomi.extension.pt.onereader
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
+import java.io.IOException
 import java.math.BigInteger
 import java.security.AlgorithmParameters
 import java.security.KeyFactory
@@ -73,6 +75,54 @@ class SecureReaderTransportTest {
         }
 
         assertArrayEquals(image, Orx4Decoder.decode("ORX4".toByteArray() + encrypted, key, encode(nonce)))
+    }
+
+    @Test
+    fun decryptsOrx4AvifImagePayload() {
+        val key = ByteArray(32) { (it + 1).toByte() }
+        val nonce = ByteArray(12) { (it + 20).toByte() }
+        val image = byteArrayOf(0, 0, 0, 0x20) + "ftypavif".toByteArray() + ByteArray(24)
+        val encrypted = Cipher.getInstance("AES/GCM/NoPadding").run {
+            init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
+            updateAAD("oneReader-orx4-v1".toByteArray())
+            doFinal(image)
+        }
+
+        assertArrayEquals(image, Orx4Decoder.decode("ORX4".toByteArray() + encrypted, key, encode(nonce)))
+    }
+
+    @Test
+    fun decryptsOrx4AvifPayloadWithCompatibleBrand() {
+        val key = ByteArray(32) { (it + 1).toByte() }
+        val nonce = ByteArray(12) { (it + 20).toByte() }
+        val image = byteArrayOf(0, 0, 0, 0x20) +
+            "ftypmif1".toByteArray() +
+            ByteArray(4) +
+            "avif".toByteArray() +
+            ByteArray(12)
+        val encrypted = Cipher.getInstance("AES/GCM/NoPadding").run {
+            init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
+            updateAAD("oneReader-orx4-v1".toByteArray())
+            doFinal(image)
+        }
+
+        assertArrayEquals(image, Orx4Decoder.decode("ORX4".toByteArray() + encrypted, key, encode(nonce)))
+    }
+
+    @Test
+    fun rejectsOrx4PayloadThatIsNotAnImage() {
+        val key = ByteArray(32) { (it + 1).toByte() }
+        val nonce = ByteArray(12) { (it + 20).toByte() }
+        val encrypted = Cipher.getInstance("AES/GCM/NoPadding").run {
+            init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
+            updateAAD("oneReader-orx4-v1".toByteArray())
+            doFinal("not an image".toByteArray())
+        }
+
+        val error = assertThrows(IOException::class.java) {
+            Orx4Decoder.decode("ORX4".toByteArray() + encrypted, key, encode(nonce))
+        }
+        assertEquals("A mídia ORX4 não contém uma imagem válida", error.message)
     }
 
     @Test

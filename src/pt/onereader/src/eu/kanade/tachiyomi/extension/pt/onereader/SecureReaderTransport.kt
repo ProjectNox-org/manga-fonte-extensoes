@@ -185,15 +185,44 @@ internal object Orx4Decoder {
         return clear
     }
 
-    private fun hasImageSignature(bytes: ByteArray): Boolean = (bytes.size >= 12 && bytes.copyOfRange(0, 4).contentEquals(RIFF) && bytes.copyOfRange(8, 12).contentEquals(WEBP)) ||
-        (bytes.size >= 8 && bytes.copyOfRange(0, 8).contentEquals(PNG)) ||
-        (bytes.size >= 3 && bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte() && bytes[2] == 0xff.toByte())
+    private fun hasImageSignature(bytes: ByteArray): Boolean = hasWebpSignature(bytes) ||
+        hasPngSignature(bytes) ||
+        hasJpegSignature(bytes) ||
+        hasAvifSignature(bytes)
+
+    private fun hasWebpSignature(bytes: ByteArray): Boolean = bytes.size >= 12 &&
+        bytes.copyOfRange(0, 4).contentEquals(RIFF) &&
+        bytes.copyOfRange(8, 12).contentEquals(WEBP)
+
+    private fun hasPngSignature(bytes: ByteArray): Boolean = bytes.size >= 8 &&
+        bytes.copyOfRange(0, 8).contentEquals(PNG)
+
+    private fun hasJpegSignature(bytes: ByteArray): Boolean = bytes.size >= 3 &&
+        bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte() && bytes[2] == 0xff.toByte()
+
+    private fun hasAvifSignature(bytes: ByteArray): Boolean {
+        if (bytes.size < 12 || !bytes.copyOfRange(4, 8).contentEquals(FTYP)) return false
+        val brand = bytes.copyOfRange(8, 12)
+        if (brand.contentEquals(AVIF) || brand.contentEquals(AVIS)) return true
+        val boxSize = bytes.copyOfRange(0, 4).fold(0) { size, byte -> (size shl 8) or (byte.toInt() and 0xff) }
+        if (boxSize < 16 || boxSize > bytes.size) return false
+        var offset = 16
+        while (offset + 4 <= boxSize) {
+            val compatible = bytes.copyOfRange(offset, offset + 4)
+            if (compatible.contentEquals(AVIF) || compatible.contentEquals(AVIS)) return true
+            offset += 4
+        }
+        return false
+    }
 
     private val ORX4_MAGIC = byteArrayOf(0x4f, 0x52, 0x58, 0x34)
     private val ORX4_AAD = "oneReader-orx4-v1".toByteArray(Charsets.UTF_8)
     private val RIFF = "RIFF".toByteArray(Charsets.US_ASCII)
     private val WEBP = "WEBP".toByteArray(Charsets.US_ASCII)
     private val PNG = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
+    private val FTYP = "ftyp".toByteArray(Charsets.US_ASCII)
+    private val AVIF = "avif".toByteArray(Charsets.US_ASCII)
+    private val AVIS = "avis".toByteArray(Charsets.US_ASCII)
 }
 
 internal fun String.decodeBase64Url(): ByteArray = try {
