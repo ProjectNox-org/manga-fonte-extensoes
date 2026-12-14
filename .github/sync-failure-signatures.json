@@ -44,7 +44,7 @@
   "last_signature": "d8294be8e7941207f820ad22b95648dee1c660254c3193122b6aca4daab72146",
   "local_head": "ad55eae0004d77bd5586198ffb3befa327a6fc8d",
   "recorded_at": "2026-12-14T00:45:46.363542+00:00",
-  "skip_count": 0,
+  "skip_count": 1,
   "state": "BLOCKED_STRUCTURAL",
   "upstream_head": "f8ef75b49256ddacb56b2595b1e5a5d1de0b4afc"
 }
