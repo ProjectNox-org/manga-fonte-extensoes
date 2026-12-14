@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.extension.en.comicland
 
 import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
+import keiyoushi.source.model.genre
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -54,7 +55,7 @@ class ComicDetailDto(
         description = this@ComicDetailDto.description
         author = authors?.joinToString { it.name }
         artist = artists?.joinToString { it.name }
-        genre = genres?.joinToString { it.name }
+        genres = this@ComicDetailDto.genres?.mapNotNull { it.name } ?: emptyList()
         initialized = true
     }
 }

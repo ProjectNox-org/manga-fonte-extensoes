@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.extension.all.gocomics
 
 import keiyoushi.source.model.SManga
+import keiyoushi.source.model.genre
 import keiyoushi.utils.MarkdownDescription
 import kotlinx.serialization.Serializable
 

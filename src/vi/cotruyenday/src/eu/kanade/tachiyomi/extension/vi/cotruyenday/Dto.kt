@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.extension.vi.cotruyenday
 
 import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
+import keiyoushi.source.model.genre
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable

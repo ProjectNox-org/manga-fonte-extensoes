@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.extension.es.manhwaweb
 
 import keiyoushi.source.model.SManga
+import keiyoushi.source.model.genre
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -98,7 +99,7 @@ class ComicDetailsDto(
             description += "Nombres alternativos: $alternativeName"
         }
         status = parseStatus(this@ComicDetailsDto.status)
-        genre = genres.joinToString { it.values.first() }
+        genres = this@ComicDetailsDto.genres.map { it.values.first() }
         author = authors.joinToString { it.name }.ifEmpty { null }
         artist = artists.joinToString { it.name }.ifEmpty { null }
         initialized = true

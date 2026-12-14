@@ -1,7 +1,9 @@
 package eu.kanade.tachiyomi.extension.vi.suicaodex
 
 import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.scanlator
 import keiyoushi.source.model.SManga
+import keiyoushi.source.model.genre
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject

@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.extension.ja.drecomics
 
 import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
+import keiyoushi.source.model.genre
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -84,7 +85,7 @@ class DetailsResponse(
                 append("\n\n18+")
             }
         }
-        genre = genres?.joinToString { it.name }
+        genres = this@DetailsResponse.genres?.mapNotNull { it.name } ?: emptyList()
         status = when (this@DetailsResponse.status) {
             "ongoing" -> SManga.Status.ONGOING
             "completed" -> SManga.Status.COMPLETED

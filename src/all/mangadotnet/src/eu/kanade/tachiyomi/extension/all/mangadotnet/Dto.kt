@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.extension.all.mangadotnet
 
 import keiyoushi.source.model.SManga
+import keiyoushi.source.model.genre
 import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.parseAs
 import kotlinx.serialization.SerialName

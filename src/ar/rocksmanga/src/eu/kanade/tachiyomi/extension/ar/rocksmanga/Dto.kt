@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.extension.ar.rocksmanga
 
 import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
+import keiyoushi.source.model.genre
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.SerialName
@@ -40,7 +41,7 @@ class DetailsDto(val manga: MangaDto) {
                     append("أسماء أخرى:\n", it.joinToString("\n"))
                 }
             }.ifEmpty { null }
-            genre = genres.joinToString { it.name }.ifEmpty { null }
+            genres = this@MangaDto.genres.mapNotNull { it.name }
             thumbnailUrl = coverUrl?.let { "$apiUrl$it" }
             status = when (this@MangaDto.status) {
                 "RELEASING" -> SManga.Status.ONGOING

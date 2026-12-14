@@ -1,7 +1,9 @@
 package eu.kanade.tachiyomi.extension.es.skymangas
 
 import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.scanlator
 import keiyoushi.source.model.SManga
+import keiyoushi.source.model.genre
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
@@ -69,10 +71,8 @@ class MangaDetails(
         artist = this@MangaDetails.artist?.trim()?.ifEmpty { null }
         thumbnailUrl = coverUrl?.let(::imageUrl)
         status = parseStatus(statusId)
-        genre = (listOfNotNull(originationName, DEMOGRAPHICS[demographicId]) + genres.map { it.name } + tags.map { it.name })
+        genres = (listOfNotNull(originationName, DEMOGRAPHICS[demographicId]) + this@MangaDetails.genres.mapNotNull { it.name } + tags.mapNotNull { it.name })
             .distinct()
-            .joinToString()
-            .ifEmpty { null }
         description = buildString {
             val info = listOfNotNull(
                 if (ratingCount > 0) "★ ${String.format(Locale.ROOT, "%.1f", ratingAvg)} ($ratingCount)" else null,
