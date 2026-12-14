@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "AllHentai"
-    versionCode = 28
+    versionCode = 29
     contentWarning = ContentWarning.NSFW
     theme = "grouple"
 

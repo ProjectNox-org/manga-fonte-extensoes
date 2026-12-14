@@ -84,7 +84,7 @@ class ComicSeriesLd(
             "annulé", "annule", "abandonné", "abandonne", "cancelled" -> SManga.Status.CANCELLED
             else -> SManga.Status.UNKNOWN
         }
-        genre = (listOfNotNull(typeLabel.toTypeLabel()) + this@ComicSeriesLd.genre).joinToString()
+        genres = (listOfNotNull(typeLabel.toTypeLabel()) + this@ComicSeriesLd.genre)
     }
 
     private fun String?.toTypeLabel(): String? = when (this?.lowercase()) {
@@ -111,7 +111,7 @@ class NextChapterDto(
     val images: List<ImageDto> = emptyList(),
 ) {
     fun toSChapter(mangaSlug: String) = SChapter.create().apply {
-        val numberString = number.toString().substringBefore(".0")
+        val numberString = this@NextChapterDto.number.toString().substringBefore(".0")
         url = "/read/$mangaSlug/$numberString"
         val cleanTitle = title.trim()
         val base = "Chapitre $numberString"
@@ -124,8 +124,8 @@ class NextChapterDto(
         if (type.equals("PREMIUM", ignoreCase = true)) {
             name = "🔒 $name"
         }
-        chapterNumber = number.toFloat()
-        scanlator = "Rimu Scans"
+        chapterNumber = this@NextChapterDto.number.toFloat()
+        scanlators = listOf("Rimu Scans")
         dateUpload = Instant.tryParse(releaseDate)
     }
 }
