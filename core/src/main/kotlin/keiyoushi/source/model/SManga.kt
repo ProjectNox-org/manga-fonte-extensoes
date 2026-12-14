@@ -20,6 +20,13 @@ class SManga(
     var initialized: Boolean = false,
 ) {
 
+    @Deprecated("Use genres", ReplaceWith("genres"))
+    var genre: String?
+        get() = genres.joinToString(", ")
+        set(value) {
+            genres = value?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+        }
+
     /** Stores [url] without its scheme and domain, so it survives a domain change. */
     fun setUrlWithoutDomain(url: String) {
         this.url = urlWithoutDomain(url)

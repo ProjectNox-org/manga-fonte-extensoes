@@ -18,6 +18,13 @@ class SChapter(
     var memo: JsonObject = JsonObject(emptyMap()),
 ) {
 
+    @Deprecated("Use scanlators", ReplaceWith("scanlators"))
+    var scanlator: String?
+        get() = scanlators.joinToString(", ")
+        set(value) {
+            scanlators = listOfNotNull(value)
+        }
+
     /** Stores [url] without its scheme and domain, so it survives a domain change. */
     fun setUrlWithoutDomain(url: String) {
         this.url = urlWithoutDomain(url)

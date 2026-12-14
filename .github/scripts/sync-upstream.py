@@ -1650,6 +1650,8 @@ CORE_UPSTREAM_PREFIXES = (
 NOX_OWNED_CORE_FILES = {
     "core/src/main/kotlin/keiyoushi/source/MirrorPreferences.kt",
     "core/src/main/kotlin/keiyoushi/network/OkHttp.kt",
+    "core/src/main/kotlin/keiyoushi/source/model/SManga.kt",
+    "core/src/main/kotlin/keiyoushi/source/model/SChapter.kt",
     "core/src/main/kotlin/keiyoushi/source/model/NoxLegacyModelCompat.kt",
     "core/src/test/kotlin/keiyoushi/source/MirrorPreferencesTest.kt",
     "core/src/test/kotlin/keiyoushi/utils/MihonCatalogParserTest.kt",
