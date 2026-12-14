@@ -52,7 +52,7 @@ class SeriesDto(
         title = name
         thumbnailUrl = coverUrl
         url = slug
-        genre = genres?.joinToString { it.name }
+        genres = this@SeriesDto.genres?.mapNotNull { it.name } ?: emptyList()
     }
 }
 

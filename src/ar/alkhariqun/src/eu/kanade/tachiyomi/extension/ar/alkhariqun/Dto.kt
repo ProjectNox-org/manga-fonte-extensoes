@@ -2,7 +2,6 @@ package eu.kanade.tachiyomi.extension.ar.alkhariqun
 
 import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
-import keiyoushi.source.model.genre
 import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.tryParseDate
 import kotlinx.serialization.SerialName

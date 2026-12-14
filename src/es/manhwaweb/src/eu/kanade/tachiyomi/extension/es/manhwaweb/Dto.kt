@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.extension.es.manhwaweb
 
 import keiyoushi.source.model.SManga
-import keiyoushi.source.model.genre
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 

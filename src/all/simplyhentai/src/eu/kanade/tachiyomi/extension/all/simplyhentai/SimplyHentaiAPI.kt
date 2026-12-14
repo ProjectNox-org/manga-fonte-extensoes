@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.extension.all.simplyhentai
 
 import keiyoushi.source.model.SManga
-import keiyoushi.source.model.genre
 import keiyoushi.utils.MarkdownDescription
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable

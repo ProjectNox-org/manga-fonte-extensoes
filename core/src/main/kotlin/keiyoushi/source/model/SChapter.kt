@@ -18,6 +18,20 @@ class SChapter(
     var memo: JsonObject = JsonObject(emptyMap()),
 ) {
 
+    @Deprecated("Use chapterNumber", ReplaceWith("chapterNumber"))
+    var chapter_number: Float
+        get() = chapterNumber
+        set(value) {
+            chapterNumber = value
+        }
+
+    @Deprecated("Use dateUpload", ReplaceWith("dateUpload"))
+    var date_upload: Long
+        get() = dateUpload
+        set(value) {
+            dateUpload = value
+        }
+
     @Deprecated("Use scanlators", ReplaceWith("scanlators"))
     var scanlator: String?
         get() = scanlators.joinToString(", ")

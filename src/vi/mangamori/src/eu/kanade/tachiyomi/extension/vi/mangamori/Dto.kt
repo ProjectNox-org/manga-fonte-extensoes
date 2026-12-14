@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.extension.vi.mangamori
 
 import keiyoushi.source.model.SChapter
-import keiyoushi.source.model.scanlator
 import keiyoushi.source.model.SManga
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.Serializable
