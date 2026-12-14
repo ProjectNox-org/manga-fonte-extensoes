@@ -34,8 +34,8 @@ internal class SeriesDto(
         author = this@SeriesDto.author.split(" / ").map(String::trim).filter(String::isNotEmpty).distinct().joinToString().ifEmpty { null }
         artist = this@SeriesDto.artist.takeIf(String::isNotBlank)
         thumbnailUrl = coverUrl.takeIf(String::isNotBlank)?.toMediaUrl(imageOrigin)
-        genre = (listOfNotNull(type.takeIf(String::isNotBlank)?.replaceFirstChar(Char::titlecase)) + genres)
-            .distinct().joinToString()
+        genres = (listOfNotNull(type.takeIf(String::isNotBlank)?.replaceFirstChar(Char::titlecase)) + this@SeriesDto.genres)
+            .distinct()
         description = MarkdownDescription.Builder()
             .description(synopsis)
             .altTitles(listOf(altTitle).filter { it.isNotBlank() && it != title })
@@ -64,14 +64,14 @@ internal class ChapterDto(
     val date get() = Instant.tryParse(publishAt ?: createdAt)
 
     fun toSChapter(volume: Int?) = SChapter.create().apply {
-        val displayNumber = number.toString().removeSuffix(".0")
+        val displayNumber = this@ChapterDto.number.toString().removeSuffix(".0")
         url = id
         memo = buildJsonObject { put("path", "/leer/$seriesId/$displayNumber") }
         name = buildString {
             if (volume != null) append("Vol. $volume · ")
             append(title.ifBlank { "Capítulo $displayNumber" })
         }
-        chapterNumber = number.toFloat()
+        chapterNumber = this@ChapterDto.number.toFloat()
         dateUpload = date
     }
 }

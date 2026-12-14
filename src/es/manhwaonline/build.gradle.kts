@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "ManhwaOnline"
-    versionCode = 63
+    versionCode = 64
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
 
     source {
         lang = "es"

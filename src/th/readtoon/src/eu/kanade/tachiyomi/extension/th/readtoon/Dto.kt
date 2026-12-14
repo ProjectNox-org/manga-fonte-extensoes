@@ -70,12 +70,12 @@ class ListMetaDto(val isLastPage: Boolean)
 class ContentDto(
     private val title: String,
     private val slug: String,
-    @SerialName("thumbnailUrl") private val thumbnailUrl: String? = null,
+    @SerialName("thumbnail_url") private val thumbnailUrl: String? = null,
 ) {
     fun toSManga() = SManga.create().apply {
         url = slug
         title = this@ContentDto.title
-        thumbnailUrl = thumbnailUrl?.let { cdnUrl(it) }
+        thumbnailUrl = this@ContentDto.thumbnailUrl?.let { cdnUrl(it) }
     }
 }
 
@@ -95,8 +95,8 @@ class ContentPageDto(
     fun toSManga() = SManga.create().apply {
         url = slug
         title = this@ContentPageDto.title
-        thumbnailUrl = thumbnailUrl?.let { cdnUrl(it) }
-        genre = genres.joinToString { it.name }.ifEmpty { null }
+        thumbnailUrl = this@ContentPageDto.thumbnailUrl?.let { cdnUrl(it) }
+        genres = this@ContentPageDto.genres.map { it.name }
         status = when (attribute("status")) {
             "ongoing" -> SManga.Status.ONGOING
             "completed" -> SManga.Status.COMPLETED
@@ -132,7 +132,7 @@ class ChapterDto(
         name = if (isPaid) "🔒 $title" else title
         chapterNumber = no.toFloat()
         dateUpload = Instant.tryParse(publishedAt)
-        scanlator = user?.nickname
+        scanlators = listOfNotNull(user?.nickname)
     }
 }
 

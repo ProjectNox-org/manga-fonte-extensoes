@@ -216,13 +216,7 @@ abstract class Luscious :
         ).parseGraphQLAs<AlbumListData>()
         with(data.album.list) {
             return MangasPage(
-                this.items.map {
-                    SManga.create().apply {
-                        url = it.url
-                        title = it.title
-                        thumbnailUrl = it.cover.url
-                    }
-                },
+                this.items.map { SManga(url = it.url, title = it.title, thumbnailUrl = it.cover.url) },
                 this.info.hasNextPage,
             )
         }
@@ -251,12 +245,12 @@ abstract class Luscious :
 
         val chapterList = if (fetchChapters) {
             getPictures(id, listed).mapIndexed { i, picture ->
-                SChapter.create().apply {
-                    url = picture.url!!
-                    name = listOfNotNull(i + 1, picture.title?.trim()?.takeIf { it.isNotEmpty() }).joinToString(" - ")
-                    chapterNumber = (i + 1).toFloat()
-                    dateUpload = (picture.created?.toLong() ?: 0L) * 1000L
-                }
+                SChapter(
+                    url = picture.url!!,
+                    name = listOfNotNull(i + 1, picture.title?.trim()?.takeIf { it.isNotEmpty() }).joinToString(" - "),
+                    chapterNumber = (i + 1).toFloat(),
+                    dateUpload = (picture.created?.toLong() ?: 0L) * 1000L,
+                )
             }.reversed()
         } else {
             chapters
@@ -273,19 +267,41 @@ abstract class Luscious :
             data.tags.map { it.text } +
             data.content.title
         val artist = data.tags.find { it.text.contains("Artist:") }?.text?.substringAfter(":")?.trim()
-        return SManga.create().apply {
-            url = data.url
-            title = data.title
-            this.artist = artist
-            author = artist
+        return SManga(
+            url = data.url,
+            title = data.title,
+            artist = artist,
+            author = artist,
             description = MarkdownDescription.Builder()
                 .description(if (listed < data.numberOfPictures) "Log in via WebView to list all ${data.numberOfPictures} pictures" else null)
                 .description(data.description)
                 .field("Pictures", data.numberOfPictures.toString())
                 .field("Animated Pictures", data.numberOfAnimatedPictures.toString())
-                .build()
-            genre = genres.joinToString()
-            thumbnailUrl = data.cover.url
+                .build(),
+            genres = genres,
+            thumbnailUrl = data.cover.url,
+        )
+    }
+
+    override val supportsRelatedMangas get() = true
+
+    override suspend fun getRelatedMangaList(manga: SManga): List<SManga> {
+        val id = albumId(manga.url)
+        val data = client.graphQLGet(
+            apiBaseUrl,
+            query = albumListRelatedQuery,
+            operationName = "AlbumListRelated",
+            variables = SingleIdVariable(id).toJsonElement(),
+            fetch = Fetch.XHR,
+        ).parseGraphQLAs<AlbumRelatedData>()
+        with(data.album.listRelated) {
+            return listOfNotNull(
+                moreLikeThis,
+                itemsLikedLikeThis,
+                itemsCreatedByThisUser,
+            ).flatMap { relatedItems ->
+                relatedItems.map { SManga(url = it.url, title = it.title, thumbnailUrl = it.cover.url) }
+            }
         }
     }
 

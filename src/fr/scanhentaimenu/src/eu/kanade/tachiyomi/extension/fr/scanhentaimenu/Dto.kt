@@ -66,11 +66,9 @@ class MangaDetail(
         author = authors.joinToString { it.name.trim() }.ifBlank { null }
         artist = artists.joinToString { it.name.trim() }.ifBlank { null }
         description = this@MangaDetail.description?.trim()?.ifBlank { null }
-        genre = (genres.map { it.name.trim() } + tags.map { it.name.trim() })
+        genres = (this@MangaDetail.genres.map { it.name.trim() } + tags.map { it.name.trim() })
             .filter(String::isNotBlank)
             .distinct()
-            .joinToString()
-            .ifBlank { null }
         status = when (this@MangaDetail.status?.uppercase()) {
             "ONGOING" -> SManga.Status.ONGOING
             "COMPLETED" -> SManga.Status.COMPLETED
@@ -97,7 +95,7 @@ class ChapterItem(
 ) {
     fun toSChapter(): SChapter = SChapter.create().apply {
         url = id
-        val numberStr = chapterNumber?.let {
+        val numberStr = this@ChapterItem.chapterNumber?.let {
             if (it % 1.0 == 0.0) it.toInt().toString() else it.toString()
         }
         val defaultName = if (numberStr != null) "Chapitre $numberStr" else "Chapitre"
@@ -108,7 +106,7 @@ class ChapterItem(
             }
             else -> title.trim()
         }
-        chapterNumber = chapterNumber?.toFloat() ?: -1f
+        chapterNumber = this@ChapterItem.chapterNumber?.toFloat() ?: -1f
         dateUpload = Instant.tryParse(publishedAt)
     }
 }

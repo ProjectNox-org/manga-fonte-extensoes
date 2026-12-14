@@ -49,7 +49,7 @@ class MangaDto(
         artist = artists.cleanNames()
         genres = buildList {
             type?.trim()?.takeIf(String::isNotBlank)?.let(::add)
-            genres?.forEach { item ->
+            this@MangaDto.genres?.forEach { item ->
                 item.trim().takeIf(String::isNotBlank)?.let(::add)
             }
         }.distinct()

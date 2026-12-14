@@ -82,10 +82,8 @@ class MangaDto(
                 alternativeTitles.forEach { append("- ", it.trim(), "\n") }
             }
         }.trim().ifEmpty { null }
-        genre = (listOfNotNull(type?.replaceFirstChar(Char::uppercase)) + genres.orEmpty().map { it.name })
+        genres = (listOfNotNull(type?.replaceFirstChar(Char::uppercase)) + this@MangaDto.genres.orEmpty().map { it.name })
             .distinct()
-            .ifEmpty { null }
-            ?.joinToString()
         status = when (this@MangaDto.status) {
             "ongoing" -> SManga.Status.ONGOING
             "completed" -> SManga.Status.COMPLETED
@@ -99,7 +97,7 @@ class MangaDto(
 
 @Serializable
 class ChapterDto(
-    @SerialName("chapterNumber") private val chapterNumber: Double,
+    @SerialName("chapter_number") private val chapterNumber: Double,
     private val title: String,
     private val group: String? = null,
     @SerialName("created_at") private val createdAt: String? = null,
@@ -110,7 +108,7 @@ class ChapterDto(
             .addPathSegment("title")
             .addPathSegment(mangaSlug)
             .addPathSegment("chapter")
-            .addPathSegment(chapterNumber.toString().removeSuffix(".0"))
+            .addPathSegment(this@ChapterDto.chapterNumber.toString().removeSuffix(".0"))
             .apply { group?.let { addQueryParameter("group", it) } }
             .build()
         url = buildString {
@@ -118,7 +116,7 @@ class ChapterDto(
             chapterUrl.encodedQuery?.let { append('?', it) }
         }
         name = title
-        scanlator = group?.takeUnless { it == "(none)" }
+        scanlators = listOfNotNull(group?.takeUnless { it == "(none)" })
         dateUpload = Instant.tryParse(releaseDate ?: createdAt)
     }
 }

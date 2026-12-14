@@ -37,16 +37,16 @@ class MangaDto(
         thumbnailUrl = coverUrl
         author = this@MangaDto.author?.ifBlank { null }
         artist = this@MangaDto.artist?.ifBlank { null }
-        genre = buildList {
+        genres = buildList {
             type?.let(::add)
-            addAll(genres)
-        }.joinToString().ifBlank { null }
+            addAll(this@MangaDto.genres)
+        }
         description = buildString {
             this@MangaDto.description?.let { append(it.trim()) }
-            if (altTitles.isNotEmpty()) {
+            if (this@MangaDto.altTitles.isNotEmpty()) {
                 if (isNotEmpty()) append("\n\n")
                 append("Alternatif isimler: ")
-                append(altTitles.joinToString())
+                append(this@MangaDto.altTitles.joinToString())
             }
         }.ifBlank { null }
         status = when (this@MangaDto.status) {
@@ -73,11 +73,11 @@ class ChapterDto(
         memo = buildJsonObject {
             put("mangaId", mangaId)
             put("slug", slug)
-            put("number", number.toString().removeSuffix(".0"))
+            put("number", this@ChapterDto.number.toString().removeSuffix(".0"))
             if (locked) put("lockedUntil", Instant.tryParse(lockExpiresAt))
         }
         name = if (locked) "$title 🔒" else title
-        chapterNumber = number
+        chapterNumber = this@ChapterDto.number
         dateUpload = Instant.tryParse(publishAt ?: createdAt)
     }
 }

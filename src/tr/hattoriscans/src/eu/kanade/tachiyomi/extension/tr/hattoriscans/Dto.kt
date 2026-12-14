@@ -67,10 +67,10 @@ class MangaDetailsDto(
         thumbnailUrl = coverImage?.let { baseUrl + it }
         author = authors.joinToString { it.name }.ifBlank { this@MangaDetailsDto.author }
         artist = artists.joinToString { it.name }.ifBlank { this@MangaDetailsDto.artist }
-        genre = buildList {
+        genres = buildList {
             type?.let { add(it.replaceFirstChar(Char::uppercase)) }
-            genres.mapTo(this) { it.name }
-        }.joinToString().ifBlank { null }
+            this@MangaDetailsDto.genres.mapTo(this) { it.name }
+        }
         description = MarkdownDescription.Builder()
             .rating(ratingAverage?.takeIf { ratingCount != 0 }, max = 5, votes = ratingCount)
             .description(this@MangaDetailsDto.description)
@@ -105,7 +105,7 @@ class ChapterDto(
         url = slug
         memo = buildJsonObject { put("manga", mangaSlug) }
         name = if (subtitle.isNullOrBlank()) title else "$title - $subtitle"
-        this.chapterNumber = chapterNumber
+        chapterNumber = this@ChapterDto.chapterNumber
         dateUpload = Instant.tryParse(releaseDate)
     }
 }

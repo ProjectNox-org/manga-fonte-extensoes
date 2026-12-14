@@ -27,7 +27,7 @@ class WorkDto(
         title = mainTitle
         thumbnailUrl = coverUrl
         author = authorOrStudio?.takeIf { it.isNotBlank() }
-        genre = genres?.joinToString()
+        genres = this@WorkDto.genres.orEmpty()
         description = buildString {
             synopsis?.let { append(it) }
             titleEn?.takeIf { it.isNotBlank() && it != mainTitle }?.let {
@@ -47,17 +47,17 @@ class WorkDto(
 @Serializable
 class ChapterDto(
     private val id: String,
-    @SerialName("chapterNumber") private val chapterNumber: Double,
+    @SerialName("chapter_number") private val chapterNumber: Double,
     private val title: String? = null,
     @SerialName("is_free") private val isFree: Boolean? = null,
     @SerialName("created_at") private val createdAt: String? = null,
 ) {
     fun toSChapter(slug: String) = SChapter.create().apply {
-        val number = chapterNumber.toString().removeSuffix(".0")
+        val number = this@ChapterDto.chapterNumber.toString().removeSuffix(".0")
         val chapterName = title?.takeIf { it.isNotBlank() } ?: "الفصل $number"
         url = "/series/$slug/main/ch/$number"
         name = if (isFree == false) "🔒 $chapterName" else chapterName
-        chapterNumber = chapterNumber.toFloat()
+        chapterNumber = this@ChapterDto.chapterNumber.toFloat()
         dateUpload = Instant.tryParse(createdAt)
         memo = buildJsonObject { put(DespairManga.CHAPTER_ID, id) }
     }

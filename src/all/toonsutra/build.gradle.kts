@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Toonsutra"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
 
     listOf("en", "hi", "ta", "te", "kn", "ml", "mr", "gu", "bn", "id", "es", "pt").forEach {
         source {

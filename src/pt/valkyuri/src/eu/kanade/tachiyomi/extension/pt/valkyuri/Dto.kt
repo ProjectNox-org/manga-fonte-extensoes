@@ -125,7 +125,7 @@ class MangaDto(
         url = slug
         title = name
         thumbnail_url = coverUrl
-        genre = genres.orEmpty().joinToString { it.name() }
+        genre = this@MangaDto.genres.orEmpty().joinToString { it.name() }
         status = this@MangaDto.status.toStatus()
 
         if (isDetails) {

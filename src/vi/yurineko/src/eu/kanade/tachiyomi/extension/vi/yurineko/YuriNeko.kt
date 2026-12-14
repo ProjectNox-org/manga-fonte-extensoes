@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.extension.vi.yurineko
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.addCookie
 import keiyoushi.network.get
@@ -263,14 +263,14 @@ abstract class YuriNeko : KeiSource() {
 
         val authors = details.linkedAuthors.map(LinkedPersonDto::name).joinToString()
         val artists = details.linkedArtists.map(LinkedPersonDto::name).joinToString()
-        val genres = details.tags.map(TagDto::name).joinToString()
+        val genres = details.tags.map(TagDto::name)
 
         return SManga.create().apply {
             setUrlWithoutDomain(mangaUrl)
             title = details.title
             author = authors.takeIf(String::isNotEmpty)
             artist = artists.takeIf(String::isNotEmpty)
-            genre = genres.takeIf(String::isNotEmpty)
+            this.genres = genres
             status = parseStatus(details.status)
             description = details.description?.let(::htmlToText)
             thumbnailUrl = cdnImageUrl(details.thumbnailUrl)
@@ -296,19 +296,18 @@ abstract class YuriNeko : KeiSource() {
             ?: "$baseUrl${manga.url}".toHttpUrl().mangaIdOrNull()
             ?: extractMangaIdFromDocument(client.get("$baseUrl${manga.url}", Fetch.DOCUMENT).asJsoup())
             ?: throw IllegalArgumentException("Không tìm thấy manga id từ URL: ${manga.url}")
-        return coroutineScope {
-            val updatedManga = async {
+        return SMangaUpdate(
+            manga = {
                 when {
                     fetchDetails -> fetchMangaDetails(mangaId, "/manga/$mangaId", manga.memo)
                     cachedMangaId == null -> manga.apply { memo = memo.withMangaId(mangaId) }
                     else -> manga
                 }
-            }
-            val updatedChapters = async {
+            },
+            chapters = {
                 if (fetchChapters) fetchAllChapters(mangaId) else chapters
-            }
-            SMangaUpdate(updatedManga.await(), updatedChapters.await())
-        }
+            },
+        )
     }
 
     private fun List<MangaDto>.excludingNovels() = filter { it.type != "NOVEL" }
@@ -451,7 +450,11 @@ abstract class YuriNeko : KeiSource() {
             xIk?.let { add("x-ik", it) }
         }.build()
 
-        return GET(imageUrl, imageHeaders)
+        return Request.Builder()
+            .url(imageUrl)
+            .headers(imageHeaders)
+            .cacheControl(DEFAULT_CACHE_CONTROL)
+            .build()
     }
 
     private fun cdnImageUrl(path: String?): String? {

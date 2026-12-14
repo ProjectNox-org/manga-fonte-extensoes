@@ -85,10 +85,9 @@ class MangaDto(
         description = this@MangaDto.description?.ifBlank { null } ?: synopsis
         author = writers?.joinToString { it.name }
         artist = artists?.joinToString { it.name }
-        genre = (genres.orEmpty() + themes.orEmpty())
+        genres = (this@MangaDto.genres.orEmpty() + themes.orEmpty())
             .map { it.name }
             .distinct()
-            .joinToString()
         status = when (seriesStatus?.uppercase()) {
             "ONGOING" -> SManga.Status.ONGOING
             "COMPLETED" -> SManga.Status.COMPLETED
@@ -119,9 +118,9 @@ class ChapterDto(
     fun toSChapter(mangaSlug: String): SChapter = SChapter.create().apply {
         url = "$mangaSlug/$slug"
         name = title
-        chapterNumber = number ?: -1f
+        chapterNumber = this@ChapterDto.number ?: -1f
         dateUpload = Instant.tryParse(createdAt)
-        scanlator = if (isSpecial) "Özel Bölüm" else null
+        scanlators = listOfNotNull(if (isSpecial) "Özel Bölüm" else null)
     }
 }
 

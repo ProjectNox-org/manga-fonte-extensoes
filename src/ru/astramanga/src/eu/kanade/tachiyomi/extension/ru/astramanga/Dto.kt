@@ -67,11 +67,11 @@ class TitleDto(
             if (isNotEmpty()) appendLine()
             append(this@TitleDto.description?.trim().orEmpty())
         }.trim()
-        genre = buildList {
+        genres = buildList {
             type?.let { add(typeName(it)) }
-            genres?.mapNotNull { it.name }?.let { addAll(it) }
+            this@TitleDto.genres?.mapNotNull { it.name }?.let { addAll(it) }
             tags?.mapNotNull { it.name }?.let { addAll(it) }
-        }.filter { it.isNotBlank() }.distinct().joinToString()
+        }.filter { it.isNotBlank() }.distinct()
         status = parseStatus(this@TitleDto.status)
         memo = buildJsonObject {
             put("id", id)
@@ -126,9 +126,9 @@ class ChapterDto(
             append("Глава ${numberStr()}")
             this@ChapterDto.name?.takeIf { it.isNotBlank() && !chapterCheck.matches(it) }?.let { append(" — $it") }
         }
-        chapterNumber = number
+        chapterNumber = this@ChapterDto.number
         dateUpload = Instant.tryParse(publishedAt)
-        translator?.takeIf(String::isNotBlank)?.let { scanlator = translator }
+        translator?.takeIf(String::isNotBlank)?.let { scanlators = listOf(it) }
     }
     companion object {
         private val chapterCheck = """^Глава [\d.]+$""".toRegex()

@@ -56,13 +56,12 @@ class Title(
             agency?.let { append("\n\nPublisher: $it") }
             if (isMature == true) append("\n\nRating: 18+")
         }
-        genre = listOfNotNull(genres, subGenres, tags)
+        genres = listOfNotNull(this@Title.genres, subGenres, tags)
             .flatten()
             .map(NamedEntity::name)
             .distinct()
-            .joinToString()
         status = if (isCompleted == true) SManga.Status.COMPLETED else SManga.Status.ONGOING
-        thumbnailUrl = thumbnailUrl?.replace("_vertical.jpg", "_large_vertical.jpg")
+        thumbnailUrl = this@Title.thumbnailUrl?.replace("_vertical.jpg", "_large_vertical.jpg")
     }
 }
 
@@ -86,7 +85,7 @@ class Episode(
     fun toSChapter() = SChapter.create().apply {
         val lock = if (isLocked) "🔒 " else ""
         url = id.toString()
-        name = lock + "Chapter $number"
+        name = lock + "Chapter ${this@Episode.number}"
         dateUpload = dateFormat.tryParseDate(startAt)
         chapterNumber = displayOrder?.toFloat() ?: -1f
     }

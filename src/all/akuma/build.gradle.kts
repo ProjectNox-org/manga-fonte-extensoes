@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Akuma"
-    versionCode = 13
+    versionCode = 14
     contentWarning = ContentWarning.NSFW
 
     listOf(

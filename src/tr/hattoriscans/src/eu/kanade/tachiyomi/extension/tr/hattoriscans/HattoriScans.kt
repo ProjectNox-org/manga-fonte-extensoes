@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.extension.tr.hattoriscans
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.fetch
 import keiyoushi.network.get
@@ -26,6 +26,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
 import java.text.Collator
@@ -119,18 +120,23 @@ abstract class HattoriScans : KeiSource() {
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
-        val details = async {
-            if (!fetchDetails) return@async manga
-            client.get("$baseUrl/api/manga/${manga.url}", Fetch.XHR).parseAs<MangaDetailsDto>().toSManga(baseUrl)
-        }
-        val chapterList = async {
-            if (!fetchChapters) return@async chapters
-            client.get("$baseUrl/api/manga/${manga.url}/chapters", Fetch.XHR).parseAs<ChapterListDto>()
-                .chapters.map { it.toSChapter(manga.url) }
-        }
-        SMangaUpdate(details.await(), chapterList.await())
-    }
+    ): SMangaUpdate = SMangaUpdate(
+        manga = {
+            if (fetchDetails) {
+                client.get("$baseUrl/api/manga/${manga.url}", Fetch.XHR).parseAs<MangaDetailsDto>().toSManga(baseUrl)
+            } else {
+                manga
+            }
+        },
+        chapters = {
+            if (fetchChapters) {
+                client.get("$baseUrl/api/manga/${manga.url}/chapters", Fetch.XHR).parseAs<ChapterListDto>()
+                    .chapters.map { it.toSChapter(manga.url) }
+            } else {
+                chapters
+            }
+        },
+    )
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
         val chapterUrl = getChapterUrl(chapter)
@@ -167,7 +173,14 @@ abstract class HattoriScans : KeiSource() {
         val now = Clock.System.now()
         resigned?.let { if (it.chapterUrl == chapterUrl && now - it.fetchedAt < RESIGNED_TTL) return it.urls }
         val urls = try {
-            val response = client.newCall(GET(chapterUrl, headers).newBuilder().fetch(Fetch.DOCUMENT).build()).execute()
+            val response = client.newCall(
+                Request.Builder()
+                    .url(chapterUrl)
+                    .headers(headers)
+                    .cacheControl(DEFAULT_CACHE_CONTROL)
+                    .fetch(Fetch.DOCUMENT)
+                    .build(),
+            ).execute()
             if (!response.isSuccessful) {
                 response.close()
                 throw IOException("HTTP error ${response.code}")

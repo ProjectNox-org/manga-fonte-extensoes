@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Sekte Doujin"
-    versionCode = 10
+    versionCode = 11
     contentWarning = ContentWarning.NSFW
 
     source {

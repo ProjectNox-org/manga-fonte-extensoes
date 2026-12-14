@@ -96,7 +96,7 @@ internal class WorkDto(
         thumbnailUrl = coverUrl
         author = this@WorkDto.author?.takeIf(String::isNotBlank)
         artist = this@WorkDto.artist?.takeIf(String::isNotBlank)
-        genre = genres.takeIf(List<String>::isNotEmpty)?.joinToString()
+        genre = this@WorkDto.genres.takeIf(List<String>::isNotEmpty)?.joinToString()
         status = this@WorkDto.status.orEmpty().toStatus()
         description = buildString {
             synopsis?.takeIf(String::isNotBlank)?.let(::append)

@@ -47,10 +47,10 @@ class SeriesDto(
         thumbnailUrl = coverUrl?.let { baseUrl.resolveImage(it) }
         author = this@SeriesDto.author
         artist = this@SeriesDto.artist
-        genre = buildList {
+        genres = buildList {
             type?.let { add(it.replaceFirstChar(Char::uppercase)) }
-            addAll(genres)
-        }.joinToString().ifBlank { null }
+            addAll(this@SeriesDto.genres)
+        }
         description = buildString {
             this@SeriesDto.description?.let {
                 append(Jsoup.parseBodyFragment(it).wholeText().replace(PARAGRAPH_GAP, "\n\n").trim())
@@ -74,13 +74,13 @@ class SeriesDto(
 @Serializable
 class ChapterDto(
     private val id: Int,
-    @SerialName("chapterNumber") val chapterNumber: Float,
+    @SerialName("chapter_number") val chapterNumber: Float,
     private val title: String? = null,
     @SerialName("publish_at") private val publishAt: String? = null,
     @SerialName("created_at") private val createdAt: String? = null,
 ) {
     fun toSChapter(slug: String) = SChapter.create().apply {
-        val number = chapterNumber.toString().removeSuffix(".0")
+        val number = this@ChapterDto.chapterNumber.toString().removeSuffix(".0")
 
         url = id.toString()
         memo = buildJsonObject {
@@ -88,7 +88,7 @@ class ChapterDto(
             put("number", number)
         }
         name = title?.takeIf { it.isNotBlank() } ?: "Bölüm $number"
-        this.chapterNumber = chapterNumber
+        chapterNumber = this@ChapterDto.chapterNumber
         dateUpload = Instant.tryParse(publishAt ?: createdAt)
     }
 }

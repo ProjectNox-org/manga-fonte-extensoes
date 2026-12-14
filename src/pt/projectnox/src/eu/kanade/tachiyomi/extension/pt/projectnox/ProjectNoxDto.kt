@@ -397,7 +397,7 @@ class NoxWorkDetailResponseDto(
             genreItems += "+18"
         }
         tags.mapTo(genreItems) { it.name }
-        genreItems.addAll(genres)
+        genreItems.addAll(this@NoxWorkDetailResponseDto.genres)
         genre = genreItems.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(", ").ifBlank { null }
     }
 }

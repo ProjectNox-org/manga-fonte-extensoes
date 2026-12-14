@@ -22,7 +22,7 @@ internal class WorkDto(
         title = this@WorkDto.title
         thumbnailUrl = signedCoverUrl
         author = this@WorkDto.author?.takeIf(String::isNotBlank)
-        genre = genres.joinToString().takeIf(String::isNotBlank)
+        genre = this@WorkDto.genres.joinToString().takeIf(String::isNotBlank)
         description = synopsis?.takeIf(String::isNotBlank)
         status = when (this@WorkDto.status) {
             "Em andamento" -> SManga.Status.ONGOING

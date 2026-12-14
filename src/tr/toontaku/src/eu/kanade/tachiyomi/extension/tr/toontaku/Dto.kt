@@ -52,10 +52,10 @@ class SeriesDetailsDto(
         memo = buildJsonObject { put("id", id) }
         title = this@SeriesDetailsDto.title
         thumbnailUrl = coverImageUrl
-        genre = buildList {
+        genres = buildList {
             add(type.lowercase().replaceFirstChar(Char::uppercase))
-            genres.mapTo(this) { it.name }
-        }.joinToString()
+            this@SeriesDetailsDto.genres.mapTo(this) { it.name }
+        }
         description = buildString {
             this@SeriesDetailsDto.description?.let {
                 append(Jsoup.parseBodyFragment(it).wholeText().replace(PARAGRAPH_GAP, "\n\n").trim())
@@ -112,7 +112,7 @@ class ChapterListItemDto(
     private val publishedAt: String,
 ) {
     fun toSChapter(seriesSlug: String) = SChapter.create().apply {
-        val number = chapterNumber.toString().removeSuffix(".0")
+        val number = this@ChapterListItemDto.chapterNumber.toString().removeSuffix(".0")
 
         url = id
         memo = buildJsonObject {
@@ -130,7 +130,7 @@ class ChapterListItemDto(
                 append(title)
             }
         }
-        this.chapterNumber = chapterNumber
+        chapterNumber = this@ChapterListItemDto.chapterNumber
         dateUpload = Instant.tryParse(publishedAt)
     }
 }

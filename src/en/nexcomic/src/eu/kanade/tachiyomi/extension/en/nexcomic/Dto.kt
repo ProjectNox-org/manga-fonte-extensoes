@@ -45,7 +45,7 @@ class SeriesDto(
         thumbnailUrl = avatar?.let { baseUrl + it.url }
         author = authors.joinToString().ifEmpty { null }
         artist = artists.joinToString().ifEmpty { null }
-        genre = (listOfNotNull(type) + genres + tags).distinct().joinToString()
+        genres = (listOfNotNull(type) + this@SeriesDto.genres + tags).distinct()
         status = when (this@SeriesDto.status?.lowercase()) {
             "ongoing" -> SManga.Status.ONGOING
             "completed" -> SManga.Status.COMPLETED
@@ -79,10 +79,10 @@ class ChapterDto(
     fun toSChapter() = SChapter.create().apply {
         url = "$seriesSlug/${id.substringAfter(':')}"
         name = buildString {
-            append("Chapter ", chapterNumber.toString().removeSuffix(".0"))
+            append("Chapter ", this@ChapterDto.chapterNumber.toString().removeSuffix(".0"))
             title?.takeIf { it.isNotBlank() }?.let { append(" - ", it) }
         }
-        this.chapterNumber = chapterNumber
+        chapterNumber = this@ChapterDto.chapterNumber
         dateUpload = publishedAt ?: 0L
     }
 }

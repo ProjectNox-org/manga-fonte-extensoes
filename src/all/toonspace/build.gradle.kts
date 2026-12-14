@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "ToonSpace"
-    versionCode = 2
+    versionCode = 3
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
 
     listOf("en", "fr", "es", "de", "it", "tr", "pt", "ja", "zh", "ko", "ar", "ru", "uk").forEach {
         source {

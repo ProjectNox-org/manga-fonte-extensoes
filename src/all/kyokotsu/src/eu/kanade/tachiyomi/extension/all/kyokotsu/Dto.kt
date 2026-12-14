@@ -148,10 +148,10 @@ class FullMangaDto(
 
         genre = buildList {
             if (lang != "ru") {
-                genres?.mapNotNull { engGenres[it]?.takeIf(String::isNotBlank) }?.let { addAll(it) }
+                this@FullMangaDto.genres?.mapNotNull { engGenres[it]?.takeIf(String::isNotBlank) }?.let { addAll(it) }
                 tags?.mapNotNull { engGenres[it]?.takeIf(String::isNotBlank) }?.let { addAll(it) }
             } else {
-                genres?.let { addAll(it) }
+                this@FullMangaDto.genres?.let { addAll(it) }
                 tags?.let { addAll(it) }
             }
         }.distinct().joinToString()

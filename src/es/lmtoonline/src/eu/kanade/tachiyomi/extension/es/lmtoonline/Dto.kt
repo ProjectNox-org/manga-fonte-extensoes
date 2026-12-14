@@ -43,10 +43,10 @@ class Manga(
             }
         }
         thumbnailUrl = coverImage
-        genre = buildList {
-            add(type?.replaceFirstChar { it.uppercase() })
-            genres?.let { addAll(it) }
-        }.joinToString()
+        genres = buildList {
+            type?.let { add(it.replaceFirstChar { c -> c.uppercase() }) }
+            this@Manga.genres?.let { addAll(it) }
+        }
         this@Manga.author?.let { author = it }
         this@Manga.artist?.let { artist = it }
         status = parseStatus(this@Manga.status)
@@ -76,7 +76,7 @@ class Chapter(
 ) {
     fun toSChapter(mangaSlug: String) = SChapter.create().apply {
         url = "$mangaSlug/$slug"
-        name = "Cap. ${number.toString().removeSuffix(".0")}"
+        name = "Cap. ${this@Chapter.number.toString().removeSuffix(".0")}"
         dateUpload = Instant.tryParse(createdAt)
     }
 }

@@ -50,11 +50,9 @@ class Work(
             "hiatus" -> SManga.Status.ON_HIATUS
             else -> SManga.Status.UNKNOWN
         }
-        genre = (genres.map { it.nameEn } + metadata?.tags.orEmpty())
+        this.genres = (genres.map { it.nameEn } + metadata?.tags.orEmpty())
             .map { tag -> tag.replaceFirstChar { it.uppercase() } }
             .distinctBy { it.lowercase() }
-            .joinToString()
-            .takeIf { it.isNotEmpty() }
 
         val altTitles = metadata?.alternativeTitles.orEmpty().filterNot { it.equals(this@Work.title, ignoreCase = true) }
         description = MarkdownDescription.Builder()
@@ -91,7 +89,7 @@ class ChapterList(
 @Serializable
 class Chapter(
     private val id: String,
-    @SerialName("chapterNumber") private val chapterNumber: Float,
+    @SerialName("chapter_number") private val chapterNumber: Float,
     private val title: String?,
     val coins: Int,
     @SerialName("created_at") private val createdAt: String?,
@@ -99,9 +97,9 @@ class Chapter(
 ) {
     fun toSChapter() = SChapter.create().apply {
         url = id
-        this.chapterNumber = chapterNumber
+        chapterNumber = this@Chapter.chapterNumber
         dateUpload = Instant.tryParse(createdAt)
-        val number = chapterNumber.toString().removeSuffix(".0")
+        val number = this@Chapter.chapterNumber.toString().removeSuffix(".0")
         name = buildString {
             if (coins > 0) append("🔒 ")
             append("Chapter ", number)

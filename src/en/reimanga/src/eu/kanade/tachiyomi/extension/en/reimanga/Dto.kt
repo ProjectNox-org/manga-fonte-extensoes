@@ -75,19 +75,19 @@ class MangaPage(
             title = this@MangaDetails.title
             thumbnailUrl = cover ?: "$baseUrl/covers/$id/thumbnail.png"
             description = MarkdownDescription.Builder()
-                .rating(rating.takeIf { it > 0.0 })
+                .rating(this@MangaDetails.rating.takeIf { it > 0.0 })
                 .description(aiDescription ?: this@MangaDetails.description)
                 .altTitles(altTitle?.split(",", ";", " / ").orEmpty(), label = "Alternative Titles")
                 .build()
             status = if (completed == 1) SManga.Status.COMPLETED else SManga.Status.ONGOING
             author = authors.joinToString { it.name.trim().removeSuffix(",").trim() }.ifEmpty { null }
-            genre = buildList {
+            genres = buildList {
                 if (isAdult == 1) {
                     add("Adult")
                 }
-                genres.mapTo(this) { it.name.trim() }
+                this@MangaDetails.genres.mapTo(this) { it.name.trim() }
                 tags.mapTo(this) { it.name.trim() }
-            }.joinToString().ifEmpty { null }
+            }
             memo = buildJsonObject { put("mangaId", id) }
         }
 

@@ -12,8 +12,6 @@ import keiyoushi.source.model.SManga
 import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.stringOrNull
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -80,22 +78,24 @@ abstract class DespairManga : KeiSource() {
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
+    ): SMangaUpdate {
         val slug = manga.slug
         val cachedId = manga.memo[WORK_ID]?.stringOrNull
-        val work = async {
-            if (fetchDetails || cachedId == null) getWork(slug) ?: throw Exception("Series not found") else null
-        }
-        val workId = cachedId ?: work.await()!!.id
-        val chapterList = async { if (fetchChapters) getChapters(workId, slug) else chapters }
-        SMangaUpdate(work.await()?.toSManga() ?: manga, chapterList.await())
+        val resolved = if (fetchChapters && cachedId == null) getWork(slug) ?: throw Exception("Series not found") else null
+        return SMangaUpdate(
+            manga = {
+                val work = resolved ?: if (fetchDetails) getWork(slug) ?: throw Exception("Series not found") else null
+                work?.toSManga() ?: manga
+            },
+            chapters = { if (fetchChapters) getChapters(cachedId ?: resolved!!.id, slug) else chapters },
+        )
     }
 
     private suspend fun getChapters(workId: String, slug: String): List<SChapter> {
         val url = "$apiUrl/chapters".toHttpUrl().newBuilder()
-            .addQueryParameter("select", "id,chapterNumber,title,is_free,created_at")
+            .addQueryParameter("select", "id,chapter_number,title,is_free,created_at")
             .addQueryParameter("work_id", "eq.$workId")
-            .addQueryParameter("order", "chapterNumber.desc,id.desc")
+            .addQueryParameter("order", "chapter_number.desc,id.desc")
             .build()
         return client.get(url, apiHeaders, Fetch.XHR).parseAs<List<ChapterDto>>().map { it.toSChapter(slug) }
     }

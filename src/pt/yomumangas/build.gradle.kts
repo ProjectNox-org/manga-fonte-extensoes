@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Yomu Mangás"
-    versionCode = 7
+    versionCode = 8
     contentWarning = ContentWarning.NSFW // or MIXED, please confirm
     libVersion = "1.6"
 

@@ -62,7 +62,7 @@ class SeriesInfo(
             "cancelled" -> SManga.Status.CANCELLED
             else -> SManga.Status.UNKNOWN
         }
-        this.genre = genres?.joinToString { it.name }
+        this.genres = this@SeriesInfo.genres?.map { it.name }.orEmpty()
         this.memo = buildJsonObject {
             put("slug", slug)
         }
@@ -80,7 +80,7 @@ class ChapterInfo(
     val id: String,
     private val title: String? = null,
     private val slug: String,
-    @SerialName("chapterNumber") private val chapterNumber: Float? = null,
+    @SerialName("chapter_number") private val chapterNumber: Float? = null,
     @SerialName("created_at") private val createdAt: String? = null,
     @SerialName("is_premium") private val isPremium: Boolean = false,
     @SerialName("free_at") private val freeAt: String? = null,
@@ -90,12 +90,12 @@ class ChapterInfo(
 
     fun toSChapter(seriesSlug: String) = SChapter.create().apply {
         val chapterName = title?.takeIf { it.isNotBlank() }
-            ?: chapterNumber?.toString()?.removeSuffix(".0")?.let { "Chapter $it" }
+            ?: this@ChapterInfo.chapterNumber?.toString()?.removeSuffix(".0")?.let { "Chapter $it" }
             ?: "Chapter"
         val locked = isPremium()
         this.name = if (locked) "🔒 $chapterName" else chapterName
         this.url = id
-        this.chapterNumber = chapterNumber ?: -1f
+        this.chapterNumber = this@ChapterInfo.chapterNumber ?: -1f
         this.dateUpload = createdAt?.let { Instant.parseOrNull(it) }?.toEpochMilliseconds() ?: 0L
         this.memo = buildJsonObject {
             put("slug", slug)
@@ -133,13 +133,5 @@ class GenreInfo(
 class PageInfo(
     @SerialName("image_url") val imageUrl: String,
 )
-
-fun SManga.updateSeriesSlug(slug: String) {
-    if (slug.isNotEmpty()) {
-        this.memo = buildJsonObject {
-            put("slug", slug)
-        }
-    }
-}
 
 fun String.toAbsoluteUrl(baseUrl: String) = if (this.startsWith("/")) baseUrl + this else this

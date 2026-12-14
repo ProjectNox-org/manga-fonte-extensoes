@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Tidal Scans"
-    versionCode = 1
+    versionCode = 2
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
 
     source {
         baseUrl = "https://tidalscans.com"

@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Holy Scans"
-    versionCode = 2
+    versionCode = 3
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
 
     source {
         lang = "tr"

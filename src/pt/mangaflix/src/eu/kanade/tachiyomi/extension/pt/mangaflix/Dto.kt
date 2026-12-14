@@ -39,7 +39,6 @@ class GenreListResponseDto(
 class GenreItemDto(
     val _id: String,
     val name: String,
-    val adult: Boolean = false,
 )
 
 @Serializable
@@ -55,7 +54,6 @@ class MangaDto(
     val description: String? = null,
     val poster: PosterDto? = null,
     val genres: List<GenreDto> = emptyList(),
-    val is_adult: Boolean = false,
 )
 
 @Serializable
@@ -90,8 +88,8 @@ class MangaDetailsDto(
 @Serializable
 class ChapterDto(
     val _id: String,
-    val name: String? = null,
-    val number: String? = null,
+    val name: String? = "",
+    val number: String = "",
     val iso_date: String? = null,
     val owners: List<OwnerDto> = emptyList(),
 )

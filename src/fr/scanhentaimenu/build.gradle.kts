@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "X-Manga"
-    versionCode = 62
+    versionCode = 63
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
 
     source {
         lang = "fr"

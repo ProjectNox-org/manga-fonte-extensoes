@@ -44,7 +44,7 @@ class TitleDto(
         thumbnailUrl = resolveImageUrl(coverImage, baseUrl)
         author = this@TitleDto.author
         artist = this@TitleDto.artist
-        genre = genres.joinToString()
+        genres = this@TitleDto.genres
         status = parseStatus(this@TitleDto.status)
         description = buildString {
             val desc = this@TitleDto.description
@@ -81,11 +81,11 @@ class ChapterDto(
         if (locked && hidePaid) return null
         return SChapter.create().apply {
             url = id
-            name = this@ChapterDto.name ?: "Глава ${chapterNumber.toString().removeSuffix(".0")}"
-            chapterNumber = chapterNumber.toFloat()
+            name = this@ChapterDto.name ?: "Глава ${this@ChapterDto.chapterNumber.toString().removeSuffix(".0")}"
+            chapterNumber = this@ChapterDto.chapterNumber.toFloat()
             dateUpload = Instant.tryParse(releaseDate)
             if (locked) {
-                scanlator = "🔒 Платно"
+                scanlators = listOf("🔒 Платно")
             }
         }
     }

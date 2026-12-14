@@ -47,7 +47,7 @@ class SeriesDto(
         thumbnailUrl = coverUrl
         author = this@SeriesDto.author?.trim()?.ifEmpty { null }
         artist = this@SeriesDto.artist?.trim()?.ifEmpty { null }
-        genre = (listOfNotNull(TYPE_LABELS[type]) + genres).distinct().joinToString().ifEmpty { null }
+        genres = (listOfNotNull(TYPE_LABELS[type]) + this@SeriesDto.genres).distinct()
         status = when (this@SeriesDto.status) {
             "ongoing", "current" -> SManga.Status.ONGOING
             "completed" -> SManga.Status.COMPLETED
@@ -57,7 +57,7 @@ class SeriesDto(
         }
         // Alternative names are one free text, and some of them contain commas
         description = MarkdownDescription.Builder()
-            .rating(rating, max = 5)
+            .rating(this@SeriesDto.rating, max = 5)
             .description(this@SeriesDto.description)
             .altTitles(listOfNotNull(altNames))
             .build()
@@ -78,17 +78,17 @@ class SeriesDetailsDto(
 @Serializable
 class ChapterDto(
     private val id: Int,
-    @SerialName("chapterNumber") val chapterNumber: Float,
+    @SerialName("chapter_number") val chapterNumber: Float,
     private val title: String? = null,
     @SerialName("created_at") private val createdAt: String? = null,
     @SerialName("external_url") val externalUrl: String? = null,
 ) {
     fun toSChapter(seriesId: String) = SChapter.create().apply {
-        val number = chapterNumber.toString().removeSuffix(".0")
+        val number = this@ChapterDto.chapterNumber.toString().removeSuffix(".0")
         val subtitle = title?.takeUnless { it.isBlank() || it == number || it.equals("Bölüm $number", ignoreCase = true) }
         url = id.toString()
         name = if (subtitle == null) "Bölüm $number" else "Bölüm $number - $subtitle"
-        this.chapterNumber = chapterNumber
+        chapterNumber = this@ChapterDto.chapterNumber
         dateUpload = DATE_FORMAT.tryParseDateTime(createdAt, ZoneOffset.UTC)
         memo = buildJsonObject {
             put("series", seriesId)

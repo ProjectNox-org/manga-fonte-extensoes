@@ -37,7 +37,7 @@ class MangaDto(
         url = "/manga/$slug"
         title = this@MangaDto.title
         thumbnailUrl = cover
-        genre = (listOfNotNull(type?.replaceFirstChar(Char::uppercase)) + genres.map(GenreDto::name)).joinToString()
+        genre = (listOfNotNull(type?.replaceFirstChar(Char::uppercase)) + this@MangaDto.genres.map(GenreDto::name)).joinToString()
         status = when (this@MangaDto.status?.lowercase()) {
             "ongoing", "em andamento" -> SManga.Status.ONGOING
             "completed", "complete", "completo" -> SManga.Status.COMPLETED

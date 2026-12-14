@@ -55,10 +55,8 @@ class SeriesDto(
     fun toSMangaDetails(baseUrl: HttpUrl) = toSManga(baseUrl).apply {
         author = creators.names("author")
         artist = creators.names("artist")
-        genre = (listOfNotNull(TYPES[contentType]) + genres.map { it.name } + tags.map { it.name })
+        genres = (listOfNotNull(TYPES[contentType]) + this@SeriesDto.genres.map { it.name } + tags.map { it.name })
             .distinct()
-            .joinToString()
-            .ifEmpty { null }
         status = when (publicationStatus) {
             "current", "ongoing" -> SManga.Status.ONGOING
             "completed" -> SManga.Status.COMPLETED
@@ -116,14 +114,14 @@ class ChapterDto(
     val id: String,
     val slug: String,
     @SerialName("canonical_path") private val canonicalPath: String,
-    @SerialName("chapterNumber") private val chapterNumber: String,
+    @SerialName("chapter_number") private val chapterNumber: String,
     private val title: String? = null,
     @SerialName("access_level") private val accessLevel: String,
     @SerialName("published_at") private val publishedAt: String? = null,
 ) {
     fun toSChapter() = SChapter.create().apply {
         val locked = accessLevel != "free"
-        val number = chapterNumber.toFloat()
+        val number = this@ChapterDto.chapterNumber.toFloat()
         url = canonicalPath
         name = buildString {
             if (locked) append("🔒 ")

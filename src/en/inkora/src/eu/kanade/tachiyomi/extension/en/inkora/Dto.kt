@@ -59,10 +59,8 @@ class InfoDto(
         thumbnailUrl = image
         author = authors.joinToString().ifEmpty { null }
         artist = artists.joinToString().ifEmpty { null }
-        genre = (listOfNotNull(type) + genres.map { it.replace('_', ' ').replaceFirstChar(Char::uppercase) })
+        genres = (listOfNotNull(type) + this@InfoDto.genres.map { it.replace('_', ' ').replaceFirstChar(Char::uppercase) })
             .distinct()
-            .joinToString()
-            .ifEmpty { null }
         status = when (this@InfoDto.status) {
             "releasing", "ongoing" -> SManga.Status.ONGOING
             "finished", "completed" -> SManga.Status.COMPLETED
@@ -71,10 +69,10 @@ class InfoDto(
             else -> SManga.Status.UNKNOWN
         }
         description = MarkdownDescription.Builder()
-            .rating(rating, votes = ratingCount)
+            .rating(this@InfoDto.rating, votes = ratingCount)
             .info(year?.toString())
             .description(this@InfoDto.description)
-            .altTitles(altTitles.filter { it != this@InfoDto.title })
+            .altTitles(this@InfoDto.altTitles.filter { it != this@InfoDto.title })
             .build()
     }
 
@@ -96,10 +94,10 @@ class ChapterDto(
 ) {
     fun toSChapter(mangaId: String) = SChapter.create().apply {
         url = "$mangaId/$id"
-        name = title?.takeIf { it.isNotBlank() } ?: "Chapter ${chapterNumber.toString().removeSuffix(".0")}"
-        chapterNumber = chapterNumber ?: -1f
+        name = title?.takeIf { it.isNotBlank() } ?: "Chapter ${this@ChapterDto.chapterNumber.toString().removeSuffix(".0")}"
+        chapterNumber = this@ChapterDto.chapterNumber ?: -1f
         dateUpload = Instant.tryParse(releaseDate)
-        scanlator = scanGroup?.name
+        scanlators = listOfNotNull(scanGroup?.name)
     }
 }
 

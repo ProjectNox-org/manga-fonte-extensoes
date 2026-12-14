@@ -48,11 +48,11 @@ class SearchItemDto(
 }
 
 // Listings give the works path ("<mid>-<slug>"); only the mid identifies the series
-private fun mangaOf(worksPath: String, title: String, cover: String?) = SManga.create().apply {
-    url = worksPath.substringBefore('-')
-    this.title = title.trim()
-    thumbnailUrl = cover?.let { COVER_URL + it }
-}
+private fun mangaOf(worksPath: String, title: String, cover: String?) = SManga(
+    url = worksPath.substringBefore('-'),
+    title = title.trim(),
+    thumbnailUrl = cover?.let { COVER_URL + it },
+)
 
 @Serializable
 class MangaDto(
@@ -66,24 +66,24 @@ class MangaDto(
     private val status: String?,
     @SerialName("vertical_image_url") private val cover: String?,
 ) {
-    fun toSManga(mid: String) = SManga.create().apply {
-        this.url = mid
-        this.title = this@MangaDto.title.trim()
+    fun toSManga(mid: String) = SManga(
+        url = mid,
+        title = title.trim(),
         description = MarkdownDescription.Builder()
-            .description(this@MangaDto.description)
-            .altTitles(altTitles.filter { it.trim() != this@MangaDto.title.trim() }, "別名")
-            .build()
-        author = authors.joinToString { it.name.trim() }.ifEmpty { null }
-        genre = (categories + genres + tags).map { it.name.trim() }.distinct().joinToString().ifEmpty { null }
-        status = when (this@MangaDto.status) {
+            .description(description)
+            .altTitles(altTitles.filter { it.trim() != title.trim() }, "別名")
+            .build(),
+        author = authors.joinToString { it.name.trim() }.ifEmpty { null },
+        genres = (categories + genres + tags).map { it.name.trim() }.distinct(),
+        status = when (status) {
             "ongoing" -> SManga.Status.ONGOING
             "completed" -> SManga.Status.COMPLETED
             "hiatus" -> SManga.Status.ON_HIATUS
             else -> SManga.Status.UNKNOWN
-        }
-        thumbnailUrl = cover?.let { COVER_URL + it }
-        initialized = true
-    }
+        },
+        thumbnailUrl = cover?.let { COVER_URL + it },
+        initialized = true,
+    )
 }
 
 @Serializable
@@ -101,11 +101,11 @@ class ChapterDto(
     private val title: String,
     @SerialName("updated_at") private val updatedAt: String?,
 ) {
-    fun toSChapter() = SChapter.create().apply {
-        url = hid
-        name = title
-        dateUpload = Instant.tryParse(updatedAt)
-    }
+    fun toSChapter() = SChapter(
+        url = hid,
+        name = title,
+        dateUpload = Instant.tryParse(updatedAt),
+    )
 }
 
 @Serializable

@@ -53,7 +53,7 @@ class MangaDto(
                 append("Alternative title:\n- ").append(it)
             }
         }
-        genre = (listOfNotNull(type) + genres.map { it.name }).joinToString()
+        genres = (listOfNotNull(type) + this@MangaDto.genres.map { it.name })
         status = when (this@MangaDto.status?.lowercase()) {
             "ongoing" -> SManga.Status.ONGOING
             "completed" -> SManga.Status.COMPLETED
@@ -70,15 +70,15 @@ class GenreDto(
 
 @Serializable
 class ChapterDto(
-    @SerialName("chapterNumber") private val chapterNumber: Float,
+    @SerialName("chapter_number") private val chapterNumber: Float,
     private val isPremium: Boolean = false,
     val createdAt: String,
 ) {
     fun toSChapter(slug: String) = SChapter.create().apply {
-        val number = chapterNumber.toString().removeSuffix(".0")
+        val number = this@ChapterDto.chapterNumber.toString().removeSuffix(".0")
         url = "$slug/$number"
         name = if (isPremium) "🔒 Chapter $number" else "Chapter $number"
-        this.chapterNumber = chapterNumber
+        chapterNumber = this@ChapterDto.chapterNumber
         dateUpload = Instant.tryParse(createdAt)
     }
 }

@@ -34,7 +34,7 @@ class SeriesDto(
         description = MarkdownDescription.Builder()
             .description(this@SeriesDto.description)
             .build()
-        genre = genres?.joinToString { it.name }
+        genres = this@SeriesDto.genres?.map { it.name }.orEmpty()
         status = when (releaseStatusTag) {
             "Ongoing" -> SManga.Status.ONGOING
             "series-complete", "Completed" -> SManga.Status.COMPLETED

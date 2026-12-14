@@ -132,10 +132,10 @@ abstract class ReizuComics : KeiSource() {
         fetchChapters: Boolean,
     ): SMangaUpdate {
         val url = "$apiUrl/chapters".toHttpUrl().newBuilder()
-            .addQueryParameter("select", "id,chapterNumber,title,is_locked,is_special,published_at,comics($comicSelect)")
+            .addQueryParameter("select", "id,chapter_number,title,is_locked,is_special,published_at,comics($comicSelect)")
             .addQueryParameter("comic_id", "eq.${manga.url}")
             .addQueryParameter("is_published", "eq.true")
-            .addQueryParameter("order", "chapterNumber.desc")
+            .addQueryParameter("order", "chapter_number.desc")
             .build()
         val rows = client.get(url, apiHeaders, Fetch.XHR).parseAs<List<ChapterRow>>()
         val details = rows.firstOrNull()?.comics?.toSManga() ?: manga
@@ -172,7 +172,7 @@ abstract class ReizuComics : KeiSource() {
             .ifBlank { resolveMediaUrl(cover_r2_key) }
             .ifBlank { null }
         description = this@toSManga.description
-        genre = genres?.joinToString(", ")
+        genres = this@toSManga.genres.orEmpty()
         status = parseStatus(this@toSManga.status)
     }
 
@@ -182,7 +182,7 @@ abstract class ReizuComics : KeiSource() {
         thumbnailUrl = resolveMediaUrl(cover_image_url)
             .ifBlank { resolveMediaUrl(cover_r2_key) }
             .ifBlank { null }
-        genre = genres?.joinToString(", ")
+        genres = this@toSManga.genres.orEmpty()
     }
 
     private fun RecentRow.toSManga(): SManga = SManga.create().apply {
@@ -191,12 +191,12 @@ abstract class ReizuComics : KeiSource() {
         thumbnailUrl = resolveMediaUrl(cover_image_url)
             .ifBlank { resolveMediaUrl(cover_r2_key) }
             .ifBlank { null }
-        genre = genres?.joinToString(", ")
+        genres = this@toSManga.genres.orEmpty()
         status = parseStatus(this@toSManga.status)
     }
 
     private fun ChapterRow.toSChapter(comicId: String): SChapter = SChapter.create().apply {
-        val number = formatChapterNumber(this@toSChapter.chapterNumber)
+        val number = formatChapterNumber(this@toSChapter.chapter_number)
         url = "$comicId/$id"
         name = buildString {
             if (this@toSChapter.is_special == true) append("Especial ")
@@ -204,7 +204,7 @@ abstract class ReizuComics : KeiSource() {
             this@toSChapter.title?.takeIf { it.isNotBlank() }?.let { append(": ").append(it) }
             if (this@toSChapter.is_locked == true) append(" 🔒")
         }
-        chapterNumber = this@toSChapter.chapterNumber?.toFloat() ?: 0f
+        chapterNumber = this@toSChapter.chapter_number?.toFloat() ?: 0f
         dateUpload = this@toSChapter.published_at?.let { Instant.tryParse(it) } ?: 0L
     }
 

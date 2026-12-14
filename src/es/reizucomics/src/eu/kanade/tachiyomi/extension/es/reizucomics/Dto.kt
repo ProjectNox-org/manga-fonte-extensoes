@@ -56,7 +56,7 @@ class RecentRow(
 @Serializable
 class ChapterRow(
     val id: String,
-    val chapterNumber: Double? = null,
+    val chapter_number: Double? = null,
     val title: String? = null,
     val is_locked: Boolean? = null,
     val is_special: Boolean? = null,

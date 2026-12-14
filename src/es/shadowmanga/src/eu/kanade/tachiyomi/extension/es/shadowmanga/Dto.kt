@@ -47,7 +47,7 @@ class Series(
         thumbnailUrl = this@Series.thumbnailUrl
         description = this@Series.description
         author = this@Series.author
-        genre = genres?.split(",")?.joinToString { it.trim() }
+        genres = this@Series.genres?.split(",")?.map { it.trim() }.orEmpty()
         status = this@Series.status.parseStatus()
     }
 
@@ -71,7 +71,7 @@ class Chapter(
     fun toSChapter(mangaId: Int) = SChapter.create().apply {
         name = buildString {
             append("Cap. ")
-            append(chapterNumber.toString().removeSuffix(".0"))
+            append(this@Chapter.chapterNumber.toString().removeSuffix(".0"))
             title?.let {
                 append(" - $it")
             }
@@ -136,7 +136,7 @@ class OneshotDetails(
         thumbnailUrl = this@OneshotDetails.thumbnailUrl
         description = this@OneshotDetails.description
         author = this@OneshotDetails.author
-        genre = genres?.split(",")?.joinToString { it.trim() }
+        genres = this@OneshotDetails.genres?.split(",")?.map { it.trim() }.orEmpty()
         status = SManga.Status.COMPLETED
     }
 }

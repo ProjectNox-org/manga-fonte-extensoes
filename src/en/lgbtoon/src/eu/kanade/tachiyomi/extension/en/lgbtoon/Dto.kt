@@ -49,10 +49,10 @@ class TitleDto(
         thumbnailUrl = poster
         author = authors.joinToString { it.title }.ifEmpty { null }
         artist = artists.joinToString { it.title }.ifEmpty { null }
-        genre = (listOfNotNull(typeLabel) + genres.map { it.title }).distinct().joinToString().ifEmpty { null }
+        genres = (listOfNotNull(typeLabel) + this@TitleDto.genres.map { it.title }).distinct()
         description = MarkdownDescription.Builder()
             .description(synopsisHtml?.let { Jsoup.parseBodyFragment(it).body() }, keepNewlines = true)
-            .altTitles(altTitles)
+            .altTitles(this@TitleDto.altTitles)
             .build()
         status = when (this@TitleDto.status) {
             "releasing" -> SManga.Status.ONGOING
@@ -78,10 +78,10 @@ class ChapterDto(
         url = "$mangaUrl/chapter/$id"
         // Names are "Ch.39", "Chapter 35: [Uncensored]" or a group's label such as "SCAN"; the site shows only the number
         val subtitle = this@ChapterDto.name?.substringAfter(':', "")?.trim().orEmpty()
-        val chapter = "Chapter ${number.toString().removeSuffix(".0")}"
+        val chapter = "Chapter ${this@ChapterDto.number.toString().removeSuffix(".0")}"
         name = if (subtitle.isEmpty()) chapter else "$chapter: $subtitle"
-        chapterNumber = number.toFloat()
-        scanlator = source
+        chapterNumber = this@ChapterDto.number.toFloat()
+        scanlators = listOfNotNull(source)
         // Ids are MongoDB ObjectIds, which begin with their creation time: the date the site shows
         dateUpload = id.take(8).toLong(16) * 1000
     }

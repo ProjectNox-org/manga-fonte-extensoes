@@ -117,11 +117,11 @@ abstract class MangaTR : KeiSource() {
         .mapNotNull { element ->
             // Skips the nameless placeholder series ("manga-.html") the site keeps for misfiled uploads
             val link = element.selectFirst(title)?.takeIf { it.text().isNotBlank() } ?: return@mapNotNull null
-            SManga.create().apply {
-                url = link.absUrl("href").toHttpUrl().encodedPath
-                this.title = link.text()
-                thumbnailUrl = element.selectFirst(cover)?.absUrl("src")
-            }
+            SManga(
+                url = link.absUrl("href").toHttpUrl().encodedPath,
+                title = link.text(),
+                thumbnailUrl = element.selectFirst(cover)?.absUrl("src"),
+            )
         }
 
     private fun String.isExcludedType() = contains("novel") || contains("anime")
@@ -165,17 +165,17 @@ abstract class MangaTR : KeiSource() {
 
     private fun Document.mangaDetails(url: String): SManga {
         val statusText = infoRow("Durum")?.lowercase(Locale.ROOT)
-        return SManga.create().apply {
-            this.url = url
-            title = selectFirst("h1.bento-hero-title")!!.text()
-            thumbnailUrl = selectFirst(".poster-card__image")?.absUrl("src")
-            author = infoRow("Yazar")
-            artist = infoRow("Sanatçı")
-            genre = select(".bento-hero-genres a").joinToString { it.text() }.ifEmpty { null }
+        return SManga(
+            url = url,
+            title = selectFirst("h1.bento-hero-title")!!.text(),
+            thumbnailUrl = selectFirst(".poster-card__image")?.absUrl("src"),
+            author = infoRow("Yazar"),
+            artist = infoRow("Sanatçı"),
+            genres = select(".bento-hero-genres a").map { it.text() },
             description = MarkdownDescription.Builder()
                 .description(selectFirst("#manga-desc-content"))
                 .field("Alternatif İsimler", selectFirst("h1.bento-hero-title + div:not(.bento-hero-meta)")?.textOrNull())
-                .build()
+                .build(),
             status = when {
                 statusText == null -> SManga.Status.UNKNOWN
                 statusText.contains("devam") -> SManga.Status.ONGOING
@@ -183,8 +183,8 @@ abstract class MangaTR : KeiSource() {
                 statusText.contains("bırak") || statusText.contains("iptal") -> SManga.Status.CANCELLED
                 statusText.contains("askı") -> SManga.Status.ON_HIATUS
                 else -> SManga.Status.UNKNOWN
-            }
-        }
+            },
+        )
     }
 
     private fun Document.infoRow(label: String): String? = selectFirst(".bento-info-row:has(.bento-info-label:contains($label)) .bento-info-value")?.textOrNull()
@@ -223,12 +223,10 @@ abstract class MangaTR : KeiSource() {
         name = listOfNotNull(number?.let { "Bölüm $it" }, subtitle).joinToString(" - ").ifEmpty { link.text() }
         dateUpload = parseRelativeDate(element.selectFirst(".bento-ep-meta-time")?.text())
         // Green dropdown entries are the translation groups, purple ones the uploading member
-        scanlator = element.select(".chapter-dropdown-content .dropdown-item-yesil")
+        scanlators = element.select(".chapter-dropdown-content .dropdown-item-yesil")
             .map { it.text() }
             .ifEmpty { listOfNotNull(element.selectFirst(".chapter-dropdown-group-name")?.textOrNull()) }
             .distinct()
-            .joinToString()
-            .ifEmpty { null }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {

@@ -56,7 +56,7 @@ import kotlin.time.Instant
 @Source
 abstract class DLsite : KeiSource() {
 
-    private val language get() = LANGUAGES.getValue(lang)
+    private val siteLanguage get() = LANGUAGES.getValue(lang)
 
     private val sessionMutex = Mutex()
     private var viewerSession: ViewerSession? = null
@@ -90,8 +90,8 @@ abstract class DLsite : KeiSource() {
             // Like the site, spaces are written "+" in the keyword: it answers "%20" with a 403
             if (query.isNotBlank()) addPathSegment("keyword").addEncodedPathSegment(URLEncoder.encode(query.trim(), "UTF-8"))
             types.forEachIndexed { index, type -> param("work_type_category[$index]", type) }
-            if (language.options.size > 1) param("options_and_or", "or")
-            language.options.forEachIndexed { index, option -> param("options[$index]", option) }
+            if (siteLanguage.options.size > 1) param("options_and_or", "or")
+            siteLanguage.options.forEachIndexed { index, option -> param("options[$index]", option) }
             if (filters.firstInstanceOrNull<NoAiFilter>()?.state == true) {
                 AI_OPTIONS.forEachIndexed { index, option -> param("options_not[$index]", option) }
             }
@@ -101,7 +101,7 @@ abstract class DLsite : KeiSource() {
             param("per_page", PAGE_SIZE.toString())
             param("page", page.toString())
             param("show_type", "1")
-            addQueryParameter("locale", language.locale)
+            addQueryParameter("locale", siteLanguage.locale)
         }.build()
 
         // The results come as HTML, in a table for the Japanese locale and in a grid for the others
@@ -122,8 +122,8 @@ abstract class DLsite : KeiSource() {
     private suspend fun library(query: String): MangasPage {
         val worknos = ownedWorknos()
         val mangas = libraryWorks(worknos)
-            .filter { it.workType in READABLE_TYPES && it.title(language.locale).contains(query.trim(), ignoreCase = true) }
-            .map { it.toSManga(language.locale) }
+            .filter { it.workType in READABLE_TYPES && it.title(siteLanguage.locale).contains(query.trim(), ignoreCase = true) }
+            .map { it.toSManga(siteLanguage.locale) }
         return MangasPage(mangas, false)
     }
 
@@ -185,7 +185,7 @@ abstract class DLsite : KeiSource() {
     override fun getMangaUrl(manga: SManga) = workUrl(manga.url, manga.memo["site"]?.stringOrNull)
 
     private fun workUrl(workno: String, site: String?) = "$baseUrl/${site ?: "maniax"}/work/=/product_id/$workno.html".toHttpUrl().newBuilder()
-        .addQueryParameter("locale", language.locale)
+        .addQueryParameter("locale", siteLanguage.locale)
         .build()
         .toString()
 
@@ -194,32 +194,39 @@ abstract class DLsite : KeiSource() {
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
-        val page = if (fetchDetails) async { client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup() } else null
+    ): SMangaUpdate {
         val product = fetchProduct(manga.url) ?: throw Exception("This work isn't on sale anymore")
         val editionUrl = { workno: String -> workUrl(workno, product.siteId) }
-        val updatedChapters = if (fetchChapters) {
-            val owned = async { ownedChapters(product) }
-            val trialFiles = product.trialFiles
-            val trials = trialFiles.mapIndexed { index, trial ->
-                async { trialChapters(product, trial, if (trialFiles.size > 1) "Trial ${index + 1}" else "Trial") }
-            }
-            owned.await() + listOfNotNull(product.toFreeChapter()) + trials.awaitAll().flatten() + listOfNotNull(product.toSampleChapter(baseUrl))
-        } else {
-            chapters
-        }
-        val details = if (page != null) {
-            product.toSManga(baseUrl, editionUrl).apply { description = product.description(page.await().selectFirst("[itemprop=description]"), editionUrl) }
-        } else {
-            manga
-        }
-        SMangaUpdate(details, updatedChapters)
+        return SMangaUpdate(
+            manga = {
+                if (fetchDetails) {
+                    val page = client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup()
+                    product.toSManga(baseUrl, editionUrl).apply { description = product.description(page.selectFirst("[itemprop=description]"), editionUrl) }
+                } else {
+                    manga
+                }
+            },
+            chapters = {
+                if (fetchChapters) {
+                    coroutineScope {
+                        val owned = async { ownedChapters(product) }
+                        val trialFiles = product.trialFiles
+                        val trials = trialFiles.mapIndexed { index, trial ->
+                            async { trialChapters(product, trial, if (trialFiles.size > 1) "Trial ${index + 1}" else "Trial") }
+                        }
+                        owned.await() + listOfNotNull(product.toFreeChapter()) + trials.awaitAll().flatten() + listOfNotNull(product.toSampleChapter(baseUrl))
+                    }
+                } else {
+                    chapters
+                }
+            },
+        )
     }
 
     private suspend fun fetchProduct(workno: String): ProductDto? {
         val url = "$baseUrl/maniax/api/=/product.json".toHttpUrl().newBuilder()
             .addQueryParameter("workno", workno)
-            .addQueryParameter("locale", language.locale)
+            .addQueryParameter("locale", siteLanguage.locale)
             .build()
         return client.get(url, Fetch.XHR).parseAs<List<ProductDto>>().firstOrNull()
     }
@@ -406,7 +413,7 @@ abstract class DLsite : KeiSource() {
     override val supportsFilterFetching = true
 
     override suspend fun fetchFilterData(): JsonElement {
-        val url = "$baseUrl/maniax/genre/list".toHttpUrl().newBuilder().addQueryParameter("locale", language.locale).build()
+        val url = "$baseUrl/maniax/genre/list".toHttpUrl().newBuilder().addQueryParameter("locale", siteLanguage.locale).build()
         return client.get(url, Fetch.DOCUMENT).asJsoup()
             .select("a[href*=/works/genre/=/genre/]")
             .map { GenreOption(it.text().replace(COUNT_REGEX, ""), it.absUrl("href").toHttpUrl().pathSegments.last()) }

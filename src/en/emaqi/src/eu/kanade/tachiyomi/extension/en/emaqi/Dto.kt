@@ -152,11 +152,11 @@ class ComicDetails(
                 append("\n\nPublisher: $it")
             }
 
-            if (rating != null) {
-                append("\n\nAge limit: $rating+")
+            if (this@ComicDetails.rating != null) {
+                append("\n\nAge limit: ${this@ComicDetails.rating}+")
             }
         }
-        genre = genres?.joinToString { it.name }
+        genres = this@ComicDetails.genres?.map { it.name }.orEmpty()
         status = if (completed == true) SManga.Status.COMPLETED else SManga.Status.ONGOING
         thumbnailUrl = cover?.url
         memo = buildJsonObject {
@@ -184,10 +184,10 @@ class Chapter(
 
     fun toSChapter(comicSlug: String) = SChapter.create().apply {
         val lock = if (isLocked) "🔒 " else ""
-        url = chapterNumber.toString()
+        url = this@Chapter.chapterNumber.toString()
         name = lock + this@Chapter.name
         dateUpload = Instant.tryParse(releasesAt)
-        chapterNumber = chapterNumber.toFloat()
+        chapterNumber = this@Chapter.chapterNumber.toFloat()
         memo = buildJsonObject {
             put("type", "chapter")
             put("comicId", comicId)
