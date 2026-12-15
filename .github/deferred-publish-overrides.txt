@@ -4,3 +4,4 @@ src/pt/portalyaoi
 src/pt/mangasbrasuka
 src/pt/leitordemangas
 src/pt/mugiwarasoficial
+src/pt/manganyx
