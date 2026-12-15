@@ -25,12 +25,12 @@ class SearchMangaDto(
     private val id: Int,
     private val slug: String,
     private val title: String,
-    private val cover: String,
+    private val cover: String? = null,
 ) {
     fun toSManga() = SManga.create().apply {
         url = "$id#$slug"
         title = this@SearchMangaDto.title
-        thumbnailUrl = cover.replaceB2Uri()
+        thumbnailUrl = cover?.replaceB2Uri()
     }
 }
 
@@ -44,7 +44,7 @@ class MangaDto(
     private val id: Int,
     private val slug: String,
     private val title: String,
-    private val cover: String,
+    private val cover: String? = null,
     private val status: String? = null,
     private val description: String? = null,
     private val authors: List<String> = emptyList(),
@@ -55,7 +55,7 @@ class MangaDto(
     fun toSManga() = SManga.create().apply {
         url = "$id#$slug"
         title = this@MangaDto.title
-        thumbnailUrl = cover.replaceB2Uri()
+        thumbnailUrl = cover?.replaceB2Uri()
         author = authors.joinToString()
         artist = artists.joinToString()
         description = this@MangaDto.description
@@ -87,13 +87,16 @@ class ChapterDto(
     @SerialName("uploaded_at") private val uploadedAt: String? = null,
 ) {
     fun toSChapter(mangaId: String, mangaSlug: String, dateFormat: SimpleDateFormat): SChapter = SChapter.create().apply {
-        url = "/mangas/$mangaId/$mangaSlug/$chapterNumber"
+        val rawChapter = this@ChapterDto.chapterNumber
+        url = "/mangas/$mangaId/$mangaSlug/$rawChapter"
         val parsedTitle = title?.trim()?.removePrefix("-")?.trim()
         name = if (!parsedTitle.isNullOrEmpty()) {
-            "Capítulo $chapterNumber - $parsedTitle"
+            "Capítulo $rawChapter - $parsedTitle"
         } else {
-            "Capítulo $chapterNumber"
+            "Capítulo $rawChapter"
         }
+        // SChapter.chapterNumber shadows the DTO property inside apply; keep the real number and name.
+        chapterNumber = rawChapter.trim().replace(',', '.').toFloatOrNull() ?: -1f
         dateUpload = dateFormat.tryParse(uploadedAt)
     }
 }
