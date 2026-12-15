@@ -8,8 +8,15 @@ import okhttp3.Response
 import java.util.concurrent.ConcurrentHashMap
 
 // Keep Aurora's reader intact: NXY requires Origin, and a domain 301 converts its gate POST to GET.
-internal class ReaderOriginInterceptor(private val baseUrl: () -> String) : Interceptor {
-    private val origins = ConcurrentHashMap<HttpUrl, HttpUrl>()
+internal class ReaderOriginInterceptor(
+    // The mirror's API answers 403 until the request already carries the canonical origin; waiting for a
+    // document redirect leaves the first gate POST on the mirror.
+    canonicalUrl: String? = null,
+    private val baseUrl: () -> String,
+) : Interceptor {
+    private val origins = ConcurrentHashMap<HttpUrl, HttpUrl>().apply {
+        canonicalUrl?.toHttpUrlOrNull()?.let { put(baseUrl().toHttpUrl().origin(), it.origin()) }
+    }
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val base = baseUrl().toHttpUrl().origin()

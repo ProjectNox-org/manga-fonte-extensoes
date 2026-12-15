@@ -8,8 +8,9 @@ import okhttp3.OkHttpClient
 
 @Source
 abstract class MangaNYX : Aurora() {
-    // Reader widget key (execute mode, no action): its token is the one /api/gate/start accepts.
+    // The site renders Turnstile with action "gate"; tokens without it are rejected by /api/gate/start.
     override val captchaSiteKey get() = "0x4AAAAAAFBwlZQivIZOPnMK"
+    override val captchaAction get() = "gate"
 
     // The gate declares method "redenovax" with minWaitSeconds 0 but refuses the callback before ~9s:
     // measured too_fast at 8s and accepted from 9s, so the shared partner shortcut cannot be trusted here.
@@ -30,5 +31,6 @@ abstract class MangaNYX : Aurora() {
     }
 
     override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = defaultClient()
-        .addInterceptor(ReaderOriginInterceptor { baseUrl })
+        // The .org mirror gates the first reader request before it can redirect, so start on the canonical host.
+        .addInterceptor(ReaderOriginInterceptor(canonicalUrl = "https://manganyx.com") { baseUrl })
 }

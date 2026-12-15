@@ -18,6 +18,7 @@ class MangaNYXGateTest {
         override val baseUrl get() = "https://manganyx.org"
 
         val siteKey get() = captchaSiteKey
+        val action get() = captchaAction
         val unlocksReader get() = captchaUnlocksReader
         val fallback get() = gateFallbackSeconds
         val trustsPartnerZero get() = gateTrustsPartnerZero
@@ -35,6 +36,7 @@ class MangaNYXGateTest {
     fun gateUsesTheSiteTurnstileKeyAndTheMeasuredFallback() {
         val source = testSource()
         assertEquals("0x4AAAAAAFBwlZQivIZOPnMK", source.siteKey)
+        assertEquals("gate", source.action)
         // redenovax declares 0 but refused an 8s callback and accepted 9s, so partner zero is not trusted.
         assertEquals(false, source.trustsPartnerZero)
         assertEquals(12, source.fallback)
@@ -65,7 +67,8 @@ class MangaNYXGateTest {
                 .build(),
         ).execute().close()
 
-        assertEquals("https://manganyx.org", seen.single().header("Origin"))
+        assertEquals("https://manganyx.com", seen.single().header("Origin"))
+        assertEquals("manganyx.com", seen.single().url.host)
         assertEquals("POST", seen.single().method)
     }
 }
