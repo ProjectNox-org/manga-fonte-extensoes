@@ -6,13 +6,14 @@ plugins {
 
 keiyoushi {
     name = "Manwa"
-    versionCode = 4
+    versionCode = 5
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
 
     source {
         name = "漫蛙"
         lang = "zh"
-        baseUrl = "https://manwa.me"
+        baseUrl {
+            custom("https://manwa.me")
+        }
     }
 }
