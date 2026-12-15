@@ -15,6 +15,7 @@ class SChapter(
     var scanlators: List<String> = emptyList(),
     var dateUpload: Long = 0,
     var thumbnail: Thumbnail? = null,
+    var hasMusic: Boolean = false,
     var memo: JsonObject = JsonObject(emptyMap()),
 ) {
 
@@ -40,8 +41,9 @@ class SChapter(
         }
 
     /** Stores [url] without its scheme and domain, so it survives a domain change. */
+    @Deprecated("Store the id or slug in url (extra data in memo). For existing usage, use url = getUrlWithoutDomain(url)")
     fun setUrlWithoutDomain(url: String) {
-        this.url = urlWithoutDomain(url)
+        this.url = getUrlWithoutDomain(url)
     }
 
     /**

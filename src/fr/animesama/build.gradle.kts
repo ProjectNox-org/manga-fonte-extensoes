@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "AnimeSama"
-    versionCode = 4
+    versionCode = 5
     contentWarning = ContentWarning.SAFE
 
     source {

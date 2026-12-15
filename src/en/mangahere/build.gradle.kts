@@ -6,13 +6,22 @@ plugins {
 
 keiyoushi {
     name = "Mangahere"
-    versionCode = 4
+    versionCode = 5
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
 
     source {
         lang = "en"
         baseUrl = "https://www.mangahere.cc"
         id = 2L
     }
+
+    deeplink {
+        host("www.mangahere.cc")
+        host("m.mangahere.cc")
+        path("/manga/..*")
+    }
+}
+
+dependencies {
+    implementation(project(":lib:unpacker"))
 }
