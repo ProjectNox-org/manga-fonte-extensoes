@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Mangas Brasuka"
-    versionCode = 61
+    versionCode = 62
     contentWarning = ContentWarning.MIXED
     libVersion = "1.6"
     theme = "aurora"

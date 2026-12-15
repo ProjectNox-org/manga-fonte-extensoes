@@ -28,7 +28,6 @@ import org.junit.BeforeClass
 import org.junit.Test
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.addSingleton
-import java.lang.reflect.Proxy
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -239,15 +238,15 @@ class ReaderCoordinatorTest {
         )
 
         assertEquals(listOf(imageUrl), keyCoordinator.getPageUrls(chapterUrl, entryUrl))
-        // Different chapter with same (v=1, e=20708) reuses key without extra /api/atfield/key call
+        // Different chapter with same (v=1, e=20708) needs its own key; reusing the previous key decrypts to garbage.
         assertEquals(listOf(imageUrl), keyCoordinator.getPageUrls("https://mugiwarasoficial.org/manga/one-piece/55", entryUrl))
-        assertEquals(1, keyCalls.get())
+        assertEquals(2, keyCalls.get())
 
         // After TTL expires and server rotates to (v=2, e=4294967295), key is refetched
         clockMs += 300_000L
         currentFlight = rotatedFlight
         assertEquals(listOf(imageUrl), keyCoordinator.getPageUrls(chapterUrl, entryUrl))
-        assertEquals(2, keyCalls.get())
+        assertEquals(3, keyCalls.get())
     }
 
     @Test
@@ -489,38 +488,9 @@ class ReaderCoordinatorTest {
         .body(body.toResponseBody(contentType.toMediaType()))
         .build()
 
-    private fun fakeManga(): SManga = createPropertyBagProxy(SManga::class.java)
+    private fun fakeManga(): SManga = SManga("", "")
 
-    private fun fakeChapter(): SChapter = createPropertyBagProxy(SChapter::class.java).apply {
-        memo = buildJsonObject {}
-    }
-
-    private fun <T> createPropertyBagProxy(iface: Class<T>): T {
-        val values = HashMap<String, Any?>()
-        @Suppress("UNCHECKED_CAST")
-        return Proxy.newProxyInstance(iface.classLoader, arrayOf(iface)) { _, method, args ->
-            val name = method.name
-            when {
-                name.startsWith("set") && args != null && args.size == 1 -> {
-                    values[name.removePrefix("set").lowercase()] = args[0]
-                    null
-                }
-                name.startsWith("get") && (args == null || args.isEmpty()) -> {
-                    val key = name.removePrefix("get").lowercase()
-                    values[key] ?: defaultPrimitive(method.returnType)
-                }
-                else -> defaultPrimitive(method.returnType)
-            }
-        } as T
-    }
-
-    private fun defaultPrimitive(type: Class<*>): Any? = when (type) {
-        Int::class.javaPrimitiveType -> 0
-        Long::class.javaPrimitiveType -> 0L
-        Float::class.javaPrimitiveType -> 0f
-        Boolean::class.javaPrimitiveType -> false
-        else -> null
-    }
+    private fun fakeChapter(): SChapter = SChapter("", "")
 
     private class TestOriginHelper(private val baseUrl: () -> String) : Interceptor {
         private val origins = ConcurrentHashMap<HttpUrl, HttpUrl>()
