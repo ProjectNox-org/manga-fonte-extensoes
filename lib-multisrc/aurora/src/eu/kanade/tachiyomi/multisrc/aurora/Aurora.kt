@@ -51,7 +51,13 @@ abstract class Aurora : KeiSource() {
     // Lazy so a subclass can assign both properties during its own construction.
     private val captchaSolver: (suspend (String) -> String)? by lazy {
         captchaSiteKey?.let { siteKey ->
-            { url: String -> getTurnstileToken(url, siteKey = siteKey, action = captchaAction) }
+            { url: String ->
+                if (androidCaptchaUiAvailable()) {
+                    getTurnstileToken(url, siteKey = siteKey, action = captchaAction)
+                } else {
+                    solveTurnstileHeadless(url, siteKey = siteKey, action = captchaAction)
+                }
+            }
         }
     }
 
@@ -65,6 +71,7 @@ abstract class Aurora : KeiSource() {
                 !url.encodedPath.endsWith(".png")
         },
     ).addCookie("mnx_adulto" to "1")
+        .addNetworkInterceptor(AuroraApiJsonInterceptor)
 
     override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = defaultClient()
 

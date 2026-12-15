@@ -198,6 +198,9 @@ class ReaderUnlockTest {
         assertTrue(lines.last().endsWith("cookies=[mnx_reader_human]"))
         // Proven on the site: no Referer means 403 unauthorized for the very same cookies.
         assertEquals("https://manganyx.org/manga/gantz/383", keyRequest!!.header("Referer"))
+        assertEquals("gantz", keyRequest!!.url.queryParameter("w"))
+        assertEquals("383", keyRequest!!.url.queryParameter("n"))
+        assertEquals("/manga/gantz/383", keyRequest!!.url.queryParameter("c"))
     }
 
 
@@ -223,6 +226,42 @@ class ReaderUnlockTest {
         assertEquals("a2V5", coordinator.getKey(1 to 54, "https://mugiwaras.example/manga/series/54.2"))
         assertEquals(Fetch.Kind.XHR, keyRequest!!.tag(Fetch.Kind::class.java))
         assertEquals("Test/1.0", keyRequest!!.header("User-Agent"))
+        val url = keyRequest!!.url
+        assertEquals("1", url.queryParameter("v"))
+        assertEquals("54", url.queryParameter("e"))
+        assertEquals("series", url.queryParameter("w"))
+        assertEquals("54.2", url.queryParameter("n"))
+        assertEquals("/manga/series/54.2", url.queryParameter("c"))
+    }
+
+    @Test
+    fun `reader key cache does not leak across chapters with the same version and expiry`() = runBlocking {
+        val keys = ArrayDeque(listOf("k1", "k2"))
+        var calls = 0
+        val coordinator = AuroraReaderCoordinator(
+            sourceNameProvider = { "Mangas Brasuka" },
+            clientProvider = { OkHttpClient() },
+            noRedirectClientProvider = { OkHttpClient() },
+            baseHeadersProvider = { Headers.headersOf("User-Agent", "Test/1.0") },
+            baseUrlProvider = { "https://mangasbrasuka.example" },
+            cookieFlusher = {},
+            wait = {},
+            callExecutor = { _, req, _ ->
+                calls++
+                val key = keys.removeFirst()
+                jsonResponse(req, 200, """{"v":1,"e":20801,"k":"$key"}""")
+            },
+        )
+
+        assertEquals(
+            "k1",
+            coordinator.getKey(1 to 20801, "https://mangasbrasuka.example/manga/ao-ashi/410"),
+        )
+        assertEquals(
+            "k2",
+            coordinator.getKey(1 to 20801, "https://mangasbrasuka.example/manga/ao-ashi/409"),
+        )
+        assertEquals(2, calls)
     }
 
     private fun client(handler: (Request) -> Response): OkHttpClient = OkHttpClient.Builder()

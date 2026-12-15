@@ -486,6 +486,7 @@ internal class AuroraReaderCoordinator(
 
     @Volatile
     private var cachedKey: KeyDto? = null
+    private var cachedKeyChapter: String? = null
 
     /** Host that actually served the chapter, so follow-up XHRs stop going to the redirecting mirror. */
     @Volatile
@@ -580,6 +581,7 @@ internal class AuroraReaderCoordinator(
             decodePages(payload.urls, chapterUrl) { params -> getKey(params, chapterUrl) }
         } catch (e: IllegalArgumentException) {
             cachedKey = null
+            cachedKeyChapter = null
             readerFailure(sourceNameProvider(), chapterUrl, status, counts + ("decrypt" to 0), clock.toString())
         }
         if (urls.isEmpty()) readerFailure(sourceNameProvider(), chapterUrl, status, counts + ("urls" to 0), clock.toString())
@@ -592,13 +594,22 @@ internal class AuroraReaderCoordinator(
 
     internal suspend fun getKey(params: Pair<Int, Long>, chapterUrl: String): String {
         val (v, e) = params
-        cachedKey?.takeIf { it.v == v && it.e == e }?.let { return it.k }
+        cachedKey?.takeIf { cachedKeyChapter == chapterUrl && it.v == v && it.e == e }?.let { return it.k }
 
         return keyMutex.withLock {
-            cachedKey?.takeIf { it.v == v && it.e == e }?.let { return@withLock it.k }
+            cachedKey?.takeIf { cachedKeyChapter == chapterUrl && it.v == v && it.e == e }?.let { return@withLock it.k }
             val base = if (captchaUnlocksReader) canonicalOrigin ?: baseUrlProvider() else baseUrlProvider()
+            val chapter = chapterUrl.toHttpUrl()
+            val segments = chapter.pathSegments.filter(String::isNotEmpty)
+            val keyUrl = "$base/api/atfield/key".toHttpUrl().newBuilder()
+                .addQueryParameter("v", v.toString())
+                .addQueryParameter("e", e.toString())
+                .addQueryParameter("w", segments.getOrNull(segments.lastIndex - 1).orEmpty())
+                .addQueryParameter("n", segments.lastOrNull().orEmpty())
+                .addQueryParameter("c", chapter.encodedPath)
+                .build()
             val builder = Request.Builder()
-                .url("$base/api/atfield/key?v=$v&e=$e")
+                .url(keyUrl)
                 .headers(baseHeadersProvider())
             // Proven on the site for these sites only: the key answers 403 unauthorized without a browser User-Agent,
             // the chapter Referer and the fetch headers, and 200 with them, for the very same cookies.
@@ -631,7 +642,10 @@ internal class AuroraReaderCoordinator(
                 )
             }
             val dto = response.use { it.parseAs<KeyDto>() }
-            KeyDto(k = dto.k, v = dto.v ?: v, e = dto.e ?: e).also { cachedKey = it }.k
+            KeyDto(k = dto.k, v = dto.v ?: v, e = dto.e ?: e).also {
+                cachedKey = it
+                cachedKeyChapter = chapterUrl
+            }.k
         }
     }
 
