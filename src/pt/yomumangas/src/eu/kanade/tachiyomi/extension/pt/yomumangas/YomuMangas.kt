@@ -13,6 +13,7 @@ import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.parseAs
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -22,6 +23,13 @@ abstract class YomuMangas : KeiSource() {
 
     private val apiUrl = "https://api.yomumangas.com"
     override val supportsLatest = true
+
+    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = apply {
+        // Use our WebView pass with the request UA; the host interceptor's default WebView UA
+        // never completes this site's Cloudflare challenge.
+        interceptors().removeAll { it.javaClass.simpleName == "CloudflareInterceptor" }
+        addInterceptor(YomuCloudflareInterceptor())
+    }
 
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ROOT).apply {
         timeZone = TimeZone.getTimeZone("UTC")
