@@ -238,7 +238,7 @@ jobs:
           SYNC_CONCLUSION: ${{ steps.sync.conclusion }}
         run: |
           # Back off after a failed sync instead of breaking the 24/7 chain.
-          PULSE_SLEEP=840
+          PULSE_SLEEP=300
           if [ "$SYNC_CONCLUSION" != "success" ] && [ "$SYNC_CONCLUSION" != "skipped" ]; then
             PULSE_SLEEP=900
           fi
