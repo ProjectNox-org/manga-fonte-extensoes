@@ -183,17 +183,23 @@ jobs:
           echo ${{ secrets.SIGNING_KEY }} | base64 -d > signingkey.jks
 
       - name: Build extensions (${{ matrix.chunk.number }})
+        id: build
+        continue-on-error: true
         env:
           MODULES: ${{ join(matrix.chunk.modules, ' ') }}
           ALIAS: ${{ secrets.ALIAS }}
           KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          ./gradlew $MODULES
+          ./gradlew --continue $MODULES
+
+      - name: Report build failures (${{ matrix.chunk.number }})
+        if: always() && steps.build.outcome == 'failure'
+        run: echo "::warning::Chunk ${{ matrix.chunk.number }} had build failures; successful modules will still publish."
 
       - name: Upload APKs (${{ matrix.chunk.number }})
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: "github.repository == 'Awerkori/manga-fonte-extensoes' || github.repository == 'ProjectNox-org/manga-fonte-extensoes'"
+        if: "always() && (github.repository == 'Awerkori/manga-fonte-extensoes' || github.repository == 'ProjectNox-org/manga-fonte-extensoes')"
         with:
           name: "individual-apks-${{ matrix.chunk.number }}"
           path: |
@@ -272,6 +278,35 @@ jobs:
           path: main
           persist-credentials: false
 
+      - name: Filter deletions for unbuilt modules
+        id: safe-delete
+        env:
+          DELETE: ${{ needs.prepare.outputs.delete }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          built = set()
+          root = Path.home() / "apk-artifacts"
+          if root.exists():
+              for artifact in root.glob("**/keiyoushi-source-info.json"):
+                  try:
+                      info = json.loads(artifact.read_text(encoding="utf-8"))
+                  except (OSError, json.JSONDecodeError):
+                      continue
+                  if isinstance(info.get("module"), str) and info["module"]:
+                      built.add(info["module"])
+          safe = []
+          for mod in json.loads(os.environ.get("DELETE") or "[]"):
+              lang, sep, ext = mod.partition(".")
+              if sep and (Path("main") / "src" / lang / ext).is_dir() and mod not in built:
+                  print(f"UNBUILT_MODULE_DELETE_SKIPPED={mod}")
+                  continue
+              safe.append(mod)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write("delete=" + json.dumps(safe) + "\n")
+          PY
+
       - name: Checkout repo branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -283,7 +318,7 @@ jobs:
 
       - name: Publish and deploy repo
         env:
-          DELETE: ${{ needs.prepare.outputs.delete }}
+          DELETE: ${{ steps.safe-delete.outputs.delete }}
           GH_TOKEN: ${{ secrets.SYNC_PAT }}
         run: |
           cd repo

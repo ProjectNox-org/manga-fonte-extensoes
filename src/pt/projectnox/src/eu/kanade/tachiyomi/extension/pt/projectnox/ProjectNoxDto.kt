@@ -336,13 +336,13 @@ class NoxWorkSummaryDto(
             aliases = alternativeTitles.ifEmpty { aliases },
             kind = kind,
             ageRating = ageRating,
-            contentRating = contentRating,
+            contentRating = this@NoxWorkSummaryDto.contentRating,
             isAdult = isAdult,
             scanNames = emptyList(),
         )
         genre = listOfNotNull(
             formatKindLabel(kind),
-            if (isAdult || contentRating.equals("ADULT_18", ignoreCase = true) || (ageRating ?: 0) >= 18) "+18" else null,
+            if (isAdult || this@NoxWorkSummaryDto.contentRating.equals("ADULT_18", ignoreCase = true) || (ageRating ?: 0) >= 18) "+18" else null,
         ).distinct().joinToString(", ").ifBlank { null }
     }
 }
@@ -386,14 +386,14 @@ class NoxWorkDetailResponseDto(
             aliases = alternativeTitles.ifEmpty { aliases },
             kind = kind,
             ageRating = ageRating,
-            contentRating = contentRating,
+            contentRating = this@NoxWorkDetailResponseDto.contentRating,
             isAdult = isAdult,
             scanNames = scanNames,
         )
 
         val genreItems = mutableListOf<String>()
         formatKindLabel(kind)?.let { genreItems += it }
-        if (isAdult || contentRating.equals("ADULT_18", ignoreCase = true) || (ageRating ?: 0) >= 18) {
+        if (isAdult || this@NoxWorkDetailResponseDto.contentRating.equals("ADULT_18", ignoreCase = true) || (ageRating ?: 0) >= 18) {
             genreItems += "+18"
         }
         tags.mapTo(genreItems) { it.name }

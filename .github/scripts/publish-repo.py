@@ -77,25 +77,34 @@ def resolve_module_to_packages(module: str, remote_exts: dict[str, index_pb2.Ext
 
 
 def load_locked_deferred_packages(remote_exts: dict[str, index_pb2.Extension]) -> set[str]:
-    """Resolve packages locked by deferred migrations so publish never removes or replaces them."""
+    """Resolve packages locked by deferred migrations/incompatibilities so publish never removes or replaces them."""
+    units: set[str] = set()
     deferred_file = SOURCE_DIR / ".github" / "sync-deferred-migrations.json"
-    if not deferred_file.is_file():
-        return set()
-    try:
-        data = json.loads(deferred_file.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return set()
-    themes = data.get("themes", {})
-    if not isinstance(themes, dict):
-        return set()
+    if deferred_file.is_file():
+        try:
+            data = json.loads(deferred_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            data = {}
+        themes = data.get("themes", {}) if isinstance(data, dict) else {}
+        if isinstance(themes, dict):
+            for entry in themes.values():
+                if isinstance(entry, dict):
+                    for unit in entry.get("units", []):
+                        if isinstance(unit, str) and unit.startswith("src/"):
+                            units.add(unit)
+    incompat_file = SOURCE_DIR / ".github" / "sync-deferred-incompatibilities.json"
+    if incompat_file.is_file():
+        try:
+            data = json.loads(incompat_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            data = {}
+        incompatibilities = data.get("incompatibilities", {}) if isinstance(data, dict) else {}
+        if isinstance(incompatibilities, dict):
+            units.update(u for u in incompatibilities if isinstance(u, str) and u.startswith("src/"))
     locked: set[str] = set()
-    for entry in themes.values():
-        if not isinstance(entry, dict):
-            continue
-        for unit in entry.get("units", []):
-            if isinstance(unit, str) and unit.startswith("src/"):
-                mod = unit.removeprefix("src/").replace("/", ".")
-                locked.update(resolve_module_to_packages(mod, remote_exts))
+    for unit in units:
+        mod = unit.removeprefix("src/").replace("/", ".")
+        locked.update(resolve_module_to_packages(mod, remote_exts))
     return locked
 
 
@@ -244,6 +253,8 @@ def main():
     publish_locked_packages = locked_packages - load_override_packages(canonical_remote)
     preserved_orphan_packages = load_preserved_orphan_packages(canonical_remote)
 
+    artifacts = list(ARTIFACTS_DIR.glob("**/keiyoushi-source-info.json")) if ARTIFACTS_DIR.exists() else []
+
     deleted_packages: set[str] = set()
     for mod in to_delete:
         deleted_packages.update(resolve_module_to_packages(mod, canonical_remote))
@@ -268,7 +279,6 @@ def main():
     }
 
 
-    artifacts = list(ARTIFACTS_DIR.glob("**/keiyoushi-source-info.json")) if ARTIFACTS_DIR.exists() else []
     print(f"ARTIFACTS_FOUND={len(artifacts)}")
 
     new_by_package: dict[str, tuple[index_pb2.Extension, Path, Path, bool, bool]] = {}

@@ -58,8 +58,24 @@ def load_preserved_orphan_units() -> set[str]:
     }
 
 
+def load_deferred_incompatible_units() -> set[str]:
+    path = Path(".github/sync-deferred-incompatibilities.json")
+    if not path.is_file():
+        return set()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return set()
+    incompatibilities = data.get("incompatibilities", {}) if isinstance(data, dict) else {}
+    if not isinstance(incompatibilities, dict):
+        return set()
+    return {u for u in incompatibilities if isinstance(u, str) and u.startswith("src/")}
+
+
 def _filter_locked_units(modules: set[str] | list[str], deleted: set[str] | list[str]) -> tuple[list[str], list[str]]:
-    locked = load_deferred_locked_units() - load_deferred_publish_overrides()
+    locked = (
+        load_deferred_locked_units() | load_deferred_incompatible_units()
+    ) - load_deferred_publish_overrides()
     preserved_orphans = load_preserved_orphan_units()
     locked_gradle = {f":{u.replace('/', ':')}" for u in locked}
     locked_pkgs = {u.removeprefix("src/").replace("/", ".") for u in locked} | preserved_orphans

@@ -116,9 +116,27 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
+      - name: Check for upstream updates
+        id: upstream_check
+        if: steps.guard.conclusion == 'success' && steps.guard.outputs.should_run_sync == 'true'
+        run: |
+          git fetch --no-tags https://github.com/keiyoushi/extensions-source.git main:refs/remotes/upstream/main
+          UPSTREAM_HEAD=$(git rev-parse refs/remotes/upstream/main)
+          MANUAL=0
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.trigger_source || 'manual' }}" = "manual" ]; then
+            MANUAL=1
+          fi
+          if [ "$MANUAL" = "0" ] && git merge-base --is-ancestor "$UPSTREAM_HEAD" HEAD; then
+            echo "should_sync=false" >> "$GITHUB_OUTPUT"
+            echo "UPSTREAM_SHORT_CIRCUIT=UP_TO_DATE upstream=$UPSTREAM_HEAD"
+          else
+            echo "should_sync=true" >> "$GITHUB_OUTPUT"
+            echo "UPSTREAM_SHORT_CIRCUIT=SYNC_NEEDED upstream=$UPSTREAM_HEAD"
+          fi
+
       - name: Sync upstream
         id: sync
-        if: steps.guard.conclusion == 'success' && steps.guard.outputs.should_run_sync == 'true'
+        if: steps.guard.conclusion == 'success' && steps.guard.outputs.should_run_sync == 'true' && steps.upstream_check.outputs.should_sync == 'true'
         env:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
         run: |
@@ -220,8 +238,8 @@ jobs:
           SYNC_CONCLUSION: ${{ steps.sync.conclusion }}
         run: |
           # Back off after a failed sync instead of breaking the 24/7 chain.
-          PULSE_SLEEP=300
-          if [ "$SYNC_CONCLUSION" != "success" ]; then
+          PULSE_SLEEP=840
+          if [ "$SYNC_CONCLUSION" != "success" ] && [ "$SYNC_CONCLUSION" != "skipped" ]; then
             PULSE_SLEEP=900
           fi
           if [ "${SYNC_DEDUP:-0}" = "1" ]; then
