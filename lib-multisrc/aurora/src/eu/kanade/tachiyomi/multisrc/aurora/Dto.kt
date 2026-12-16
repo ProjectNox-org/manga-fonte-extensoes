@@ -17,7 +17,7 @@ import java.util.Locale
 
 @Serializable
 class SeriesDto(
-    @JsonNames("updates")
+    @JsonNames("updates", "items", "data")
     val series: List<MangaDto>,
 ) {
     fun toSMangaList(): List<SManga> = series.map(MangaDto::toSManga)
@@ -25,16 +25,19 @@ class SeriesDto(
 
 @Serializable
 class MangaDto(
-    @JsonNames("name")
+    @JsonNames("name", "displayTitle")
     val title: String,
-    @JsonNames("image")
+    @JsonNames("image", "cover", "cover_url", "coverUrl")
     val coverUrl: String?,
-    @JsonNames("url")
+    @JsonNames("url", "href")
     val slug: String,
     var type: String? = null,
+    @JsonNames("alternate_name", "altName")
     val alternateName: String? = null,
     val description: String? = null,
+    @JsonNames("creator", "writer")
     val author: Value? = null,
+    @JsonNames("genres")
     val genre: List<String> = emptyList(),
 ) {
     fun toSManga(createManga: () -> SManga = SManga::create) = createManga().apply {
@@ -57,12 +60,16 @@ class MangaDto(
 }
 
 @Serializable
-class Value(val name: String)
+class Value(
+    @JsonNames("title", "username")
+    val name: String,
+)
 
 @Serializable
 class ChapterListDto(
-    @JsonNames("slug")
+    @JsonNames("slug", "seriesSlug", "mangaSlug")
     val serieSlug: String,
+    @JsonNames("items", "data", "episodes")
     val chapters: List<ChapterDto>,
 ) {
     fun toSChapterList(manga: SManga) = chapters.map { it.toSChapter(manga, serieSlug) }
@@ -70,8 +77,11 @@ class ChapterListDto(
 
 @Serializable
 class ChapterDto(
+    @JsonNames("chapterId", "chapter_id")
     val id: String,
+    @JsonNames("chapterNumber", "chapter_number")
     val number: String,
+    @JsonNames("release_date", "upload_date", "uploadDate", "date")
     val releaseDate: String,
 ) {
     fun toSChapter(
@@ -122,17 +132,22 @@ class ChapterDto(
 
 @Serializable
 class PagesDto(
+    @JsonNames("images", "pageList", "data")
     val pages: List<ImageDto>,
 )
 
 @Serializable
 class ImageDto(
+    @JsonNames("imageUrl", "image_url", "src", "link")
     val url: String,
 )
 
 @Serializable
 class KeyDto(
+    @JsonNames("key", "token", "value")
     val k: String,
+    @JsonNames("version")
     val v: Int? = null,
+    @JsonNames("expires", "expiry", "exp")
     val e: Long? = null,
 )

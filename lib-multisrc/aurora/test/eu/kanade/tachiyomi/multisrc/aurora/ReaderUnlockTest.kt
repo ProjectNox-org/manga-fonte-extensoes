@@ -46,13 +46,14 @@ class ReaderUnlockTest {
         client: OkHttpClient,
         solver: (suspend (String) -> String)?,
         wait: suspend (Duration) -> Unit = {},
+        captchaUnlocksReader: Boolean = true,
     ): Response = runBlocking {
         unlockReader(
             client = client,
             chapterUrl = CHAPTER_URL,
             headers = Headers.headersOf("User-Agent", "TestAgent"),
             timing = GateTiming(),
-            captchaUnlocksReader = true,
+            captchaUnlocksReader = captchaUnlocksReader,
             captchaSolver = solver,
             wait = wait,
             execute = { c, req, _ -> c.newCall(req).execute() },
@@ -153,6 +154,53 @@ class ReaderUnlockTest {
         }
         assertTrue(error.message!!.contains("Aurora gate start: HTTP 403 captcha-required application/json"))
         assertEquals(0, unlockCalls)
+    }
+
+    @Test
+    fun `gate disabled unlocks the reader with a Turnstile token before reloading the chapter`() {
+        val seen = mutableListOf<String>()
+        val unlockBodies = mutableListOf<String>()
+        var solverUrl = ""
+        val client = client { req ->
+            seen += "${req.method} ${req.url.encodedPath}"
+            when (req.url.encodedPath) {
+                "/api/gate/start" -> jsonResponse(req, 400, """{"error":{"code":"gate_disabled"}}""")
+                "/api/reader/unlock" -> {
+                    unlockBodies += req.bodyText()
+                    jsonResponse(req, 200, """{"ok":true}""")
+                }
+                CHAPTER_PATH -> textResponse(req, 200, "text/x-component", FLIGHT)
+                else -> textResponse(req, 404, "text/plain", "not found")
+            }
+        }
+
+        unlock(client, { url -> solverUrl = url; "turnstile-new" }, captchaUnlocksReader = false).use {
+            assertEquals(CHAPTER_URL, it.request.url.toString())
+            assertEquals(FLIGHT, it.body.string())
+        }
+        assertEquals(CHAPTER_URL, solverUrl)
+        assertEquals(listOf("""{"returnTo":"$CHAPTER_PATH","token":"turnstile-new"}"""), unlockBodies)
+        assertEquals(
+            listOf("POST /api/gate/start", "POST /api/reader/unlock", "GET $CHAPTER_PATH"),
+            seen,
+        )
+    }
+
+    @Test
+    fun `gate disabled reports a rejected reader unlock`() {
+        val client = client { req ->
+            when (req.url.encodedPath) {
+                "/api/gate/start" -> jsonResponse(req, 400, """{"error":{"code":"gate_disabled"}}""")
+                "/api/reader/unlock" -> jsonResponse(req, 403, """{"error":"Verificacao falhou."}""")
+                else -> textResponse(req, 404, "text/plain", "not found")
+            }
+        }
+
+        val error = assertThrows(IllegalStateException::class.java) {
+            unlock(client, { "turnstile-new" }, captchaUnlocksReader = false).close()
+        }
+        assertTrue(error.message!!, error.message!!.contains("Aurora gate unlock: HTTP 403"))
+        assertTrue(error.message!!, error.message!!.contains("start=400/gate_disabled"))
     }
 
 

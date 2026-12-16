@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonNames
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -30,9 +31,11 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
-private const val GATE_START_ROUTE = "/api/gate/start"
-private const val GATE_UNLOCK_ROUTE = "/api/reader/unlock"
 private const val MAX_UNLOCK_WAIT_SECONDS = 15
+private val ROUTE_MISSING = setOf(404, 405)
+private val UNLOCK_FALLBACK_ROUTES = listOf("/api/reader/gate/unlock", "/api/gate/unlock", "/api/reader/unlock", "/api/unlock")
+private val START_FALLBACK_ROUTES = listOf("/api/gate/start", "/api/gate/init", "/api/reader/gate/start")
+private val KEY_FALLBACK_ROUTES = listOf("/api/atfield/key", "/api/reader/key", "/api/atfield/keys", "/api/key")
 private val CHALLENGE_RETRY_DELAY = 1500.milliseconds
 private val challengeMarkers = listOf("Just a moment", "cf_chl", "challenge-platform", "__cf_chl_opt")
 private val errorReasonRegex = Regex("\"(?:error|message|code)\"\\s*:\\s*\"([A-Za-z0-9_.:-]{1,40})\"")
@@ -83,25 +86,36 @@ internal fun gateFailure(
 }
 
 @Serializable
-internal class GateRequest(val returnTo: String)
+internal class GateRequest(
+    @JsonNames("returnTo", "return_to", "path") val returnTo: String,
+)
 
 /** Second attempt after a `captcha_required`; the token comes from the site's Turnstile widget. */
 @Serializable
-internal class GateCaptchaRequest(val returnTo: String, val captchaToken: String)
+internal class GateCaptchaRequest(
+    @JsonNames("returnTo", "return_to", "path") val returnTo: String,
+    @JsonNames("captchaToken", "captcha_token", "turnstileToken", "turnstile_token") val captchaToken: String,
+)
 
 /** The reader unlock route names the same Turnstile token `token`. */
 @Serializable
-internal class GateUnlockRequest(val returnTo: String, val token: String)
+internal class GateUnlockRequest(
+    @JsonNames("returnTo", "return_to", "path") val returnTo: String,
+    @JsonNames("token", "captchaToken", "captcha_token", "turnstileToken", "turnstile_token") val token: String,
+)
 
 @Serializable
-internal class GateResponse(val data: GateData)
+internal class GateResponse(
+    @JsonNames("data", "result", "gate") val data: GateData,
+)
 
 @Serializable
 internal class GateData(
-    val token: String,
-    val returnTo: String? = null,
+    @JsonNames("token", "gateToken", "gate_token", "key") val token: String,
+    @JsonNames("returnTo", "return_to", "path") val returnTo: String? = null,
+    @JsonNames("minWaitSeconds", "min_wait_seconds", "waitSeconds", "wait_seconds", "retryAfter", "retry_after")
     val minWaitSeconds: Int? = null,
-    val gateUrl: String? = null,
+    @JsonNames("gateUrl", "gate_url") val gateUrl: String? = null,
     val method: String? = null,
 ) {
     /** The partner gates run their own countdown server-side, so the client does not wait for them. */
@@ -249,31 +263,58 @@ internal suspend fun unlockReader(
     fun currentTime(): Duration = now?.invoke() ?: startMark.elapsedNow()
 
     val gateHeaders = buildGateStartHeaders(headers, baseUrl, chapterUrl)
-    fun startRequest(captchaToken: String?): Request {
+    var activeStartRoute = GATE_START_ROUTE
+    var activeUnlockRoute = GATE_UNLOCK_ROUTE
+    fun startRequest(route: String, captchaToken: String?): Request {
         val body = if (captchaToken == null) {
             GateRequest(chapter.encodedPath).toJsonRequestBody()
         } else {
             GateCaptchaRequest(chapter.encodedPath, captchaToken).toJsonRequestBody()
         }
         return Request.Builder()
-            .url("$baseUrl$GATE_START_ROUTE")
+            .url("$baseUrl$route")
             .headers(gateHeaders)
             .post(body)
             .fetch(Fetch.XHR.from(chapterUrl))
             .build()
     }
-    fun unlockRequest(captchaToken: String?): Request {
+    fun unlockRequest(route: String, captchaToken: String?): Request {
         val body = if (captchaToken == null) {
             GateRequest(chapter.encodedPath).toJsonRequestBody()
         } else {
             GateUnlockRequest(chapter.encodedPath, captchaToken).toJsonRequestBody()
         }
         return Request.Builder()
-            .url("$baseUrl$GATE_UNLOCK_ROUTE")
+            .url("$baseUrl$route")
             .headers(gateHeaders)
             .post(body)
             .fetch(Fetch.XHR.from(chapterUrl))
             .build()
+    }
+
+    // A renamed API route answers 404/405; try candidates (plus any quoted /api path in the response) without
+    // hiding application rejections such as 400/403.
+    suspend fun requestWithRouteFallback(
+        preferred: String,
+        fallbacks: List<String>,
+        discover: (String) -> String,
+        request: suspend (String) -> Response,
+    ): Pair<Response, String> {
+        val candidates = routeCandidates(preferred, fallbacks)
+        var index = 0
+        var response: Response
+        var route: String
+        while (true) {
+            route = candidates[index]
+            response = request(route)
+            if (response.code !in ROUTE_MISSING) break
+            val discovered = discover(response.peekBody(4096).string())
+            if (discovered !in candidates) candidates.add(index + 1, discovered)
+            if (index + 1 >= candidates.size) break
+            response.close()
+            index++
+        }
+        return response to route
     }
     val chapterRequest = Request.Builder()
         .url(chapterUrl)
@@ -284,12 +325,18 @@ internal suspend fun unlockReader(
     var captchaToken: String? = null
     var solvedCaptcha = false
     while (true) {
-        val request = startRequest(captchaToken)
         // The server times the wait from its receipt of this request, so the countdown can start here instead of a
         // round trip later.
         val attemptStart = currentTime()
         clock.mark("gate-start")
-        var gateResponse = execute(client, request, false)
+        val startCall = requestWithRouteFallback(
+            preferred = activeStartRoute,
+            fallbacks = START_FALLBACK_ROUTES,
+            discover = { discoverRoutes(it).gateStart },
+        ) { route -> execute(client, startRequest(route, captchaToken), false) }
+        var gateResponse = startCall.first
+        activeStartRoute = startCall.second
+        val request = gateResponse.request
         if (gateResponse.isChallenge()) {
             gateResponse.close()
             wait(CHALLENGE_RETRY_DELAY)
@@ -317,8 +364,33 @@ internal suspend fun unlockReader(
         diagnostic("start status=$status host=${chapter.host} cookies=[${cookieNames(client, "$baseUrl/")}]")
         val contentType = gateResponse.header("Content-Type")
         val errorBody = gateResponse.use { it.body.string() }
+        // Current Aurora readers disable the old gate and authorise through /api/reader/unlock with a Turnstile token.
         if (status == 400 && "gate_disabled" in errorBody) {
-            execute(client, unlockRequest(captchaToken), false).close()
+            val solverUrl = if (captchaUnlocksReader) canonicalReaderUrl(client, chapterUrl, headers, execute) else chapterUrl
+            val unlockToken = captchaSolver?.invoke(solverUrl)
+            val unlockCall = requestWithRouteFallback(
+                preferred = activeUnlockRoute,
+                fallbacks = UNLOCK_FALLBACK_ROUTES,
+                discover = { discoverRoutes(it).unlock },
+            ) { route -> execute(client, unlockRequest(route, unlockToken), false) }
+            val unlock = unlockCall.first
+            val unlockRoute = unlockCall.second
+            activeUnlockRoute = unlockRoute
+            if (!unlock.isSuccessful) {
+                val unlockStatus = unlock.code
+                val unlockType = unlock.header("Content-Type")
+                val unlockBody = unlock.use { it.body.string() }
+                gateFailure(
+                    "unlock",
+                    unlockRoute,
+                    unlockStatus,
+                    unlockType,
+                    unlockBody,
+                    chapter.encodedPath,
+                    trace = "start=$status/gate_disabled",
+                )
+            }
+            unlock.close()
             return execute(client, chapterRequest, false)
         }
 
@@ -339,7 +411,14 @@ internal suspend fun unlockReader(
         }
         // Some sites accept the Turnstile token only on the unlock route, not on the gate start retry.
         if (needsCaptcha && captchaToken != null && captchaUnlocksReader) {
-            val unlock = execute(client, unlockRequest(captchaToken), false)
+            val unlockCall = requestWithRouteFallback(
+                preferred = activeUnlockRoute,
+                fallbacks = UNLOCK_FALLBACK_ROUTES,
+                discover = { discoverRoutes(it).unlock },
+            ) { route -> execute(client, unlockRequest(route, captchaToken), false) }
+            val unlock = unlockCall.first
+            val unlockRoute = unlockCall.second
+            activeUnlockRoute = unlockRoute
             if (unlock.isSuccessful) {
                 unlock.close()
                 return execute(client, chapterRequest, false)
@@ -350,7 +429,7 @@ internal suspend fun unlockReader(
             val waitSeconds = tooFastSecondsRegex.find(unlockBody)?.groupValues?.get(1)?.toIntOrNull()
             if ("too_fast" in unlockBody && waitSeconds != null) {
                 wait(minOf(waitSeconds, MAX_UNLOCK_WAIT_SECONDS).seconds)
-                val retry = execute(client, unlockRequest(captchaToken), false)
+                val retry = execute(client, unlockRequest(unlockRoute, captchaToken), false)
                 if (retry.isSuccessful) {
                     retry.close()
                     return execute(client, chapterRequest, false)
@@ -363,7 +442,7 @@ internal suspend fun unlockReader(
             // would look like the only rejection.
             gateFailure(
                 "unlock",
-                GATE_UNLOCK_ROUTE,
+                unlockRoute,
                 unlockStatus,
                 unlockType,
                 unlockBody,
@@ -371,7 +450,7 @@ internal suspend fun unlockReader(
                 trace = "start=$status/${reason ?: "no-reason"}",
             )
         }
-        gateFailure("start", GATE_START_ROUTE, status, contentType, errorBody, chapter.encodedPath)
+        gateFailure("start", activeStartRoute, status, contentType, errorBody, chapter.encodedPath)
     }
 }
 
@@ -488,6 +567,9 @@ internal class AuroraReaderCoordinator(
     private var cachedKey: KeyDto? = null
     private var cachedKeyChapter: String? = null
 
+    @Volatile
+    private var keyRoute: String = READER_KEY_ROUTE
+
     /** Host that actually served the chapter, so follow-up XHRs stop going to the redirecting mirror. */
     @Volatile
     private var canonicalOrigin: String? = null
@@ -601,15 +683,7 @@ internal class AuroraReaderCoordinator(
             val base = if (captchaUnlocksReader) canonicalOrigin ?: baseUrlProvider() else baseUrlProvider()
             val chapter = chapterUrl.toHttpUrl()
             val segments = chapter.pathSegments.filter(String::isNotEmpty)
-            val keyUrl = "$base/api/atfield/key".toHttpUrl().newBuilder()
-                .addQueryParameter("v", v.toString())
-                .addQueryParameter("e", e.toString())
-                .addQueryParameter("w", segments.getOrNull(segments.lastIndex - 1).orEmpty())
-                .addQueryParameter("n", segments.lastOrNull().orEmpty())
-                .addQueryParameter("c", chapter.encodedPath)
-                .build()
             val builder = Request.Builder()
-                .url(keyUrl)
                 .headers(baseHeadersProvider())
             // Proven on the site for these sites only: the key answers 403 unauthorized without a browser User-Agent,
             // the chapter Referer and the fetch headers, and 200 with them, for the very same cookies.
@@ -626,8 +700,29 @@ internal class AuroraReaderCoordinator(
                 // stays a fetch of the chapter page.
                 builder.fetch(Fetch.XHR.from(chapterUrl))
             }
-            val request = builder.build()
-            val response = callExecutor(clientProvider(), request, false)
+            val candidates = routeCandidates(keyRoute, KEY_FALLBACK_ROUTES)
+            var index = 0
+            lateinit var request: Request
+            lateinit var response: Response
+            while (true) {
+                val route = candidates[index]
+                val keyUrl = "$base$route".toHttpUrl().newBuilder()
+                    .addQueryParameter("v", v.toString())
+                    .addQueryParameter("e", e.toString())
+                    .addQueryParameter("w", segments.getOrNull(segments.lastIndex - 1).orEmpty())
+                    .addQueryParameter("n", segments.lastOrNull().orEmpty())
+                    .addQueryParameter("c", chapter.encodedPath)
+                    .build()
+                request = builder.url(keyUrl).build()
+                response = callExecutor(clientProvider(), request, false)
+                keyRoute = route
+                if (response.code !in ROUTE_MISSING) break
+                val discovered = discoverRoutes(response.peekBody(4096).string()).key
+                if (discovered !in candidates) candidates.add(index + 1, discovered)
+                if (index + 1 >= candidates.size) break
+                response.close()
+                index++
+            }
             val keyCookies = cookieNames(clientProvider(), request.url.toString())
             diagnostic(
                 "key host=${request.url.host} status=${response.code} ua=${request.header("User-Agent")?.take(24)} " +

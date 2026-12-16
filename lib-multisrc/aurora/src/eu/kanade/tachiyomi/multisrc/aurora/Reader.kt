@@ -14,8 +14,9 @@ internal class ReaderPayload(val urls: List<String>, val gated: Boolean, val for
 
 internal fun extractReader(body: String, contentType: String, chapterUrl: String): ReaderPayload {
     val format = if ("text/x-component" in contentType) "rsc" else "html"
+    val pageKeys = listOf("pages", "images", "pageList")
     val predicate = { element: kotlinx.serialization.json.JsonElement ->
-        element is JsonObject && (element["pages"] as? JsonArray)?.isNotEmpty() == true
+        element is JsonObject && pageKeys.any { key -> (element[key] as? JsonArray)?.isNotEmpty() == true }
     }
     val dto = try {
         when {
