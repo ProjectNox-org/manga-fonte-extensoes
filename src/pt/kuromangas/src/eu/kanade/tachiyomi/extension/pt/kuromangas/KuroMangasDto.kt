@@ -91,13 +91,14 @@ class ChaptersResponse(
 class ChapterDto(
     val id: Int,
     val title: String? = null,
-    @SerialName("chapterNumber") val chapterNumber: String? = null,
+    @SerialName("chapter_number") val chapterNumber: String? = null,
     @SerialName("upload_date") val uploadDate: String? = null,
 ) {
     fun toSChapter(mangaId: Int) = SChapter.create().apply {
         url = "/chapter/$mangaId/$id"
         name = buildString {
-            chapterNumber?.let { append("Capítulo ${it.toString().removeSuffix(".0")}") }
+            this@ChapterDto.chapterNumber?.toFloatOrNull()
+                ?.let { append("Capítulo ${it.toString().removeSuffix(".0")}") }
             this@ChapterDto.title?.takeIf { it.isNotBlank() }?.let {
                 if (isNotEmpty()) append(" - ")
                 append(it)

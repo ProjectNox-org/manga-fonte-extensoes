@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.extension.pt.kuromangas
 
 import kotlinx.serialization.json.Json
+import kotlin.time.Instant
 import okhttp3.Cookie
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -234,13 +235,13 @@ class KuroMangasTest {
                     {
                         "id": 501,
                         "title": "O Despertar",
-                        "chapterNumber": "1.5",
+                        "chapter_number": "1.5",
                         "upload_date": "2026-03-15T12:00:00Z"
                     },
                     {
                         "id": 500,
                         "title": null,
-                        "chapterNumber": "1",
+                        "chapter_number": "1",
                         "upload_date": "2026-03-14T12:00:00Z"
                     }
                 ],
@@ -262,6 +263,21 @@ class KuroMangasTest {
         assertEquals(500, parsed.chapters[1].id)
         assertEquals(null, parsed.chapters[1].title)
         assertEquals("1", parsed.chapters[1].chapterNumber)
+    }
+
+    @Test
+    fun chapterDtoConvertsToSChapter() {
+        val chapter = ChapterDto(
+            id = 501,
+            title = "O Despertar",
+            chapterNumber = "1.5",
+            uploadDate = "2026-03-15T12:00:00Z",
+        ).toSChapter(mangaId = 42)
+
+        assertEquals("/chapter/42/501", chapter.url)
+        assertEquals("Capítulo 1.5 - O Despertar", chapter.name)
+        assertEquals(1.5f, chapter.chapterNumber)
+        assertEquals(Instant.parse("2026-03-15T12:00:00Z").toEpochMilliseconds(), chapter.dateUpload)
     }
 
     @Test
