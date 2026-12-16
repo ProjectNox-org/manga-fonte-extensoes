@@ -139,9 +139,9 @@ class KuroMangasDecryptor(
     fun decrypt(vSecure: String, dataKey: String): String? {
         val encrypted = runCatching {
             android.util.Base64.decode(vSecure, android.util.Base64.DEFAULT)
-        }.getOrElse {
+        }.getOrNull() ?: runCatching {
             java.util.Base64.getDecoder().decode(vSecure.trim())
-        }
+        }.getOrNull() ?: return null
         if (encrypted.size < 16) return null
         val salt = encrypted.copyOfRange(8, 16)
         val ciphertext = encrypted.copyOfRange(16, encrypted.size)
