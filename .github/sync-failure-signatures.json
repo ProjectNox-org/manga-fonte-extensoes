@@ -1,0 +1,14 @@
+{
+  "cause": "Build infrastructure validation failed (core): safe (file:/home/runner/.gradle/caches/modules-2/files-2.1/com.android.tools.external.com-intellij/intellij-core/32.4.1/b6d68b17f6a8725bc2c1b26118a8bdb9f6732e46/intellij-core-32.4.1.jar)\nWARNING: Please consider reporting this to the maintainers of class com.intellij.util.containers.Unsafe\nWARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release\n\n193 tests completed, 1 failed\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':core:testDebugUnitTest'.\n> There were failing tests. See the report at: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/core/build/reports/tests/testDebugUnitTest/index.html\n\n* Try:\n> Run with --scan to get full insights from a Build Scan (powered by Develocity).\n\nBUILD FAILED in 3m 5s\n",
+  "code_sha": "d739ed5463020ad4b725b289b35798a57ea5b2f7",
+  "error_signature": "1014660be2332bdcb01edcf8a8225442fc507bf58da67c3d153000db396fbedd",
+  "failed_units": [
+    "core"
+  ],
+  "last_signature": "c27ee2af7f17cf184768f92a5f57384d0974cd0a57e94d548c20e15bd3b03081",
+  "local_head": "d739ed5463020ad4b725b289b35798a57ea5b2f7",
+  "recorded_at": "2026-12-17T05:15:47.592620+00:00",
+  "skip_count": 0,
+  "state": "BLOCKED_STRUCTURAL",
+  "upstream_head": "0120b04539a907c78e89ef4ee2fb847ccbb75b06"
+}
