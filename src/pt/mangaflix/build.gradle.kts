@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Manga Flix"
-    versionCode = 5
+    versionCode = 6
     contentWarning = ContentWarning.MIXED
 
     source {
@@ -14,4 +14,20 @@ keiyoushi {
         lang = "pt-BR"
         baseUrl = "https://mangaflix.net"
     }
+}
+
+android {
+    sourceSets.named("test") {
+        kotlin.directories.add("test")
+    }
+}
+
+dependencies {
+    testImplementation(libs.junit)
+    testImplementation(libs.bundles.common)
+    testImplementation(libs.tachiyomi.lib.v16)
+}
+
+tasks.matching { it.name.startsWith("ksp") && it.name.contains("UnitTest") }.configureEach {
+    enabled = false
 }
