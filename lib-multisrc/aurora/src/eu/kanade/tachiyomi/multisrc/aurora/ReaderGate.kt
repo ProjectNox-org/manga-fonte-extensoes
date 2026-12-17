@@ -249,6 +249,9 @@ internal suspend fun unlockReader(
     captchaUnlocksReader: Boolean = false,
     diagnostic: (String) -> Unit = {},
     captchaSolver: (suspend (String) -> String)? = null,
+    adaptiveCaptchaSolver: (suspend (String, String?, String?) -> String)? = null,
+    gateHints: GateHints = GateHints(),
+    fallbackCaptchaAction: String? = null,
     clock: PhaseClock = PhaseClock(),
     // Monotonic "now" shared with the coordinator so a fake clock can drive the countdown in tests.
     now: (() -> Duration)? = null,
@@ -263,8 +266,10 @@ internal suspend fun unlockReader(
     fun currentTime(): Duration = now?.invoke() ?: startMark.elapsedNow()
 
     val gateHeaders = buildGateStartHeaders(headers, baseUrl, chapterUrl)
-    var activeStartRoute = GATE_START_ROUTE
-    var activeUnlockRoute = GATE_UNLOCK_ROUTE
+    val actions = actionCandidates(gateHints, fallbackCaptchaAction)
+    suspend fun solveAction(url: String, action: String?): String = adaptiveCaptchaSolver!!.invoke(url, gateHints.siteKey, action)
+    var activeStartRoute = gateHints.routes.gateStart
+    var activeUnlockRoute = gateHints.routes.unlock
     fun startRequest(route: String, captchaToken: String?): Request {
         val body = if (captchaToken == null) {
             GateRequest(chapter.encodedPath).toJsonRequestBody()
@@ -324,6 +329,8 @@ internal suspend fun unlockReader(
 
     var captchaToken: String? = null
     var solvedCaptcha = false
+    var adaptiveActionIndex: Int? = null
+    var triedAdaptiveUnlock = false
     while (true) {
         // The server times the wait from its receipt of this request, so the countdown can start here instead of a
         // round trip later.
@@ -367,6 +374,42 @@ internal suspend fun unlockReader(
         // Current Aurora readers disable the old gate and authorise through /api/reader/unlock with a Turnstile token.
         if (status == 400 && "gate_disabled" in errorBody) {
             val solverUrl = if (captchaUnlocksReader) canonicalReaderUrl(client, chapterUrl, headers, execute) else chapterUrl
+            if (adaptiveCaptchaSolver != null) {
+                var actionIndex = 0
+                while (true) {
+                    val unlockToken = solveAction(solverUrl, actions[actionIndex])
+                    val unlockCall = requestWithRouteFallback(
+                        preferred = activeUnlockRoute,
+                        fallbacks = UNLOCK_FALLBACK_ROUTES,
+                        discover = { discoverRoutes(it).unlock },
+                    ) { route -> execute(client, unlockRequest(route, unlockToken), false) }
+                    val unlock = unlockCall.first
+                    val unlockRoute = unlockCall.second
+                    activeUnlockRoute = unlockRoute
+                    if (unlock.isSuccessful) {
+                        unlock.close()
+                        return execute(client, chapterRequest, false)
+                    }
+                    val unlockStatus = unlock.code
+                    val unlockType = unlock.header("Content-Type")
+                    val unlockBody = unlock.use { it.body.string() }
+                    val unlockReason = gateErrorReason(unlockBody)
+                    val captchaRejected = unlockReason == "captcha_required" || unlockReason == "captcha_failed"
+                    if (captchaRejected && actionIndex + 1 < actions.size) {
+                        actionIndex++
+                        continue
+                    }
+                    gateFailure(
+                        "unlock",
+                        unlockRoute,
+                        unlockStatus,
+                        unlockType,
+                        unlockBody,
+                        chapter.encodedPath,
+                        trace = "start=$status/gate_disabled",
+                    )
+                }
+            }
             val unlockToken = captchaSolver?.invoke(solverUrl)
             val unlockCall = requestWithRouteFallback(
                 preferred = activeUnlockRoute,
@@ -398,6 +441,57 @@ internal suspend fun unlockReader(
         // retries the same POST with captchaToken. Retry once so a rejected/expired token cannot loop.
         val reason = gateErrorReason(errorBody)
         val needsCaptcha = reason == "captcha_required" || reason == "captcha_failed"
+        if (needsCaptcha && adaptiveCaptchaSolver != null) {
+            val solverUrl = if (captchaUnlocksReader) canonicalReaderUrl(client, chapterUrl, headers, execute) else chapterUrl
+            val nextActionIndex = adaptiveActionIndex?.plus(1) ?: 0
+            if (nextActionIndex < actions.size) {
+                clock.mark("captcha-required")
+                adaptiveActionIndex = nextActionIndex
+                captchaToken = solveAction(solverUrl, actions[nextActionIndex])
+                clock.mark("captcha-solved")
+                continue
+            }
+            if (!triedAdaptiveUnlock) {
+                triedAdaptiveUnlock = true
+                val unlockCall = requestWithRouteFallback(
+                    preferred = activeUnlockRoute,
+                    fallbacks = UNLOCK_FALLBACK_ROUTES,
+                    discover = { discoverRoutes(it).unlock },
+                ) { route -> execute(client, unlockRequest(route, captchaToken), false) }
+                val unlock = unlockCall.first
+                val unlockRoute = unlockCall.second
+                activeUnlockRoute = unlockRoute
+                if (unlock.isSuccessful) {
+                    unlock.close()
+                    return execute(client, chapterRequest, false)
+                }
+                var unlockStatus = unlock.code
+                var unlockType = unlock.header("Content-Type")
+                var unlockBody = unlock.use { it.body.string() }
+                val waitSeconds = tooFastSecondsRegex.find(unlockBody)?.groupValues?.get(1)?.toIntOrNull()
+                if ("too_fast" in unlockBody && waitSeconds != null) {
+                    wait(minOf(waitSeconds, MAX_UNLOCK_WAIT_SECONDS).seconds)
+                    val retry = execute(client, unlockRequest(unlockRoute, captchaToken), false)
+                    if (retry.isSuccessful) {
+                        retry.close()
+                        return execute(client, chapterRequest, false)
+                    }
+                    unlockStatus = retry.code
+                    unlockType = retry.header("Content-Type")
+                    unlockBody = retry.use { it.body.string() }
+                }
+                gateFailure(
+                    "unlock",
+                    unlockRoute,
+                    unlockStatus,
+                    unlockType,
+                    unlockBody,
+                    chapter.encodedPath,
+                    trace = "start=$status/${reason ?: "no-reason"}",
+                )
+            }
+            gateFailure("start", activeStartRoute, status, contentType, errorBody, chapter.encodedPath)
+        }
         if (needsCaptcha && captchaSolver != null && !solvedCaptcha) {
             clock.mark("captcha-required")
             solvedCaptcha = true
@@ -552,6 +646,8 @@ internal class AuroraReaderCoordinator(
     private val captchaUnlocksReader: Boolean = false,
     private val diagnostic: (String) -> Unit = {},
     private val captchaSolver: (suspend (String) -> String)? = null,
+    private val adaptiveCaptchaSolver: (suspend (String, String?, String?) -> String)? = null,
+    private val fallbackCaptchaAction: String? = null,
 ) {
     private val gateMutex = Mutex()
     private val keyMutex = Mutex()
@@ -614,6 +710,7 @@ internal class AuroraReaderCoordinator(
         var payload = fetchChapter(rsc = true)
         clock.mark("probe")
         if (payload.gated) {
+            val gateHints = payload.hints
             payload = gateMutex.withLock {
                 // Another coroutine may have unlocked this chapter or refreshed the session while waiting.
                 chapterCache[chapterUrl]
@@ -638,6 +735,9 @@ internal class AuroraReaderCoordinator(
                     captchaUnlocksReader = captchaUnlocksReader,
                     diagnostic = diagnostic,
                     captchaSolver = captchaSolver,
+                    adaptiveCaptchaSolver = adaptiveCaptchaSolver,
+                    gateHints = gateHints,
+                    fallbackCaptchaAction = fallbackCaptchaAction,
                     clock = clock,
                     now = { elapsedSinceProvider(0L) },
                     execute = callExecutor,

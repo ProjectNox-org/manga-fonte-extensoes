@@ -48,15 +48,15 @@ abstract class Aurora : KeiSource() {
     /** Set false when a source sees `method` partner variants declare `0` but still refuse an early callback. */
     protected open val gateTrustsPartnerZero: Boolean = true
 
-    // Lazy so a subclass can assign both properties during its own construction.
-    private val captchaSolver: (suspend (String) -> String)? by lazy {
-        captchaSiteKey?.let { siteKey ->
-            { url: String ->
-                if (androidCaptchaUiAvailable()) {
-                    getTurnstileToken(url, siteKey = siteKey, action = captchaAction)
-                } else {
-                    solveTurnstileHeadless(url, siteKey = siteKey, action = captchaAction)
-                }
+    // Runtime gate hints from the chapter HTML pick the action and site key; source properties are only fallbacks.
+    private val adaptiveCaptchaSolver: (suspend (String, String?, String?) -> String)? by lazy {
+        { url: String, siteKeyHint: String?, action: String? ->
+            val siteKey = siteKeyHint ?: captchaSiteKey
+                ?: error("Aurora captcha: Turnstile site key not found")
+            if (androidCaptchaUiAvailable()) {
+                getTurnstileToken(url, siteKey = siteKey, action = action)
+            } else {
+                solveTurnstileHeadless(url, siteKey = siteKey, action = action)
             }
         }
     }
@@ -90,7 +90,8 @@ abstract class Aurora : KeiSource() {
             gateTiming = GateTiming(gateFallbackSeconds, gateTrustsPartnerZero),
             captchaUnlocksReader = captchaUnlocksReader,
             diagnostic = { auroraDiagnostic(it) },
-            captchaSolver = captchaSolver,
+            adaptiveCaptchaSolver = adaptiveCaptchaSolver,
+            fallbackCaptchaAction = captchaAction,
         )
     }
 

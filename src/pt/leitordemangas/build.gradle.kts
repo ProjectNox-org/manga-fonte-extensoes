@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Leitor de Mangas"
-    versionCode = 60
+    versionCode = 61
     contentWarning = ContentWarning.MIXED
     libVersion = "1.6"
     theme = "aurora"

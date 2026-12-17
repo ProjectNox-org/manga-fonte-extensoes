@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Mugiwaras Oficial"
-    versionCode = 63
+    versionCode = 64
     contentWarning = ContentWarning.MIXED
     libVersion = "1.6"
     theme = "aurora"
