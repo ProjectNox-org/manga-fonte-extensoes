@@ -6,7 +6,7 @@ This codebase is derived from and builds upon the pioneering work of **Keiyoushi
 
 ### Downstream Scope & Where to Contribute
 - **Issues & Pull Requests:** All issues, bug reports, and Pull Requests must be submitted **exclusively to this Project Nox repository** ([`ProjectNox-org/manga-fonte-extensoes`](https://github.com/ProjectNox-org/manga-fonte-extensoes)). **Do not open Pull Requests or issues on upstream Keiyoushi or Tachiyomi repositories** for changes intended for Project Nox.
-- **Extension Requests & Bug Reports:** Community members and readers should submit extension requests and broken source reports through the [**Project Nox · Central de Pedidos**](https://github.com/ProjectNox-org/project-nox-requests) and track status on the [**Project Nox · Tracker**](https://projectnox-org.github.io/project-nox-tracker/).
+- **Extension Requests & Bug Reports:** Community members and readers should submit extension requests and broken source reports through the [**Project Nox · Central de Pedidos**](https://github.com/ProjectNox-org/project-nox-requests).
 - **Licensing & Rights:** Contributions submitted to this repository will be licensed under **GNU AGPL-3.0-only** while preserving the Apache-2.0 license headers and copyrights of inherited upstream components.
 
 This guide provides instructions and tips on creating or maintaining extensions. Please **read
