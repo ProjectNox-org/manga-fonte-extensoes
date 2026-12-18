@@ -13,6 +13,7 @@ spotless = "8.10.1"
 tapmoc = "0.4.2"
 okhttp = "5.4.0"
 keiyoushi-runtime = "v1"
+dokka = "2.3.1"
 
 [libraries]
 android-gradle = { module = "com.android.tools.build:gradle", version.ref = "android-gradle" }
@@ -58,6 +59,7 @@ zstd-kmp-okio = { module = "com.squareup.zstd:zstd-kmp-okio", version = "0.4.0" 
 androidx-webkit = { module = "androidx.webkit:webkit", version = "1.18.0" }
 keiyoushi-runtime-contract = { module = "com.github.keiyoushi.runtime:contract", version.ref = "keiyoushi-runtime" }
 keiyoushi-runtime-api-webviewpatch = { module = "com.github.keiyoushi.runtime:api-webviewpatch", version.ref = "keiyoushi-runtime" }
+dokka-gradle = { module = "org.jetbrains.dokka:dokka-gradle-plugin", version.ref = "dokka" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "android-gradle" }
@@ -67,6 +69,7 @@ kotlin-samWithReceiver = { id = "org.jetbrains.kotlin.plugin.sam.with.receiver",
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin-gradle" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
+dokka = { id = "org.jetbrains.dokka", version.ref = "dokka" }
 
 [bundles]
 common = ["kotlin-stdlib", "coroutines-core", "coroutines-android", "injekt-core", "rxjava", "kotlin-protobuf", "kotlin-json", "kotlin-json-okio", "jsoup", "jspecify", "okhttp-core", "okhttp-brotli", "okhttp-zstd", "zstd-kmp-okio", "quickjs"]

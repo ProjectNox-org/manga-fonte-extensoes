@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Mitaku"
-    versionCode = 6
+    versionCode = 7
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
 
     source {
         lang = "all"
@@ -16,8 +15,6 @@ keiyoushi {
     }
 
     deeplink {
-        host("mitaku.net")
         path("/..*")
-        path("/.*/..*")
     }
 }
