@@ -8,14 +8,6 @@
   Código-fonte em Kotlin e automação de compilação para <strong>Mihon e forks</strong> (base Keiyoushi / Tachiyomi).
 </p>
 
-<p align="center">
-  <a href="https://livepix.gg/projectnox" target="_blank" rel="noopener noreferrer">
-    <img src="https://img.shields.io/badge/%E2%99%A1%20Apoiar%20o%20Project%20Nox-6D28D9?style=for-the-badge" alt="♡ Apoiar o Project Nox">
-  </a>
-  <br>
-  <sub>O Project Nox é mantido com o apoio da comunidade. Sua contribuição ajuda a custear nossa infraestrutura, apoiar a equipe e os colaboradores, e manter todo o ecossistema ativo, gratuito e sem anúncios.</sub>
-</p>
-
 > [!IMPORTANT]
 > **Quer apenas instalar as extensões no seu leitor?**
 > Você **não precisa baixar este repositório** — ele guarda apenas o código-fonte usado por desenvolvedores. As extensões prontas para instalar ficam no repositório oficial de distribuição:
