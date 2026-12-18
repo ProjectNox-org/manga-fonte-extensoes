@@ -1,14 +1,14 @@
 {
   "cause": "Version catalog reference validation failed: core/build.gradle.kts:7: alias 'kei.plugins.docs' n\u00e3o encontrado em gradle/kei.versions.toml",
-  "code_sha": "4a558e0b4bfdf7e3d523bd6948fc88ad8090dd3a",
-  "error_signature": "7645704d4415ac54d36a5137ae023285880917256825cf572c88d6b3deb35149",
+  "code_sha": "9e84f917691f5899ff9e36d268d21c52cfd35917",
+  "error_signature": "e9f3e76bc1c1fbfbac2b943189eee0fdefaa0adb4b140e46895293df9df36fe3",
   "failed_units": [
     "gradle/libs.versions.toml"
   ],
-  "last_signature": "bb2a4f37ead945038de6ea159960e2392ce790d9ba68b93817caf10ae9668ff4",
-  "local_head": "4a558e0b4bfdf7e3d523bd6948fc88ad8090dd3a",
-  "recorded_at": "2026-12-18T05:27:45.229981+00:00",
-  "skip_count": 2,
+  "last_signature": "777d4340b39639f931a7e47532c9770b42cb845832cbfb0f12a561f7baf68f8c",
+  "local_head": "9e84f917691f5899ff9e36d268d21c52cfd35917",
+  "recorded_at": "2026-12-18T06:39:50.393362+00:00",
+  "skip_count": 0,
   "state": "BLOCKED_STRUCTURAL",
   "upstream_head": "70994f76c4d7c11935ecf32b027086df97187b9f"
 }
