@@ -66,40 +66,21 @@ jobs:
             exit 1
           fi
 
-          AUTH_STATUS=$(curl -s -o /tmp/gh_auth_check.json -w "%{http_code}" \
-            -H "Authorization: Bearer $SYNC_PAT" \
-            -H "User-Agent: ProjectNox-SyncUpstream-AuthCheck" \
-            https://api.github.com/user)
-
-          if [ "$AUTH_STATUS" -eq 200 ]; then
-            USER_LOGIN=$(jq -r '.login // empty' /tmp/gh_auth_check.json)
-            echo "✅ Autenticação com SYNC_PAT verificada com sucesso (HTTP 200). Usuário: $USER_LOGIN"
-          elif [ "$AUTH_STATUS" -eq 401 ]; then
-            echo "::error title=Credencial Inválida::FALHA PERMANENTE: SYNC_PAT inválido ou expirado (HTTP 401: Bad credentials)."
-            echo "Por favor, atualize o secret SYNC_PAT no repositório."
-            rm -f /tmp/gh_auth_check.json
-            exit 1
-          elif [ "$AUTH_STATUS" -eq 403 ]; then
-            echo "::warning title=Restrição de Rate Limit::Verificação da API retornou HTTP 403. Prosseguindo com cautela..."
-          else
-            echo "::warning title=Aviso de API::Verificação da API retornou HTTP $AUTH_STATUS."
-          fi
-          rm -f /tmp/gh_auth_check.json
-
-          # Configura credenciais para push em origin com o PAT
+          # Configura credenciais para push em origin com o PAT; sem checagem REST
+          # desnecessária (evita gastar rate limit da API GitHub).
           B64_AUTH=$(echo -n "x-access-token:${SYNC_PAT}" | base64 -w 0)
           git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ${B64_AUTH}"
           echo "✅ Git configurado com SYNC_PAT para permitir acionamento de workflows downstream."
 
-          # Validação antecipada (pre-flight probe) de permissão de escrita
-          if ! git push --dry-run origin HEAD:main > /tmp/git_push_probe.log 2>&1; then
-            echo "::error title=Permissão de Escrita Insuficiente::FALHA PERMANENTE: SYNC_PAT não possui permissão de escrita/push no repositório."
+          # Validação antecipada (pre-flight probe) de permissão de escrita via git puro
+          if ! GIT_TERMINAL_PROMPT=0 git push --dry-run origin HEAD:main > /tmp/git_push_probe.log 2>&1; then
+            echo "::error title=Credencial ou Permissão de Escrita::FALHA: SYNC_PAT ausente/inválido ou sem permissão de push no repositório."
             cat /tmp/git_push_probe.log
             rm -f /tmp/git_push_probe.log
             exit 1
           fi
           rm -f /tmp/git_push_probe.log
-          echo "✅ Pré-validação de permissão de escrita (git push --dry-run) confirmada."
+          echo "✅ Pré-validação de permissão de escrita (git push --dry-run, sem REST) confirmada."
 
       - name: Watchdog guard & mode detection
         id: guard
@@ -120,18 +101,25 @@ jobs:
         id: upstream_check
         if: steps.guard.conclusion == 'success' && steps.guard.outputs.should_run_sync == 'true'
         run: |
-          git fetch --no-tags https://github.com/keiyoushi/extensions-source.git main:refs/remotes/upstream/main
+          UPSTREAM_URL="https://github.com/keiyoushi/extensions-source.git"
+          git fetch --force --no-tags "$UPSTREAM_URL" +refs/heads/main:refs/remotes/upstream/main
           UPSTREAM_HEAD=$(git rev-parse refs/remotes/upstream/main)
+          REMOTE_HEAD=$(git ls-remote "$UPSTREAM_URL" refs/heads/main | awk 'NR==1{print $1}')
+          if [ -n "$REMOTE_HEAD" ] && [ "$REMOTE_HEAD" != "$UPSTREAM_HEAD" ]; then
+            echo "UPSTREAM_FETCH_MISMATCH fetched=$UPSTREAM_HEAD remote=$REMOTE_HEAD; refetching"
+            git fetch --force --no-tags "$UPSTREAM_URL" +refs/heads/main:refs/remotes/upstream/main
+            UPSTREAM_HEAD=$(git rev-parse refs/remotes/upstream/main)
+          fi
           MANUAL=0
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.trigger_source || 'manual' }}" = "manual" ]; then
             MANUAL=1
           fi
-          if [ "$MANUAL" = "0" ] && git merge-base --is-ancestor "$UPSTREAM_HEAD" HEAD; then
+          if [ "$MANUAL" = "0" ] && [ -n "$REMOTE_HEAD" ] && [ "$UPSTREAM_HEAD" = "$REMOTE_HEAD" ] && git merge-base --is-ancestor "$UPSTREAM_HEAD" HEAD; then
             echo "should_sync=false" >> "$GITHUB_OUTPUT"
             echo "UPSTREAM_SHORT_CIRCUIT=UP_TO_DATE upstream=$UPSTREAM_HEAD"
           else
             echo "should_sync=true" >> "$GITHUB_OUTPUT"
-            echo "UPSTREAM_SHORT_CIRCUIT=SYNC_NEEDED upstream=$UPSTREAM_HEAD"
+            echo "UPSTREAM_SHORT_CIRCUIT=SYNC_NEEDED upstream=$UPSTREAM_HEAD remote=${REMOTE_HEAD:-unknown}"
           fi
 
       - name: Sync upstream
@@ -228,7 +216,7 @@ jobs:
           done
 
       - name: Trigger next check (24/7 cloud pulse)
-        if: always() && !cancelled() && steps.guard.conclusion == 'success' && steps.guard.outputs.should_run_sync == 'true'
+        if: always() && !cancelled()
         env:
           GH_TOKEN: ${{ github.token }}
           DISPATCH_TOKEN: ${{ secrets.SYNC_PAT }}
@@ -236,7 +224,12 @@ jobs:
           TRIGGER_SOURCE: ${{ github.event.inputs.trigger_source || 'manual' }}
           CURRENT_RUN_ID: ${{ github.run_id }}
           SYNC_CONCLUSION: ${{ steps.sync.conclusion }}
+          SHOULD_RUN_SYNC: ${{ steps.guard.outputs.should_run_sync }}
         run: |
+          if [ "${SHOULD_RUN_SYNC:-}" = "false" ]; then
+            echo "PULSE_SKIP: guard decidiu should_run_sync=false (outro run já está ativo)."
+            exit 0
+          fi
           # Back off after a failed sync instead of breaking the 24/7 chain.
           PULSE_SLEEP=300
           if [ "$SYNC_CONCLUSION" != "success" ] && [ "$SYNC_CONCLUSION" != "skipped" ]; then

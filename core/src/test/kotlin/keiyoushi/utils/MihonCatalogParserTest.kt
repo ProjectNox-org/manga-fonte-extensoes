@@ -125,12 +125,9 @@ class MihonCatalogParserTest {
     @Test
     fun testKeiyoushiPipeline() {
         println("=== TEST KEIYOUSHI PIPELINE ===")
-        val repoJsonBytes = fetch("https://raw.githubusercontent.com/keiyoushi/extensions/repo/repo.json")
-        val legacyRepo = json.decodeFromString<NetworkLegacyExtensionRepo>(repoJsonBytes.decodeToString())
-        println("Keiyoushi repo name: ${legacyRepo.meta.name}, index_v2: ${legacyRepo.indexV2}")
-        assertNotNull(legacyRepo.indexV2)
-
-        val pbBytes = fetch(legacyRepo.indexV2!!)
+        // Keiyoushi's repo branch now publishes index.pb/index.json directly;
+        // the legacy repo.json was removed upstream.
+        val pbBytes = fetch("https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb")
         val decompressed = decompressIfGzipped(pbBytes)
         println("Keiyoushi index.pb decompressed size: ${decompressed.size}")
 

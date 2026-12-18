@@ -697,6 +697,11 @@ class LocalProjectDependencyTest(GitFixture):
         )
         self.assertEqual(sync_upstream.validate_local_project_dependencies(), [])
 
+    def test_container_project_with_subprojects_is_valid(self):
+        self.write("lib/available/build.gradle.kts", "plugins {}\n")
+        self.write("build.gradle.kts", 'val libraries = project(":lib").subprojects\n')
+        self.assertEqual(sync_upstream.validate_local_project_dependencies(), [])
+
     def test_upstream_removed_shared_lib_prunes_unused_dependency_and_succeeds(self):
         self.write("lib/oldlib/build.gradle.kts", "plugins {}\n")
         self.write("lib/oldlib/src/oldlib/Helper.kt", "package oldlib\n")
@@ -3350,6 +3355,13 @@ class TransientBuildClassificationTest(unittest.TestCase):
         output = (
             "Could not resolve org.jetbrains.kotlin:kotlin-gradle-plugins-bom:2.4.10.\n"
             "> Could not GET 'https://repo.maven.apache.org/...'. Received status code 429 from server: Too Many Requests"
+        )
+        self.assertTrue(sync_upstream.is_transient_gradle_failure(output))
+
+    def test_live_network_core_test_failure_is_transient(self):
+        output = (
+            "MihonCatalogParserTest > testKeiyoushiPipeline FAILED\n"
+            "java.net.SocketTimeoutException at MihonCatalogParserTest.kt:112\n"
         )
         self.assertTrue(sync_upstream.is_transient_gradle_failure(output))
 

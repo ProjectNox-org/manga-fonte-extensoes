@@ -55,6 +55,10 @@ jobs:
           created=$(printf '%s' "$last" | jq -r '.createdAt')
           age=$(( $(date +%s) - $(date -d "$created" +%s) ))
           echo "LAST conclusion=$conc age=${age}s"
+          if [ "$conc" = "failure" ] && [ "$age" -lt 120 ]; then
+            echo "RECENT_FAILURE age=${age}s; aguardando próximo ciclo para evitar crash loop."
+            exit 0
+          fi
           if [ "$conc" = "failure" ] || [ "$conc" = "cancelled" ] || [ "$age" -gt 2700 ]; then
             gh workflow run sync_upstream.yml -R "$REPO" -f trigger_source=heartbeat
             echo "REVIVED sync chain (conclusion=$conc age=${age}s)"

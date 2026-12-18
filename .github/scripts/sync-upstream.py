@@ -50,6 +50,8 @@ INFRA_PREFIXES = ("core/", "common/", "compiler/", "gradle/", "lint-rules/")
 # applying upstream units.  Upstream may evolve its own build-logic, but Nox
 # sources are compiled against the fork's version, so these must never move.
 PRESERVED_INFRA_EXACT_PATHS = {
+    "build.gradle.kts",
+    "gradle/kei.versions.toml",
     "gradle/libs.versions.toml",
     "gradlew",
     "gradlew.bat",
@@ -827,6 +829,11 @@ TRANSIENT_MARKERS = (
     "connection timed out",
     "read timed out",
     "temporary failure in name resolution",
+    "java.net.",
+    "sockettimeoutexception",
+    "connectexception",
+    "unknownhostexception",
+    "sslhandshakeexception",
 )
 
 
@@ -1539,7 +1546,15 @@ def validate_local_project_dependencies() -> list[str]:
                 (module_path / filename).is_file()
                 for filename in ("build.gradle.kts", "build.gradle")
             )
-            if not has_build_file:
+            # Gradle container projects (e.g. ":lib") may have no build file of
+            # their own while owning included subprojects such as ":lib:cronet".
+            has_subproject_build = module_path.is_dir() and any(
+                (child / filename).is_file()
+                for child in module_path.iterdir()
+                if child.is_dir()
+                for filename in ("build.gradle.kts", "build.gradle")
+            )
+            if not (has_build_file or has_subproject_build):
                 line_number = content.count("\n", 0, match.start()) + 1
                 errors.append(
                     f"{build_file}:{line_number}: {project_path} -> "
@@ -3262,6 +3277,11 @@ def _apply_units(
         print("Local project dependency validation failed:")
         for error in dependency_errors:
             print(f"  - {error}")
+        append_step_summary(
+            "\n## ⚠️ Keiyoushi Sync bloqueado — dependência de projeto local ausente\n\n"
+            + "\n".join(f"- `{err}`" for err in dependency_errors)
+            + "\n"
+        )
         git("merge", "--abort", check=False)
         sys.exit(1)
 
@@ -3402,6 +3422,17 @@ def _write_step_summary(
 
     with open(summary_path, "a", encoding="utf-8") as f:
         f.writelines(lines)
+
+
+def append_step_summary(markdown: str) -> None:
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not summary_path:
+        return
+    try:
+        with open(summary_path, "a", encoding="utf-8") as f:
+            f.write(markdown)
+    except OSError:
+        pass
 
 
 def print_observability_header(
@@ -3779,6 +3810,12 @@ def main() -> None:
         sys.exit(75)
     except StructuralIncompatibilityError as error:
         print(f"Structural incompatibility: {error}", file=sys.stderr)
+        append_step_summary(
+            "\n## ⚠️ Keiyoushi Sync — bloqueio estrutural\n\n"
+            f"- Upstream: `{upstream_head}`\n"
+            f"- Unidades: {', '.join(error.failed_units) or 'gradle-infra'}\n"
+            f"- Causa: {str(error)[:500]}\n"
+        )
         if merge_in_progress():
             git("merge", "--abort", check=False)
         error_sig = compute_error_signature(
