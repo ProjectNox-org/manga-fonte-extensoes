@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Manga Crab"
-    versionCode = 30
+    versionCode = 31
     contentWarning = ContentWarning.SAFE
 
     source {

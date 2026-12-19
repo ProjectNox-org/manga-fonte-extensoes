@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Submanhwa"
-    versionCode = 6
-    contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
+    versionCode = 7
+    contentWarning = ContentWarning.MIXED
 
     source {
         lang = "es"
