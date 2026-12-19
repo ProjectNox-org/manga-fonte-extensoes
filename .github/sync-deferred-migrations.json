@@ -7,7 +7,7 @@
         "src/id/kaguya",
         "src/id/kumopoi"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "aurora": {
       "patch_base": "1dfd0bcf25b48cb5bd42d9191918a29072c67a61",
@@ -18,14 +18,7 @@
         "src/pt/mangasbrasuka",
         "src/pt/mugiwarasoficial"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
-    },
-    "blossomscans": {
-      "units": [
-        "src/fr/blossomscans",
-        "src/fr/noblescans"
-      ],
-      "upstream_ref": "upstream/main"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "comiciviewer": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -61,7 +54,7 @@
         "src/ja/younganimal",
         "src/ja/youngchampion"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "crunchyscanst": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -75,7 +68,7 @@
         "src/fr/sushiscanst",
         "src/fr/universotakust"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "dm5": {
       "patch_base": "36b742c6656364358d0da3b154fbe6173e06580f",
@@ -84,7 +77,7 @@
         "src/zh/dm5",
         "src/zh/jisumanhua"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "duckscans": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -94,7 +87,7 @@
         "src/tr/duckscans",
         "src/tr/oblivionscans"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "ezmanhwa": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -103,7 +96,7 @@
         "src/en/ezmanga",
         "src/en/qiscans"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "fansubscat": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -112,7 +105,7 @@
         "src/ca/fansubscat",
         "src/ca/fansubscathentai"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "fuzzydoodle": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -121,7 +114,7 @@
         "src/ar/hentaislayer",
         "src/fr/lelscanvf"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "galleryadults": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -140,7 +133,7 @@
         "src/all/nhentaiwebsite",
         "src/all/nhentaixxx"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "gigaviewer": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -166,7 +159,7 @@
         "src/ja/tonarinoyoungjump",
         "src/ja/zenon"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "goda": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -176,7 +169,7 @@
         "src/zh/baozimhorg",
         "src/zh/eighteenmanhua"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "greenshit": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -186,7 +179,7 @@
         "src/pt/vegitoons",
         "src/pt/verdinha"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "guya": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -197,7 +190,7 @@
         "src/en/guya",
         "src/en/hachirumi"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "heancms": {
       "patch_base": "6df3b86585efa323fef6679f447a50a80dabd267",
@@ -206,7 +199,7 @@
         "src/en/luascans",
         "src/en/omegascans"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "hentaicosplayxxx": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -215,7 +208,7 @@
         "src/all/hentaicosplay",
         "src/all/hentaiimage"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "hentaihand": {
       "patch_base": "63529618ed3ade0065a03adca950abb17e1c51f6",
@@ -224,7 +217,7 @@
         "src/all/hentaihand",
         "src/all/nhentaicom"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "hiper": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -234,7 +227,7 @@
         "src/pt/hipercool",
         "src/pt/hipertoon"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "hwalumi": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -243,7 +236,7 @@
         "src/id/hwago",
         "src/id/lumoskomik"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "iken": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -258,7 +251,7 @@
         "src/en/sanascans",
         "src/en/vortexscans"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "imperiomanhwa": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -267,7 +260,7 @@
         "src/en/coffeemangaunoriginal",
         "src/es/emperorscan"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "initmanga": {
       "patch_base": "c0dca8a2a9865bb4a52a089fbd5ca4bdc5ed9948",
@@ -285,7 +278,7 @@
         "src/vi/meosss",
         "src/vi/sangchanhteam"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "inkstory": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -294,7 +287,7 @@
         "src/ru/inkstory",
         "src/ru/puremanga"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "kemono": {
       "patch_base": "63529618ed3ade0065a03adca950abb17e1c51f6",
@@ -304,7 +297,7 @@
         "src/all/kemono",
         "src/all/pawchive"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "keyoapp": {
       "patch_base": "c0dca8a2a9865bb4a52a089fbd5ca4bdc5ed9948",
@@ -327,7 +320,7 @@
         "src/en/timelesstoons",
         "src/en/writerscans"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "komiko": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -336,7 +329,7 @@
         "src/fr/hotmanga",
         "src/fr/komiko"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "libgroup": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -346,7 +339,7 @@
         "src/ru/mangalib",
         "src/ru/slashlib"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "liliana": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -357,7 +350,7 @@
         "src/ja/raw1001",
         "src/vi/doctruyen5s"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "loneseal": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -368,7 +361,7 @@
         "src/id/roseveil",
         "src/id/soulscans"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "madara": {
       "patch_base": "8d597e1bdbb0d9d961d941128703eaeb4bc8d1e3",
@@ -621,7 +614,7 @@
         "src/vi/truyentuoitho",
         "src/zh/bakamh"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "manga18": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -631,7 +624,7 @@
         "src/en/manga18club",
         "src/zh/hanman18"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "mangadventure": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -640,7 +633,7 @@
         "src/en/arcrelight",
         "src/en/assortedscans"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "mangahub": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -658,7 +651,7 @@
         "src/en/onemangaco",
         "src/en/onemangainfo"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "mangak": {
       "patch_base": "36b742c6656364358d0da3b154fbe6173e06580f",
@@ -668,7 +661,7 @@
         "src/en/mangabuddy",
         "src/en/toonilyme"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "mangareader": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -678,7 +671,7 @@
         "src/ja/jmanga",
         "src/ja/rawotaku"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "mangataro": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -687,7 +680,7 @@
         "src/en/mangataro",
         "src/en/roliascan"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "mangawork": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -696,7 +689,7 @@
         "src/pt/apecomics",
         "src/pt/pizzariascan"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "mangaworld": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -705,7 +698,7 @@
         "src/it/mangaworld",
         "src/it/mangaworldadult"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "mangotheme": {
       "patch_base": "c0dca8a2a9865bb4a52a089fbd5ca4bdc5ed9948",
@@ -714,7 +707,7 @@
         "src/pt/bladetoons",
         "src/pt/imperiodabritannia"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "manhwaindo": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -723,7 +716,7 @@
         "src/id/manhwaindo",
         "src/id/manhwalandmom"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "manhwaz": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -732,7 +725,7 @@
         "src/vi/mehentai",
         "src/vi/sayhentai"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "masonry": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -746,7 +739,7 @@
         "src/all/playmatehunter",
         "src/all/xarthunter"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "mccms": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -760,7 +753,7 @@
         "src/zh/sixmh",
         "src/zh/tibiucomics"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "mmlook": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -769,7 +762,7 @@
         "src/zh/dumanwu",
         "src/zh/rumanhua"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "mmrcms": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -782,7 +775,7 @@
         "src/es/mangasin",
         "src/fr/scanvf"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "monochrome": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -791,7 +784,7 @@
         "src/en/monochromecustom",
         "src/en/monochromescans"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "moonlighttl": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -800,7 +793,7 @@
         "src/es/lectorasteria",
         "src/es/traduccionesmoonlight"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "multichan": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -810,7 +803,7 @@
         "src/ru/mangachan",
         "src/ru/yaoichan"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "natsuid": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -820,7 +813,7 @@
         "src/id/natsu",
         "src/ja/rawkuma"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "oceanwp": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -829,7 +822,7 @@
         "src/id/hentaicrot",
         "src/id/pixhentai"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "origines": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -838,7 +831,7 @@
         "src/fr/hentaiorigines",
         "src/fr/mangasoriginesfr"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "oyst": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -847,7 +840,7 @@
         "src/fr/onlyyaoiscantrad",
         "src/fr/onlyyuriscantrad"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "pam": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -856,7 +849,7 @@
         "src/fr/epsilonscan",
         "src/fr/softepsilonscan"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "pizzareader": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -873,7 +866,7 @@
         "src/it/phoenixscans",
         "src/it/tuttoanimemanga"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "renascans": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -882,7 +875,7 @@
         "src/en/kenscans",
         "src/en/renascans"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "scanreader": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -891,7 +884,7 @@
         "src/fr/hentaiscanreader",
         "src/fr/scanreader"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "senkuro": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -900,7 +893,7 @@
         "src/ru/senkognito",
         "src/ru/senkuro"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "uzaymanga": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -914,7 +907,7 @@
         "src/tr/tenshimanga",
         "src/tr/uzaymanga"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "vercomics": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -923,7 +916,7 @@
         "src/es/chochox",
         "src/es/vcpvmp"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "vinetheme": {
       "patch_base": "36b742c6656364358d0da3b154fbe6173e06580f",
@@ -936,7 +929,7 @@
         "src/en/noveldex",
         "src/en/valirscans"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "wpcomics": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -954,7 +947,7 @@
         "src/vi/nhattruyen",
         "src/vi/toptruyen"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "yiimadara": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -968,7 +961,7 @@
         "src/en/manhwaus",
         "src/en/readmanga18"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "yiimanga": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -987,7 +980,7 @@
         "src/es/leermanhwas",
         "src/es/tmomanhwa"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "zeistmanga": {
       "patch_base": "63529618ed3ade0065a03adca950abb17e1c51f6",
@@ -1030,7 +1023,7 @@
         "src/tr/kazescans",
         "src/tr/shadowceviri"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "zing": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -1041,7 +1034,7 @@
         "src/ja/rawlazy",
         "src/ja/syosetuunoriginal"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "zinmangaart": {
       "patch_base": "83c66c8c7b205ef277e53bbe08e503fb6f734585",
@@ -1056,7 +1049,7 @@
         "src/en/zinmangaart",
         "src/en/zinmanganet"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     },
     "zmanga": {
       "patch_base": "63529618ed3ade0065a03adca950abb17e1c51f6",
@@ -1069,7 +1062,7 @@
         "src/th/oremanga",
         "src/th/rankermanga"
       ],
-      "upstream_ref": "d39460e4fa78c36ea33b51eead0e2a8539167833"
+      "upstream_ref": "37d3e539d5ecd1cd1890e41aac292e72b9fc119b"
     }
   }
 }

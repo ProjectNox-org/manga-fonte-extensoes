@@ -10,6 +10,8 @@ keiyoushi {
     contentWarning = ContentWarning.SAFE
     libVersion = "1.6"
 
+    theme = "blossomscans"
+
     source {
         baseUrl = "https://blossom-scans.com"
         lang = "fr"
