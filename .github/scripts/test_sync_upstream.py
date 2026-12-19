@@ -546,13 +546,13 @@ class StructuralMetadataTest(unittest.TestCase):
             "core/src/main/kotlin/keiyoushi/source/model/Foo.kt",
             "compiler/src/main/kotlin/Bar.kt",
             "common/AndroidManifest.xml",
+            "gradle/kei.versions.toml",
         )
         for path in preserved:
             self.assertTrue(sync_upstream.is_preserved_infra_path(path), path)
         for path in (
             "src/pt/randomscan/build.gradle.kts",
             "lib-multisrc/aesir/build.gradle.kts",
-            "gradle/kei.versions.toml",
         ):
             self.assertFalse(sync_upstream.is_preserved_infra_path(path), path)
 
@@ -3406,3 +3406,39 @@ class RetryHelperTest(unittest.TestCase):
         self.assertEqual(3, len(attempts))
         self.assertEqual(1, result.returncode)
         self.assertEqual(2, sleeper.call_count)
+
+class VersionCatalogReconcileTest(unittest.TestCase):
+    def test_reconciles_kei_catalog_docs_plugin_preserving_local_entries(self):
+        with tempfile.TemporaryDirectory() as td:
+            libs = Path(td) / "libs.versions.toml"
+            kei = Path(td) / "kei.versions.toml"
+            libs.write_text("[versions]\nagp = \"8.13.0\"\n", encoding="utf-8")
+            kei.write_text(
+                "[versions]\nandroid-sdk-min = \"26\"\n[plugins]\n"
+                "multisrc = { id = \"kei.plugins.theme\" }\n",
+                encoding="utf-8",
+            )
+            upstream_libs = "[versions]\nagp = \"9.0.0\"\n"
+            upstream_kei = (
+                "[versions]\nandroid-sdk-min = \"30\"\n[plugins]\n"
+                "multisrc = { id = \"kei.plugins.theme\" }\n"
+                "docs = { id = \"kei.plugins.docs\" }\n"
+            )
+            def fake_read(ref, path):
+                if path == "gradle/libs.versions.toml":
+                    return upstream_libs
+                if Path(path).name == "kei.versions.toml":
+                    return upstream_kei
+                return ""
+            with patch.object(sync_upstream, "LIBS_CATALOG_FILE", libs), \
+                 patch.object(sync_upstream, "KEI_CATALOG_FILE", kei), \
+                 patch.object(sync_upstream, "_read_file_text", side_effect=fake_read):
+                self.assertTrue(sync_upstream.reconcile_version_catalog(
+                    "upstream/main", apply=True, catalog_path=kei))
+                out = kei.read_text(encoding="utf-8")
+                self.assertIn("docs = { id = \"kei.plugins.docs\" }", out)
+                self.assertIn("android-sdk-min = \"26\"", out)
+                self.assertNotIn("android-sdk-min = \"30\"", out)
+                libs_out = libs.read_text(encoding="utf-8")
+                self.assertIn('agp = "8.13.0"', libs_out)
+                self.assertNotIn('agp = "9.0.0"', libs_out)

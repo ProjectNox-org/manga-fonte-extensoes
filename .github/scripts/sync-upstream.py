@@ -1858,14 +1858,17 @@ def _format_toml_library_or_version(section: str, key: str, value: object) -> st
     return f"{key} = {json.dumps(value)}"
 
 
-def reconcile_version_catalog(upstream_ref: str, *, apply: bool = True) -> bool:
-    """Safely integrate missing upstream aliases into gradle/libs.versions.toml without clobbering Nox pins."""
-    if not LIBS_CATALOG_FILE.is_file():
+def reconcile_version_catalog(
+    upstream_ref: str, *, apply: bool = True, catalog_path: Path | None = None
+) -> bool:
+    """Safely integrate missing upstream aliases into a Gradle catalog without clobbering Nox pins."""
+    target_file = catalog_path or LIBS_CATALOG_FILE
+    if not target_file.is_file():
         return False
-    upstream_text = _read_file_text(upstream_ref, str(LIBS_CATALOG_FILE))
+    upstream_text = _read_file_text(upstream_ref, str(target_file))
     if not upstream_text:
         return False
-    local_text = LIBS_CATALOG_FILE.read_text(encoding="utf-8")
+    local_text = target_file.read_text(encoding="utf-8")
 
     try:
         local_data = tomllib.loads(local_text)
@@ -1936,8 +1939,8 @@ def reconcile_version_catalog(upstream_ref: str, *, apply: bool = True) -> bool:
     # Fail closed if reconstructed TOML is invalid
     tomllib.loads(updated_text)
     if apply:
-        LIBS_CATALOG_FILE.write_text(updated_text, encoding="utf-8")
-        print("Reconciled missing entries in gradle/libs.versions.toml from upstream while preserving Nox pins")
+        target_file.write_text(updated_text, encoding="utf-8")
+        print(f"Reconciled missing entries in {target_file.as_posix()} from upstream while preserving Nox pins")
     return True
 
 
@@ -3265,6 +3268,11 @@ def _apply_units(
     catalog_changed = reconcile_version_catalog(upstream_ref, apply=True)
     if catalog_changed:
         git("add", "--", str(LIBS_CATALOG_FILE))
+    kei_catalog_changed = reconcile_version_catalog(
+        upstream_ref, apply=True, catalog_path=KEI_CATALOG_FILE
+    )
+    if kei_catalog_changed:
+        git("add", "--", str(KEI_CATALOG_FILE))
 
     settings_changed = reconcile_settings_modules(upstream_ref, apply=True)
     if settings_changed:
@@ -3300,9 +3308,12 @@ def _apply_units(
         print("Version catalog reference validation failed:")
         for error in catalog_errors:
             print(f"  - {error}")
+        failed_units = ["gradle/libs.versions.toml"]
+        if any("kei.versions.toml" in error for error in catalog_errors):
+            failed_units.append("gradle/kei.versions.toml")
         raise StructuralIncompatibilityError(
             f"Version catalog reference validation failed: {catalog_errors[0]}",
-            failed_units=["gradle/libs.versions.toml"],
+            failed_units=failed_units,
         )
 
     errors = validate_multisrc_compatibility()
@@ -3691,10 +3702,14 @@ def main() -> None:
             updated_units.append(unit)
 
     catalog_pending = reconcile_version_catalog(upstream_ref, apply=False)
+    kei_catalog_pending = reconcile_version_catalog(
+        upstream_ref, apply=False, catalog_path=KEI_CATALOG_FILE
+    )
     settings_pending = reconcile_settings_modules(upstream_ref, apply=False)
     core_changed = (
         any(is_infra_path(path, upstream_ref) for _, paths in upstream_entries for path in paths)
         or catalog_pending
+        or kei_catalog_pending
         or settings_pending
     )
     if core_changed:
