@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.extension.all.manhuarm
 
 import eu.kanade.tachiyomi.multisrc.manhuarm.Language
+import eu.kanade.tachiyomi.multisrc.manhuarm.pageFragment
 import keiyoushi.network.Fetch
 import keiyoushi.network.fetch
 import keiyoushi.utils.sha256
@@ -8,6 +9,7 @@ import keiyoushi.utils.toJsonString
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.Headers
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -252,6 +254,223 @@ class ManhuarmTest {
             threwIo = true
         }
         assertTrue(threwIo)
+    }
+
+    @Test
+    fun `archive parser extracts redesigned mrm-ac cards and pager`() {
+        val html = """
+            <html><head><title>Manga - ManhuaRMTL</title></head><body>
+                <div class="mrm-arch mrm-arch--all">
+                    <ul class="mrm-arch__grid">
+                        <li class="mrm-ac" data-t="manhua">
+                            <a class="mrm-ac__cover" href="https://manhuarmtl.com/manga/nightwatcher/">
+                                <img class="mrm-ac__img" alt="Nightwatcher" src="https://manhuarmtl.com/wp-content/uploads/2025/06/nw-225x300.webp" srcset="https://manhuarmtl.com/wp-content/uploads/2025/06/nw-225x300.webp 225w, https://manhuarmtl.com/wp-content/uploads/2025/06/nw.webp 512w">
+                            </a>
+                            <div class="mrm-ac__body">
+                                <h3 class="mrm-ac__title"><a href="https://manhuarmtl.com/manga/nightwatcher/" title="Nightwatcher">Nightwatcher</a></h3>
+                            </div>
+                        </li>
+                        <li class="mrm-ac" data-t="manhwa">
+                            <a class="mrm-ac__cover" href="https://manhuarmtl.com/adult/moral-panic/">
+                                <img class="mrm-ac__img" alt="Moral Panic" data-src="https://manhuarmtl.com/wp-content/uploads/2026/10/Moral-Panic.webp" src="data:image/svg+xml;base64,AAAA">
+                            </a>
+                            <div class="mrm-ac__body">
+                                <h3 class="mrm-ac__title"><a href="https://manhuarmtl.com/adult/moral-panic/" title="Moral Panic">Moral Panic</a></h3>
+                            </div>
+                        </li>
+                    </ul>
+                    <nav class="mrm-arch__pager" aria-label="Pages">
+                        <ul class="page-numbers">
+                            <li><span aria-current="page" class="page-numbers current">1</span></li>
+                            <li><a class="next page-numbers" href="https://manhuarmtl.com/manga/page/2/?sort=trending">Next</a></li>
+                        </ul>
+                    </nav>
+                </div>
+            </body></html>
+        """.trimIndent()
+        val page = ManhuarmListingParser.parseListingPage(
+            Jsoup.parse(html, "https://manhuarmtl.com/manga/?sort=trending"),
+            "https://manhuarmtl.com",
+            isSearch = false,
+        )
+        assertEquals(2, page.mangas.size)
+        assertTrue(page.hasNextPage)
+        assertEquals("/manga/nightwatcher/", page.mangas[0].url)
+        assertEquals("Nightwatcher", page.mangas[0].title)
+        assertEquals("https://manhuarmtl.com/wp-content/uploads/2025/06/nw-225x300.webp", page.mangas[0].thumbnailUrl)
+        assertEquals("/adult/moral-panic/", page.mangas[1].url)
+        assertEquals("Moral Panic", page.mangas[1].title)
+        assertEquals("https://manhuarmtl.com/wp-content/uploads/2026/10/Moral-Panic.webp", page.mangas[1].thumbnailUrl)
+    }
+
+    @Test
+    fun `search parser handles mrm-r-item cards, empty state, and next pager`() {
+        val html = """
+            <html><head><title>martial - ManhuaRMTL</title></head><body>
+                <div class="mrm-search">
+                    <ul class="mrm-results__grid">
+                        <li class="mrm-r-item">
+                            <a class="mrm-r-item__link" href="https://manhuarmtl.com/manga/nightwatcher/" title="Nightwatcher">
+                                <span class="mrm-r-item__art"><img src="https://manhuarmtl.com/wp-content/uploads/nw.webp" alt="Nightwatcher"></span>
+                                <span class="mrm-r-item__title">Nightwatcher</span>
+                            </a>
+                        </li>
+                    </ul>
+                    <a class="mrm-pager__btn" href="https://manhuarmtl.com/?post_type=wp-manga&amp;s=martial&amp;pg=2" rel="next">Next</a>
+                </div>
+            </body></html>
+        """.trimIndent()
+        val page = ManhuarmListingParser.parseListingPage(
+            Jsoup.parse(html, "https://manhuarmtl.com/?s=martial&post_type=wp-manga"),
+            "https://manhuarmtl.com",
+            isSearch = true,
+        )
+        assertEquals(1, page.mangas.size)
+        assertTrue(page.hasNextPage)
+        assertEquals("/manga/nightwatcher/", page.mangas[0].url)
+
+        val emptyHtml = """
+            <html><head><title>nope - ManhuaRMTL</title></head><body>
+                <div class="mrm-empty"><p class="mrm-empty__title">Nothing matched that search.</p></div>
+            </body></html>
+        """.trimIndent()
+        val emptyPage = ManhuarmListingParser.parseListingPage(
+            Jsoup.parse(emptyHtml, "https://manhuarmtl.com/?s=nope&post_type=wp-manga"),
+            "https://manhuarmtl.com",
+            isSearch = true,
+        )
+        assertTrue(emptyPage.mangas.isEmpty())
+        assertFalse(emptyPage.hasNextPage)
+    }
+
+    @Test
+    fun `listing parser rejects cloudflare challenge and unknown layout`() {
+        val cfDoc = Jsoup.parse("<html><head><title>Just a moment...</title></head><body><div id='challenge-form'></div></body></html>")
+        var cfThrew = false
+        try {
+            ManhuarmListingParser.parseListingPage(cfDoc, "https://manhuarmtl.com", isSearch = false)
+        } catch (_: IOException) {
+            cfThrew = true
+        }
+        assertTrue(cfThrew)
+
+        val unknownDoc = Jsoup.parse("<html><head><title>Maintenance</title></head><body><p>Down</p></body></html>")
+        var unknownThrew = false
+        try {
+            ManhuarmListingParser.parseListingPage(unknownDoc, "https://manhuarmtl.com", isSearch = false)
+        } catch (_: IOException) {
+            unknownThrew = true
+        }
+        assertTrue(unknownThrew)
+    }
+
+    @Test
+    fun `extractMangaPath supports both manga and adult routes`() {
+        assertEquals("/manga/nightwatcher/", ManhuarmListingParser.extractMangaPath("https://manhuarmtl.com/manga/nightwatcher/".toHttpUrl()))
+        assertEquals("/adult/moral-panic/", ManhuarmListingParser.extractMangaPath("https://manhuarmtl.com/adult/moral-panic/".toHttpUrl()))
+        assertNull(ManhuarmListingParser.extractMangaPath("https://manhuarmtl.com/other/foo/".toHttpUrl()))
+    }
+
+    @Test
+    fun `resolveImageUrl skips data uri and resolves srcset or relative urls`() {
+        val doc = Jsoup.parse(
+            """
+            <img id="a" data-src="https://cdn.example.com/lazy.webp" src="data:image/gif;base64,AAAA">
+            <img id="b" srcset="/img/small.webp 200w, /img/large.webp 500w">
+            """.trimIndent(),
+            "https://manhuarmtl.com",
+        )
+        assertEquals("https://cdn.example.com/lazy.webp", ManhuarmListingParser.resolveImageUrl(doc.getElementById("a"), "https://manhuarmtl.com"))
+        assertEquals("https://manhuarmtl.com/img/large.webp", ManhuarmListingParser.resolveImageUrl(doc.getElementById("b"), "https://manhuarmtl.com"))
+    }
+
+    @Test
+    fun `v10 hybrid plain-page chapter attaches OCR dialogues to direct CDN urls`() = runBlocking {
+        val server = makeHybridPlainV10Server(
+            plainImageUrls = listOf(
+                "https://cdn.manhuarmtl.com/76229/Chapter_15/split_000.webp",
+                "https://cdn.manhuarmtl.com/76229/Chapter_15/split_001.webp",
+            ),
+            pagesJson = """[{"id":"split_000.webp","ls":[{"q":[100,200,300,400],"t":"When I was little"}]} ,{"id":"p1","ls":[]}]""",
+        )
+        val transport = Interceptor { chain ->
+            val req = chain.request()
+            val bodyText = req.body?.let { body -> Buffer().also { body.writeTo(it) }.readUtf8() }
+            when {
+                req.url.encodedPath == "/adult/moral-panic/chapter-15/" ->
+                    textResponse(req, 200, server.chapterHtml)
+                req.url.encodedPath == "/fetch-ocr.php" && bodyText != null && "\"op\":\"boot\"" in bodyText ->
+                    jsonResponse(req, 200, server.encryptedBootResponse)
+                else -> textResponse(req, 404, "not found")
+            }
+        }
+        val client = OkHttpClient.Builder().addInterceptor(transport).build()
+        val reader = ManhuarmV10Reader(
+            httpClientProvider = { client },
+            baseHeadersProvider = { Headers.headersOf() },
+            callExecutor = { c, r -> c.newCall(r).execute() },
+        )
+        val pages = reader.getPageListOrNull(
+            "https://manhuarmtl.com/adult/moral-panic/chapter-15/",
+            Language("en"),
+        )
+        assertNotNull(pages)
+        pages!!
+        assertEquals(2, pages.size)
+        val firstUrl = pages[0].imageUrl!!.toHttpUrl()
+        assertEquals("cdn.manhuarmtl.com", firstUrl.host)
+        assertEquals("/76229/Chapter_15/split_000.webp", firstUrl.encodedPath)
+        val frag = firstUrl.pageFragment()
+        assertNotNull(frag)
+        assertEquals(1, frag!!.dialogues.size)
+        assertEquals("When I was little", frag.dialogues[0].text)
+        assertEquals("https://cdn.manhuarmtl.com/76229/Chapter_15/split_001.webp", pages[1].imageUrl)
+    }
+
+    @Test
+    fun `pure plain-page chapter without v10 template returns direct CDN urls`() = runBlocking {
+        val html = """
+            <html><body>
+                <img id="image-0" class="wp-manga-chapter-img mrm-plain-page" src="https://cdn.manhuarmtl.com/1/Chapter_1/split_000.webp">
+                <img id="image-1" class="wp-manga-chapter-img mrm-plain-page" data-src="https://cdn.manhuarmtl.com/1/Chapter_1/split_001.webp" src="data:image/gif;base64,AAAA">
+            </body></html>
+        """.trimIndent()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            textResponse(chain.request(), 200, html)
+        }.build()
+        val reader = ManhuarmV10Reader(
+            httpClientProvider = { client },
+            baseHeadersProvider = { Headers.headersOf() },
+            callExecutor = { c, r -> c.newCall(r).execute() },
+        )
+        val pages = reader.getPageListOrNull("https://manhuarmtl.com/manga/test/chapter-1/", Language("en"))
+        assertNotNull(pages)
+        assertEquals(
+            listOf(
+                "https://cdn.manhuarmtl.com/1/Chapter_1/split_000.webp",
+                "https://cdn.manhuarmtl.com/1/Chapter_1/split_001.webp",
+            ),
+            pages!!.map { it.imageUrl },
+        )
+    }
+
+    private fun makeHybridPlainV10Server(plainImageUrls: List<String>, pagesJson: String): SyntheticV10Server {
+        val base = makeSyntheticV10Server(ByteArray(64))
+        val imgsHtml = plainImageUrls.mapIndexed { i, u ->
+            """<img id="image-$i" class="wp-manga-chapter-img mrm-plain-page" src="$u">"""
+        }.joinToString("\n")
+        val htmlWithImgs = base.chapterHtml.replace("</body>", "$imgsHtml\n</body>")
+
+        val ansInt = ((((0x12345678L xor 0xA1B2C3D4L).toInt() + (500321L xor 0xE5F60718L).toInt()) + canvasSaltV10(987654321L).toInt()).toLong() and 0xFFFFFFFFL)
+        val bootKey = "v10|realv10seed1234|$ansInt|a1b2c3d4e5f60718|n1234567890abcdef|1795403000".sha256()
+        val bootJson = """{"ver":10,"pages":$pagesJson,"tiles":[]}"""
+        val bootSealed = encryptAesGcmParts(bootKey, bootJson.toByteArray(Charsets.UTF_8))
+        val bootEnvJson = V10EnvelopeDto(
+            a = Base64.getEncoder().encodeToString(bootSealed.first),
+            b = Base64.getEncoder().encodeToString(bootSealed.second),
+            c = Base64.getEncoder().encodeToString(bootSealed.third),
+        ).toJsonString()
+        return SyntheticV10Server(htmlWithImgs, base.bootProof, base.tileProof, bootEnvJson, base.encryptedTileBytes)
     }
 
     private class RecordedCall(

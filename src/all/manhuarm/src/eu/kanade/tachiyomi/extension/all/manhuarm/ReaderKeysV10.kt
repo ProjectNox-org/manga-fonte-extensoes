@@ -23,6 +23,7 @@ import kotlinx.serialization.Serializable
 import okhttp3.CacheControl
 import okhttp3.Headers
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -137,6 +138,9 @@ internal class ManhuarmV10Reader(
 
     suspend fun getPageListOrNull(chapterUrl: String, language: Language): List<Page>? {
         val session = sessionMutex.withLock { openOrNull(chapterUrl) } ?: return null
+        if (session.tiles.isEmpty() && session.plainImages.isNotEmpty()) {
+            return buildPlainPages(chapterUrl, session, language)
+        }
         return session.tiles.mapIndexed { index, tile ->
             val dialogues = session.dialogues[tile.id].orEmpty().filter { it.getTextBy(language).isNotBlank() }
             val imageUrl = HttpUrl.Builder()
@@ -145,6 +149,46 @@ internal class ManhuarmV10Reader(
                 .fragment(PageFragment(chapterUrl, index, dialogues).toJsonString())
                 .build()
             Page(index, imageUrl = imageUrl.toString())
+        }
+    }
+
+    private fun buildPlainPages(chapterUrl: String, session: V10ChapterSession, language: Language): List<Page> {
+        val byExactId = HashMap<String, List<Dialog>>()
+        val byFileName = HashMap<String, List<Dialog>>()
+        val byStem = HashMap<String, List<Dialog>>()
+        for ((id, boxes) in session.dialogues) {
+            val trimmed = id.trim()
+            if (trimmed.isEmpty()) continue
+            byExactId[trimmed] = boxes
+            val file = trimmed.substringAfterLast('/').substringBefore('?').substringBefore('#').lowercase()
+            if (file.isNotEmpty()) {
+                byFileName[file] = boxes
+                byStem[file.substringBeforeLast('.')] = boxes
+            }
+        }
+        val positionalMatchAllowed = session.orderedPageDialogues.size == session.plainImages.size
+        return session.plainImages.mapIndexed { index, plain ->
+            val file = plain.url.substringAfterLast('/').substringBefore('?').substringBefore('#').lowercase()
+            val stem = file.substringBeforeLast('.')
+            val rawDialogues = byFileName[file]
+                ?: byStem[stem]
+                ?: plain.domId.takeIf(String::isNotEmpty)?.let { byExactId[it] }
+                ?: if (positionalMatchAllowed) session.orderedPageDialogues[index] else emptyList()
+            val dialogues = rawDialogues.filter { it.getTextBy(language).isNotBlank() }
+            val imageUrl = if (dialogues.isEmpty()) {
+                plain.url
+            } else {
+                val base = plain.url.toHttpUrlOrNull()
+                if (base != null) {
+                    base.newBuilder()
+                        .fragment(PageFragment(chapterUrl, index, dialogues).toJsonString())
+                        .build()
+                        .toString()
+                } else {
+                    plain.url
+                }
+            }
+            Page(index, imageUrl = imageUrl)
         }
     }
 
@@ -175,7 +219,20 @@ internal class ManhuarmV10Reader(
             .fetch(Fetch.DOCUMENT)
             .build()
         val document = callExecutor(client, docRequest).asJsoup()
-        val keys = ReaderKeysV10.fromOrNull(document) ?: return null
+        val plainImages = extractPlainImages(document, chapterUrl)
+        val keys = ReaderKeysV10.fromOrNull(document)
+        if (keys == null) {
+            if (plainImages.isEmpty()) return null
+            return V10ChapterSession(
+                chapterUrl = chapterUrl,
+                keys = null,
+                tiles = emptyList(),
+                dialogues = emptyMap(),
+                orderedPageDialogues = emptyList(),
+                plainImages = plainImages,
+                baseHeaders = headers,
+            )
+        }
         val bootRequest = Request.Builder()
             .url(keys.endpoint)
             .headers(keys.bootHeaders(headers))
@@ -187,54 +244,93 @@ internal class ManhuarmV10Reader(
             .let(keys::decryptBoot)
 
         val offsets = keys.boxOffsets()
+        val orderedDialogues = data.pages.map { page -> page.ls.map { it.toDialog(offsets) } }
+        val dialoguesById = data.pages.mapIndexed { index, page -> page.id to orderedDialogues[index] }.toMap()
         val session = V10ChapterSession(
             chapterUrl = chapterUrl,
             keys = keys,
             tiles = data.tiles.sortedBy { it.n },
-            dialogues = data.pages.associate { page ->
-                page.id to page.ls.map { it.toDialog(offsets) }
-            },
+            dialogues = dialoguesById,
+            orderedPageDialogues = orderedDialogues,
+            plainImages = plainImages,
             baseHeaders = headers,
         )
-        sessions[chapterUrl] = session
+        if (session.tiles.isNotEmpty()) {
+            sessions[chapterUrl] = session
+        }
         return session
+    }
+
+    private fun extractPlainImages(document: Document, chapterUrl: String): List<PlainPageImage> {
+        val baseUrl = chapterUrl.toHttpUrlOrNull()
+        val seen = LinkedHashSet<String>()
+        return document.select(PLAIN_IMAGE_SELECTOR).mapNotNull { img ->
+            val url = resolvePlainImageUrl(img, baseUrl) ?: return@mapNotNull null
+            if (!seen.add(url)) return@mapNotNull null
+            PlainPageImage(domId = img.id(), url = url)
+        }
+    }
+
+    private fun resolvePlainImageUrl(img: Element, baseUrl: HttpUrl?): String? {
+        for (attr in PLAIN_IMAGE_ATTRS) {
+            val raw = img.attr(attr).trim()
+            if (raw.isEmpty() || raw.startsWith("data:", ignoreCase = true)) continue
+            val candidate = when {
+                raw.startsWith("https://", ignoreCase = true) ||
+                    raw.startsWith("http://", ignoreCase = true) -> raw
+                raw.startsWith("//") -> "https:$raw"
+                else -> img.absUrl(attr).takeIf { it.startsWith("http", ignoreCase = true) }
+                    ?: baseUrl?.resolve(raw)?.toString()
+            }
+            if (!candidate.isNullOrBlank()) return candidate
+        }
+        return null
     }
 
     private suspend fun getSession(chapterUrl: String, rejected: V10ChapterSession? = null): V10ChapterSession = sessionMutex.withLock {
         sessions[chapterUrl]?.takeIf { it !== rejected && !it.isExpired }
-            ?: openOrNull(chapterUrl)
+            ?: openOrNull(chapterUrl)?.takeIf { it.keys != null }
             ?: throw IOException("Chapter no longer exposes v10 reader metadata")
     }
 
+    private class PlainPageImage(
+        val domId: String,
+        val url: String,
+    )
+
     private class V10ChapterSession(
         private val chapterUrl: String,
-        private val keys: ReaderKeysV10,
+        val keys: ReaderKeysV10?,
         val tiles: List<V10TileDto>,
         val dialogues: Map<String, List<Dialog>>,
+        val orderedPageDialogues: List<List<Dialog>>,
+        val plainImages: List<PlainPageImage>,
         private val baseHeaders: Headers,
     ) {
         private val openedAt = TimeSource.Monotonic.markNow()
         val isExpired: Boolean get() = openedAt.elapsedNow() > SESSION_LIFETIME
 
         fun imageRequest(request: Request, index: Int): Request {
+            val activeKeys = keys ?: throw IOException("Missing v10 reader keys")
             val tile = tiles.getOrNull(index)
                 ?: throw IOException("Missing tile metadata for page $index")
             return request.newBuilder()
-                .url(keys.endpoint)
-                .headers(keys.tileHeaders(baseHeaders, tile))
-                .post(keys.tileRequest(tile).toJsonRequestBody())
+                .url(activeKeys.endpoint)
+                .headers(activeKeys.tileHeaders(baseHeaders, tile))
+                .post(activeKeys.tileRequest(tile).toJsonRequestBody())
                 .fetch(Fetch.XHR.from(chapterUrl))
                 .build()
         }
 
         fun decryptImage(response: Response, index: Int): Response {
+            val activeKeys = keys ?: throw IOException("Missing v10 reader keys")
             if (!response.isSuccessful) {
                 val code = response.code
                 response.close()
                 throw HttpException(code)
             }
             val tile = tiles[index]
-            val image = keys.decryptTile(response.body.bytes(), tile)
+            val image = activeKeys.decryptTile(response.body.bytes(), tile)
             val mime = image.sniffImageType()
                 ?: throw IOException("Unsupported or invalid decrypted image for page $index")
             return response.newBuilder()
@@ -246,6 +342,8 @@ internal class ManhuarmV10Reader(
     companion object {
         const val V10_PAGE_HOST = "manhuarm-v10.invalid"
         private const val MAX_CACHED_SESSIONS = 3
+        private const val PLAIN_IMAGE_SELECTOR = "img.wp-manga-chapter-img, img.mrm-plain-page"
+        private val PLAIN_IMAGE_ATTRS = listOf("data-src", "data-lazy-src", "data-original", "src")
         private val SESSION_LIFETIME = 14.minutes
     }
 }
