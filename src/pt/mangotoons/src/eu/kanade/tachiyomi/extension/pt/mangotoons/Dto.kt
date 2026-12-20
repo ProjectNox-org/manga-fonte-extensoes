@@ -13,9 +13,12 @@ import kotlin.time.Instant
 class MangaListDto(
     private val pagina: Int,
     @SerialName("total_paginas") private val totalPaginas: Int,
-    private val obras: List<MangaDto>,
+    private val obras: List<MangaDto> = emptyList(),
 ) {
-    fun toMangasPage(baseUrl: String) = MangasPage(obras.map { it.toSManga(baseUrl) }, pagina < totalPaginas)
+    fun toMangasPage(baseUrl: String) = MangasPage(
+        obras.map { it.toSManga(baseUrl) },
+        hasNextPage = obras.isNotEmpty() && pagina < totalPaginas,
+    )
 }
 
 @Serializable
@@ -31,8 +34,7 @@ class MangaDto(
     fun toSManga(baseUrl: String) = SManga.create().apply {
         title = nome
         url = "/obra/$id"
-        // most covers are absolute CDN URLs, a few are paths on the site
-        thumbnailUrl = imagem?.let { if (it.startsWith("/")) "$baseUrl$it" else it }
+        thumbnailUrl = normalizeMediaUrl(imagem, baseUrl)
         description = descricao?.takeIf { it.isNotBlank() }
         genre = tags.joinToString().takeIf { it.isNotEmpty() }
         status = parseStatus(this@MangaDto.status)
@@ -49,34 +51,78 @@ class ChapterDto(
     @SerialName("published_at") private val publishedAt: String? = null,
 ) {
     fun toSChapter(mangaId: Int) = SChapter.create().apply {
-        // same number format as the old API, so chapters already in the library keep their URL
-        val parsed = numero.toFloatOrNull()
-        val number = parsed?.toString()?.removeSuffix(".0") ?: numero
-        name = "Capitulo $number"
+        val parsed = parseChapterNumber(numero)
+        val number = parsed?.toString()?.removeSuffix(".0") ?: numero.trim()
+        name = "Capítulo $number"
         chapterNumber = parsed ?: -1f
         url = "/obra/$mangaId/capitulo/$number"
-        // published_at is null for many chapters
         dateUpload = Instant.tryParse(publishedAt)
     }
 }
 
 @Serializable
 class ManifestDto(
-    private val pages: List<PageDto>,
+    private val pages: List<PageDto> = emptyList(),
 ) {
     fun toPageList() = pages
         .sortedBy { it.index }
-        // some works send absolute CDN URLs, others only the path on the CDN
-        .map { Page(it.index, imageUrl = if (it.url.startsWith("/")) "$CDN_URL${it.url}" else it.url) }
+        .mapNotNull { page ->
+            val resolved = normalizeMediaUrl(page.url, CDN_URL) ?: return@mapNotNull null
+            Page(page.index, imageUrl = resolved)
+        }
 }
-
-private const val CDN_URL = "https://cdn.mangotoons.com"
 
 @Serializable
 class PageDto(
     val index: Int,
     val url: String,
 )
+
+@Serializable
+internal class LoginRequestDto(
+    private val email: String,
+    private val password: String,
+)
+
+@Serializable
+internal class LoginResponseDto(
+    val token: TokenDto? = null,
+    @SerialName("mfa_required") val mfaRequired: Boolean = false,
+    @SerialName("password_pending") val passwordPending: Boolean = false,
+    val detail: String? = null,
+)
+
+@Serializable
+internal class TokenDto(
+    @SerialName("access_token") val accessToken: String? = null,
+)
+
+@Serializable
+internal class ApiErrorDto(
+    val detail: String? = null,
+)
+
+internal const val CDN_URL = "https://cdn.mangotoons.com"
+
+private val CHAPTER_NUMBER_REGEX = Regex("""(\d+(?:\.\d+)?)""")
+
+internal fun parseChapterNumber(raw: String): Float? {
+    val trimmed = raw.trim()
+    trimmed.toFloatOrNull()?.let { return it }
+    return CHAPTER_NUMBER_REGEX.find(trimmed)?.groupValues?.get(1)?.toFloatOrNull()
+}
+
+internal fun normalizeMediaUrl(raw: String?, baseOrigin: String): String? {
+    val cleaned = raw?.trim()?.replace("\\/", "/") ?: return null
+    if (cleaned.isEmpty() || cleaned.startsWith("data:", ignoreCase = true)) return null
+    return when {
+        cleaned.startsWith("https://", ignoreCase = true) ||
+            cleaned.startsWith("http://", ignoreCase = true) -> cleaned
+        cleaned.startsWith("//") -> "https:$cleaned"
+        cleaned.startsWith("/") -> "${baseOrigin.trimEnd('/')}$cleaned"
+        else -> "${baseOrigin.trimEnd('/')}/$cleaned"
+    }
+}
 
 private fun parseStatus(status: String?) = when (status?.trim()?.lowercase()) {
     "em andamento", "lançando", "ativo" -> SManga.Status.ONGOING

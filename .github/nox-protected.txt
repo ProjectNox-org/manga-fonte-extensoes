@@ -48,6 +48,7 @@ src/pt/mangaonlinetv
 src/pt/mangasbrasuka
 src/pt/mangastop
 src/pt/mangaverde
+src/pt/mangotoons
 src/pt/manhastro
 src/pt/manhq
 src/pt/megahentai
