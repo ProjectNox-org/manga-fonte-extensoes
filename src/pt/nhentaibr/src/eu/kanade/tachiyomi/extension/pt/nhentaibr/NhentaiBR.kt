@@ -12,16 +12,22 @@ import keiyoushi.source.model.SManga
 import keiyoushi.source.model.UpdateStrategy
 import keiyoushi.utils.asJsoup
 import kotlinx.serialization.json.JsonElement
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import java.io.IOException
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.seconds
 
 @Source
 abstract class NhentaiBR : KeiSource() {
 
     override val supportsLatest = true
+
+    private val feedPageSignatures = ConcurrentHashMap<String, FeedState>()
 
     override fun OkHttpClient.Builder.configureClient() = this
         .rateLimit(1, 1.seconds) { !it.encodedPath.startsWith("/wp-content/uploads/") }
@@ -31,25 +37,51 @@ abstract class NhentaiBR : KeiSource() {
         .set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
         .set("Accept-Language", "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7")
 
-    override suspend fun getPopularMangaList(page: Int): MangasPage = client.get(pageUrl("$baseUrl/popular/", page)).asJsoup().let(::parseMangas)
-    override suspend fun getLatestMangaList(page: Int): MangasPage = client.get(pageUrl("$baseUrl/ultimos/", page)).asJsoup().let(::parseMangas)
-    override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = client
-        .get("$baseUrl/page/$page/".toHttpUrl().newBuilder().addQueryParameter("s", query).build())
-        .asJsoup().let(::parseMangas)
+    override suspend fun getPopularMangaList(page: Int): MangasPage = fetchListing(pageUrl("$baseUrl/popular/", page), page, "popular")
 
-    override suspend fun getMangaByUrl(url: okhttp3.HttpUrl): SManga? {
-        if (url.host != baseUrl.toHttpUrl().host) return null
-        return parseMangaDetails(client.get(url).asJsoup(), url.encodedPath)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = fetchListing(pageUrl("$baseUrl/ultimos/", page), page, "latest")
+
+    override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
+        val url = searchUrl(baseUrl, page, query)
+        return fetchListing(url.toString(), page, "search:${query.trim().lowercase()}")
     }
 
-    override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean) = client.get(getMangaUrl(manga)).asJsoup().let { document ->
+    private suspend fun fetchListing(url: String, page: Int, feedKey: String): MangasPage {
+        val response = client.get(url, ensureSuccess = false)
+        return response.use { res ->
+            if (res.code == 404 && page > 1) {
+                return@use MangasPage(emptyList(), false)
+            }
+            if (!res.isSuccessful) {
+                throw IOException("Erro HTTP ${res.code} ao carregar listagem ($url)")
+            }
+            val document = res.asJsoup()
+            val parsed = parseMangas(document, baseUrl)
+            applyAntiLoop(feedKey, page, parsed)
+        }
+    }
+
+    override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
+        if (url.host != baseUrl.toHttpUrl().host) return null
+        val document = client.get(url, ensureSuccess = false).use { res ->
+            if (res.code == 404) return null
+            if (!res.isSuccessful) throw IOException("Erro HTTP ${res.code} ao abrir obra")
+            res.asJsoup()
+        }
+        return parseMangaDetails(document, url.encodedPath)
+    }
+
+    override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean) = client.get(getMangaUrl(manga), ensureSuccess = false).use { res ->
+        if (!res.isSuccessful) throw IOException("Erro HTTP ${res.code} ao carregar detalhes")
+        res.asJsoup()
+    }.let { document ->
         keiyoushi.source.model.SMangaUpdate(
             if (fetchDetails) parseMangaDetails(document, manga.url) else manga,
             if (fetchChapters) parseChapterList(document, manga.url) else chapters,
         )
     }
 
-    private fun parseMangaDetails(document: org.jsoup.nodes.Document, path: String): SManga {
+    private fun parseMangaDetails(document: Document, path: String): SManga {
         val box = document.selectFirst("div.container > div.post-box") ?: error("Required value was null.")
         val hasChapters = document.select("div.galeriaTabItem").isNotEmpty()
         return SManga.create().apply {
@@ -72,7 +104,7 @@ abstract class NhentaiBR : KeiSource() {
         }
     }
 
-    private fun parseChapterList(document: org.jsoup.nodes.Document, path: String): List<SChapter> = document.select("div.galeriaTabItem").mapIndexed { index, element ->
+    private fun parseChapterList(document: Document, path: String): List<SChapter> = document.select("div.galeriaTabItem").mapIndexed { index, element ->
         val gallery = element.selectFirst("div.galeriaConteudo[id~=^galeria-\\d+$]")
         val chapter = gallery?.selectFirst(".galeriaTabCapitulo")?.text().orEmpty()
         val title = gallery?.selectFirst(".galeriaTabTitulo")?.text().orEmpty()
@@ -100,7 +132,10 @@ abstract class NhentaiBR : KeiSource() {
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
         val url = getChapterUrl(chapter).toHttpUrl()
-        val document = client.get(url).asJsoup()
+        val document = client.get(url, ensureSuccess = false).use { res ->
+            if (!res.isSuccessful) throw IOException("Erro HTTP ${res.code} ao carregar páginas")
+            res.asJsoup()
+        }
         val fragment = url.fragment
         val selector = if (fragment.isNullOrEmpty()) {
             "div.post-box.listaImagens ul.post-fotos > li > a > img"
@@ -112,18 +147,24 @@ abstract class NhentaiBR : KeiSource() {
         }.distinctBy { it.imageUrl }
     }
 
-    private fun parseMangas(document: org.jsoup.nodes.Document): MangasPage {
-        val mangas = document.select("div.lista > ul > li > div.thumb-conteudo > a:has(span.thumb-imagem)[href^=\"https://nhentai.net.br/\"]")
-            .mapNotNull { element ->
-                val href = element.absUrl("href").takeIf { it.startsWith("https://nhentai.net.br/") } ?: return@mapNotNull null
-                val title = element.selectFirst("span.thumb-titulo")?.text()?.takeIf(String::isNotEmpty) ?: return@mapNotNull null
-                SManga.create().apply {
-                    setUrlWithoutDomain(href.toHttpUrl().encodedPath)
-                    this.title = title
-                    thumbnailUrl = element.selectFirst("span.thumb-imagem img.wp-post-image")?.imageUrl()?.replace(IMAGE_SIZE, "")
-                }
-            }
-        return MangasPage(mangas, document.selectFirst("ul.paginacao li.next > a[href]") != null)
+    private fun applyAntiLoop(feedKey: String, page: Int, parsed: MangasPage): MangasPage {
+        val signature = parsed.mangas.map { it.url }.toSet()
+        if (page <= 1) {
+            feedPageSignatures[feedKey] = FeedState(firstPage = signature, previousPage = signature, lastPage = 1)
+            return if (signature.isEmpty()) MangasPage(emptyList(), false) else parsed
+        }
+        val state = feedPageSignatures[feedKey]
+        val isRepeated = signature.isEmpty() ||
+            (state != null && (signature == state.firstPage || (page == state.lastPage + 1 && signature == state.previousPage)))
+        if (isRepeated) {
+            return MangasPage(emptyList(), false)
+        }
+        feedPageSignatures[feedKey] = FeedState(
+            firstPage = state?.firstPage ?: signature,
+            previousPage = signature,
+            lastPage = page,
+        )
+        return parsed
     }
 
     private fun metadata(box: Element, label: String): String? = box.select("ul.post-itens > li").firstOrNull { metadataLabel(it) == label }
@@ -133,17 +174,45 @@ abstract class NhentaiBR : KeiSource() {
 
     private fun Element.imageUrl(): String = absUrl("data-src").ifEmpty { absUrl("src") }
 
-    // Bare paginated paths self-redirect on the site (301 Location: same
-    // URL), exhausting OkHttp's follow-up limit. The page query preserves the
-    // real pagination while making the server return the page directly.
-    private fun pageUrl(url: String, page: Int) = if (page > 1) "$url/page/$page/?page=$page" else url
-
-    private fun String.toHttpUrlOrNull() = runCatching { toHttpUrl() }.getOrNull()
-
     override fun getFilterList(data: JsonElement?): FilterList = FilterList()
 
-    private companion object {
-        val IMAGE_SIZE = Regex("-\\d+x\\d+(?=\\.(?:jpe?g|png|webp|avif)$)")
-        val NUMBER = Regex("(\\d+(?:\\.\\d+)?)")
+    private data class FeedState(
+        val firstPage: Set<String>,
+        val previousPage: Set<String>,
+        val lastPage: Int,
+    )
+
+    internal companion object {
+        private val IMAGE_SIZE = Regex("-\\d+x\\d+(?=\\.(?:jpe?g|png|webp|avif)$)")
+        private val NUMBER = Regex("(\\d+(?:\\.\\d+)?)")
+
+        internal fun pageUrl(url: String, page: Int): String {
+            val clean = url.trimEnd('/')
+            return if (page > 1) "$clean/page/$page/" else "$clean/"
+        }
+
+        internal fun searchUrl(baseUrl: String, page: Int, query: String): HttpUrl {
+            val clean = baseUrl.trimEnd('/')
+            val path = if (page > 1) "$clean/page/$page/" else "$clean/"
+            return path.toHttpUrl().newBuilder().addQueryParameter("s", query).build()
+        }
+
+        internal fun parseMangas(document: Document, baseUrl: String): MangasPage {
+            val origin = baseUrl.trimEnd('/') + "/"
+            val mangas = document.select("div.lista > ul > li > div.thumb-conteudo > a:has(span.thumb-imagem)[href^=\"$origin\"]")
+                .mapNotNull { element ->
+                    val href = element.absUrl("href").takeIf { it.startsWith(origin) } ?: return@mapNotNull null
+                    val title = element.selectFirst("span.thumb-titulo")?.text()?.takeIf(String::isNotEmpty) ?: return@mapNotNull null
+                    val img = element.selectFirst("span.thumb-imagem img.wp-post-image")
+                    val path = runCatching { href.toHttpUrl().encodedPath }.getOrNull() ?: return@mapNotNull null
+                    SManga.create().apply {
+                        url = path
+                        this.title = title
+                        thumbnailUrl = img?.let { it.absUrl("data-src").ifEmpty { it.absUrl("src") } }?.replace(IMAGE_SIZE, "")
+                    }
+                }
+                .distinctBy { it.url }
+            return MangasPage(mangas, mangas.isNotEmpty() && document.selectFirst("ul.paginacao li.next > a[href]") != null)
+        }
     }
 }
