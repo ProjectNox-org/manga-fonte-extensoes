@@ -43,6 +43,15 @@ class ImageRequestTest {
         assertEquals("image/*", request.header("Accept"))
     }
 
+    @Test fun stripsReaderMetadataFragmentFromReferer() {
+        val chapterWithMeta = "https://3xyaoi.com/bl/obra/cap-1/#%7B%22siteKey%22%3A%22k%22%7D"
+        val request = buildImageRequest(
+            Page(0, chapterWithMeta, "https://3xyaoi.com/wp-content/uploads/WP-manga/data/1.jpg"),
+            "UA",
+        )
+        assertEquals("https://3xyaoi.com/bl/obra/cap-1/", request.header("Referer"))
+    }
+
     @Test fun rejectsMissingOrInvalidImageUrls() {
         for (bad in listOf(null, "", "   ", "ftp://3xyaoi.com/1.jpg", "https://u:p@3xyaoi.com/1.jpg", "https://3xyaoi.com/1.jpg\r\nBad: header")) {
             assertThrows(IllegalArgumentException::class.java) {
