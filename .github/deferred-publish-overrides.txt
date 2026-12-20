@@ -5,3 +5,4 @@ src/pt/mangasbrasuka
 src/pt/leitordemangas
 src/pt/mugiwarasoficial
 src/pt/manganyx
+src/pt/montetai
