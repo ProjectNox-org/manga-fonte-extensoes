@@ -1,0 +1,39 @@
+<!DOCTYPE html><html><head><title>Biblioteca 3X Yaoi</title></head><body>
+<div class="xyaoi-filter-box" data-xy-m_46cfb849="m_bf827fbc365c31"></div>
+<div id="xyaoi-cards-container" class="xyaoi-cards-grid" data-xy-m_1d4f63ba="b1acb548ee8eb8b025c051f16c5b20e0005d0dddeb50cad7e8b9e040521299c2ea00c374f41730b662c2df7432e1ee0e616d0c82939d4d9e6ec3ffdeaa3174bb37bd5fd357eda60d1252f18068c1cd933dc0c9"></div>
+<script>
+var cardsContainer = document.getElementById('xyaoi-cards-container');
+let _xyCfg = null;
+    if (cardsContainer) {
+        try {
+            const attrK = 'data-xy-m_1d4f63ba';
+            const attrS = 'data-xy-m_46cfb849';
+            const fBox = document.querySelector('.xyaoi-filter-box[' + attrS + ']');
+            const sk = fBox ? (fBox.getAttribute(attrS) || '') : '';
+            const rk = cardsContainer.getAttribute(attrK) || '';
+            if (fBox) fBox.removeAttribute(attrS);
+            if (rk && sk) {
+                const n = rk.length >> 1, u = new Uint8Array(n), kl = sk.length;
+                const bMul = 50;
+                let pv = 135 & 255;
+                for (let z = 0; z < n; z++) {
+                    const c = parseInt(rk.substr(z << 1, 2), 16);
+                    u[z] = (c ^ sk.charCodeAt(z % kl) ^ ((z * bMul) & 255) ^ pv) & 255;
+                    pv = (c + bMul) & 255;
+                }
+                const txt = window.TextDecoder ? new TextDecoder('utf-8').decode(u) : String.fromCharCode.apply(null, u);
+                const _arr = JSON.parse(txt);
+                if (Array.isArray(_arr) && _arr.length >= 10) {
+                    _xyCfg = _arr;
+                }
+                cardsContainer.removeAttribute(attrK);
+            }
+        } catch (e) {}
+    }
+function _send() {
+    var formData = new FormData();
+    formData.append(['ac','tion'].join(''), ['xyaoi','library','filter'].join('_'));
+    fetch('https://3xyaoi.com/wp-admin/admin-ajax.php', { method: 'POST', body: formData });
+}
+</script>
+</body></html>

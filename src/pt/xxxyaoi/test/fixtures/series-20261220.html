@@ -1,0 +1,82 @@
+<!DOCTYPE html><html><head><title>Ballerino - XXX Yaoi</title></head><body>
+<div class="xyaoi-chapters-wrapper" data-m_6c1b714f="m_abffd17e19b94d">
+<a href="https://3xyaoi.com/bl/ballerino/capitulo-16/" class="xyaoi-sort-btn" role="button">Inverter Ordem</a>
+<ul><li class="m_5ca89f18   " data-m_7dfd5bb4="96eb1214c96d3257d3ca3bffd6ba9db048f88fe06d8f7623e00c5eb1b176558898a3aa46a260cacb891b" style="float: none !important; clear: both !important; width: 100% !important; height: auto !important; position: relative !important; display: block !important; margin: 0 !important; padding: 0 !important;"><a href="#cap" data-m_82ca3912="a5ccb2b26a0296beabb833c7117f8cd56c1eeb1f768b34a24879dc1d31a844d1d48ad0694493a2aaa10f855b" class="xyaoi-chapter-row"> 
+  <div class="m_d9dfb71d">
+   <div class="xyaoi-chapter-thumb-wrapper has-fallback" style="background-image: url(https://3xyaoi.com/wp-content/uploads/2026/10/011-2-225x300.jpg);">
+    <div class="xyaoi-chapter-thumb-overlay"></div>
+    <span class="xyaoi-chapter-placeholder-num">16</span>
+   </div>
+   <div class="m_f4d0c48b">
+    <header class="m_a346e599">
+     <span class="m_8c25a175"> Capítulo 16 </span> <span class="xyaoi-chap-read-pill">✓ Lido</span> <span class="xyaoi-chap-last-pill">📍 Parou aqui</span>
+    </header>
+    <time class="m_e9c4e1d7"> 
+     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />
+     </svg> 
+     <span>16/12/2026</span> 
+    </time>
+   </div>
+  </div> 
+  <div class="xyaoi-chapter-right">
+   <b class="xyaoi-chap-check-btn" role="button" tabindex="0" title="Marcar / Desmarcar como lido"> 
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+     <polyline points="20 6 9 17 4 12" />
+    </svg> 
+   </b>
+   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /><polyline points="15 3 21 3 21 9" /><line x1="10" y1="14" x2="21" y2="3" />
+   </svg>
+  </div>
+ </a></li></ul>
+</div>
+<div class="xyaoi-prop-row"><span class="xyaoi-prop-label">SCAN</span><span class="xyaoi-prop-value">XXX YAOI</span></div>
+<script>(function() {
+	function hydrateChapterLinks() {
+		try {
+			var uAttr = 'data-m_82ca3912';
+			var cAttr = 'data-m_7dfd5bb4';
+			var kAttr = 'data-m_6c1b714f';
+			var wrapEl = document.querySelector('.xyaoi-chapters-wrapper[' + kAttr + ']');
+			var ky = wrapEl ? (wrapEl.getAttribute(kAttr) || '') : '';
+			if (wrapEl) wrapEl.removeAttribute(kAttr);
+			if (!ky) return;
+			var cMul = 41;
+			var cIv  = 160;
+			var decHex = function(hx) {
+				var n = hx.length >> 1, u = new Uint8Array(n), kl = ky.length, pv = cIv & 255;
+				for (var z = 0; z < n; z++) {
+					var c = parseInt(hx.substr(z << 1, 2), 16);
+					u[z] = (c ^ ky.charCodeAt(z % kl) ^ ((z * cMul) & 255) ^ pv) & 255;
+					pv = (c + cMul) & 255;
+				}
+				if (window.TextDecoder) return new TextDecoder('utf-8').decode(u);
+				var s = '';
+				for (var q = 0; q < n; q++) s += String.fromCharCode(u[q]);
+				try { return decodeURIComponent(escape(s)); } catch (e) { return s; }
+			};
+			var links = document.querySelectorAll('a[' + uAttr + ']');
+			for (var i = 0; i < links.length; i++) {
+				var raw = links[i].getAttribute(uAttr);
+				if (raw) {
+					links[i].setAttribute('href', decHex(raw));
+					links[i].removeAttribute(uAttr);
+				}
+			}
+			var items = document.querySelectorAll('li[' + cAttr + ']');
+			for (var j = 0; j < items.length; j++) {
+				var rawC = items[j].getAttribute(cAttr);
+				if (rawC) {
+					var obj = JSON.parse(decHex(rawC));
+					items[j]._xyId = obj[0] || '';
+					items[j]._xySlug = obj[1] || '';
+					items[j]._xyName = obj[2] || '';
+					items[j].removeAttribute(cAttr);
+				}
+			}
+		} catch (e) {}
+	}
+	hydrateChapterLinks();
+})();</script>
+</body></html>

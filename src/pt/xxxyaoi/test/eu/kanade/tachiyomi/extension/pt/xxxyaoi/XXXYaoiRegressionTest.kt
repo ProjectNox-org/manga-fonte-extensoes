@@ -144,7 +144,7 @@ class XXXYaoiRegressionTest {
         val result = decodeReaderPages(document, "https://3xyaoi.com")
         assertNotNull(result)
         result!!
-        assertEquals("vault", result.format)
+        assertEquals("vault-structural", result.format)
         assertEquals(37, result.urls.size)
         assertEquals("0x4AAAAAAGPJBDLMpl2XEwG_", result.siteKey)
         assertEquals(mapOf("X-XY-R" to "rc359bf86fc"), result.headers)

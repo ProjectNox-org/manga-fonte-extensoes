@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.extension.pt.xxxyaoi
 
-import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
@@ -59,6 +58,107 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
 
+/**
+ * Multi-layer page extraction pipeline:
+ * 1. `vault-structural` (zero hardcoded identifiers, arbitrary chunk permutations, CSS z-index/--*, 4/5/6+ coeffs & rot)
+ * 2. `vault-quickjs` (runs the site's inline JS against a hardened virtual DOM with 4s timeout)
+ * 3. `legacy-inline` / `legacy-list` (prior site generations)
+ * 4. `vault-external` (up to 2 same-origin external reader scripts, if inline layers miss)
+ * 5. `webview-runtime` (hidden background WebView capturing network/DOM/closed ShadowDOM/blobs/headers)
+ * 6. `html-fallback` (broad lazy-load & inline script scan with strict decoy rejection)
+ */
+internal class PageExtractionPipeline(
+    private val baseUrl: String,
+    private val jsEvaluator: JsEvaluator = defaultQuickJsEvaluator,
+    private val fetchExternalScript: (suspend (scriptUrl: String) -> String?)? = null,
+    private val webViewFallback: suspend (chapterUrl: String) -> ReaderExtraction? = { null },
+) {
+    suspend fun extract(document: Document, chapterUrl: String): ReaderExtraction {
+        val (staticResult, diagnostics) = decodeReaderPagesWithDiagnostics(document, baseUrl, jsEvaluator)
+        val nonHtmlStatic = staticResult?.takeIf { it.format != "html-fallback" }
+        if (nonHtmlStatic != null) {
+            SafeLog.d("pages: resolved by ${nonHtmlStatic.format} (${nonHtmlStatic.urls.size} pages, headers=${nonHtmlStatic.headers.keys}, gate=${nonHtmlStatic.gate.endpoint})")
+            return nonHtmlStatic
+        }
+
+        if (document.selectFirst("iframe[src*=player]") != null) {
+            throw IOException(VIDEO_CHAPTER)
+        }
+
+        val allDiagnostics = diagnostics.toMutableList()
+
+        // Optional external same-origin reader script layer (max 2 candidate scripts)
+        if (fetchExternalScript != null) {
+            val candidates = extractExternalScriptCandidates(document, baseUrl)
+            for (scriptUrl in candidates) {
+                val scriptText = runCatching { fetchExternalScript(scriptUrl) }.getOrNull()
+                if (scriptText.isNullOrBlank()) {
+                    allDiagnostics += "vault-external:empty"
+                    continue
+                }
+                val extResult = decodeReaderPagesFromScript(document, scriptText, baseUrl, jsEvaluator)
+                if (extResult != null && extResult.urls.isNotEmpty()) {
+                    SafeLog.d("pages: resolved by ${extResult.format} (${extResult.urls.size} pages, headers=${extResult.headers.keys})")
+                    return ReaderExtraction(
+                        urls = extResult.urls,
+                        siteKey = extResult.siteKey,
+                        headers = extResult.headers,
+                        format = extResult.format,
+                        gate = extResult.gate,
+                        diagnostics = allDiagnostics + extResult.diagnostics,
+                    )
+                }
+            }
+            if (candidates.isNotEmpty()) allDiagnostics += "vault-external:miss(${candidates.size})"
+        }
+
+        // Layer 3: Hidden WebView runtime fallback when static/QuickJS/external decoders cannot parse
+        SafeLog.w("pages: static/QuickJS layers missed (${allDiagnostics.joinToString()}); trying webview-runtime")
+        val runtimeResult = try {
+            webViewFallback(chapterUrl)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            allDiagnostics += "webview-runtime:error(${e.message?.take(60)})"
+            throw e
+        } catch (e: Throwable) {
+            allDiagnostics += "webview-runtime:error(${e.javaClass.simpleName})"
+            null
+        }
+        if (runtimeResult != null && runtimeResult.urls.isNotEmpty()) {
+            SafeLog.d("pages: resolved by ${runtimeResult.format} (${runtimeResult.urls.size} pages, headers=${runtimeResult.headers.keys}, gate=${runtimeResult.gate.endpoint})")
+            return ReaderExtraction(
+                urls = runtimeResult.urls,
+                siteKey = runtimeResult.siteKey,
+                headers = runtimeResult.headers,
+                format = runtimeResult.format,
+                gate = runtimeResult.gate,
+                diagnostics = allDiagnostics + "webview-runtime:ok(${runtimeResult.urls.size})",
+            )
+        }
+        allDiagnostics += "webview-runtime:miss"
+
+        // Layer 4: Keep HTML fallback only if Layer 3 also missed
+        if (staticResult != null && staticResult.urls.isNotEmpty()) {
+            SafeLog.d("pages: resolved by ${staticResult.format} (${staticResult.urls.size} pages)")
+            return ReaderExtraction(
+                urls = staticResult.urls,
+                siteKey = staticResult.siteKey,
+                headers = staticResult.headers,
+                format = staticResult.format,
+                gate = staticResult.gate,
+                diagnostics = allDiagnostics,
+            )
+        }
+
+        if (document.selectFirst("#wp-manga-current-chap") == null && document.selectFirst(".reading-content") == null) {
+            throw IOException(CHAPTER_UNAVAILABLE)
+        }
+        SafeLog.e("pages: all layers failed (${allDiagnostics.joinToString()})")
+        throw IOException("$READER_CHANGED [${allDiagnostics.joinToString(", ")}]")
+    }
+}
+
 @Source
 abstract class XXXYaoi : KeiSource() {
 
@@ -66,18 +166,47 @@ abstract class XXXYaoi : KeiSource() {
 
     override val supportsRelatedMangas = true
 
+    private val imageRecovery by lazy {
+        ImageRecoveryInterceptor(
+            baseUrl = { baseUrl },
+            cache = runtimeCache,
+            refreshClearance = { runBlocking { clearance.ensure(force = true) } },
+            renewGate = { chain, chapter -> ensureGate(chain, chapter, currentSessionExpiry(chapter.gate.sessionCookie)) },
+            healViaWebView = { chapterUrl -> runBlocking { webViewFallback.extractPages(chapterUrl, timeout = 35.seconds) } },
+        )
+    }
+
     override fun OkHttpClient.Builder.configureClient() = apply {
+        // Remove the host CloudflareInterceptor: it launches WebView with `; wv` UA and the app's
+        // package name in X-Requested-With, triggering Cloudflare hard blocks on 3xyaoi.com.
+        interceptors().removeAll { it.javaClass.simpleName == "CloudflareInterceptor" }
         addInterceptor(TransientRetryInterceptor())
         addInterceptor(ImageContentInterceptor())
-        addInterceptor(::imageInterceptor)
+        addInterceptor(imageRecovery)
         rateLimit(3, 1.seconds)
     }
 
     @Volatile
     private var libraryConfig: LibraryConfig? = null
 
+    private val runtimeCache = ChapterRuntimeCache()
+
     private val clearance by lazy {
-        CloudflareClearance({ baseUrl }, { headers["User-Agent"] }) { client.cookieJar }
+        CloudflareClearance(
+            baseUrl = { baseUrl },
+            userAgent = { headers["User-Agent"] },
+            cookieJar = { client.cookieJar },
+            cleanClient = { client },
+        )
+    }
+
+    private val webViewFallback by lazy {
+        WebViewReaderFallback(
+            baseUrl = { baseUrl },
+            userAgent = { headers["User-Agent"] },
+            cleanClient = { client },
+            cache = runtimeCache,
+        )
     }
 
     private val gateLock = Any()
@@ -128,8 +257,9 @@ abstract class XXXYaoi : KeiSource() {
         val ajax = fetchLibraryAjax(document, home, page, orderby, search, status, genre)
         if (ajax != null) return ajax
 
+        val pageParam = extractPaginationParam(document)
         val fallbackUrl = home.newBuilder().apply {
-            if (page > 1) addQueryParameter("pg", page.toString())
+            if (page > 1) addQueryParameter(pageParam, page.toString())
             if (!orderby.isNullOrBlank()) addQueryParameter("orderby", orderby)
             if (search.isNotBlank()) addQueryParameter("search", search)
             if (!status.isNullOrBlank()) addQueryParameter("status", status)
@@ -137,6 +267,8 @@ abstract class XXXYaoi : KeiSource() {
         }.build()
         val fallback = if (fallbackUrl == initialUrl) document else fetchDocument(fallbackUrl.toString())
         val fallbackCards = parseCatalogCards(fallback)
+        val resolved = resolvePaginationFallback(page, cards, fallbackCards, totalPages(fallback))
+        if (resolved != null) return resolved
         if (fallbackCards.isEmpty() && !hasLibraryMarkup(fallback) && search.isBlank() && genre.isNullOrBlank() && status.isNullOrBlank()) {
             throw IOException(LIBRARY_CHANGED)
         }
@@ -154,15 +286,24 @@ abstract class XXXYaoi : KeiSource() {
     ): MangasPage? {
         var sourceDocument = document
         repeat(2) { attempt ->
-            val config = libraryConfig ?: decodeLibraryConfig(sourceDocument)?.also { libraryConfig = it }
-            if (config == null) return null
+            val config = libraryConfig ?: decodeLibraryConfig(sourceDocument)?.also {
+                libraryConfig = it
+                SafeLog.d("library: decoded config (action=${it.ajaxAction}, endpoint=${it.ajaxEndpoint})")
+            }
+            if (config == null) {
+                SafeLog.w("library: could not decode library config on attempt $attempt")
+                return null
+            }
             try {
                 return postLibrary(config, libraryUrl, page, orderby, search, status, genre)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 libraryConfig = null
-                if (attempt == 1) throw e
+                if (attempt == 1) {
+                    SafeLog.w("library: AJAX failed after retry (${e.message})")
+                    throw e
+                }
                 sourceDocument = fetchDocument(getHomeUrl())
             }
         }
@@ -179,7 +320,8 @@ abstract class XXXYaoi : KeiSource() {
         genre: String?,
     ): MangasPage {
         clearance.ensure()
-        val ajaxUrl = baseUrl.toHttpUrl().newBuilder().addPathSegments("wp-admin/admin-ajax.php").build()
+        val ajaxPath = config.ajaxEndpoint.trimStart('/')
+        val ajaxUrl = baseUrl.toHttpUrl().newBuilder().encodedPath("/$ajaxPath").build()
         client.cookieJar.saveFromResponse(
             ajaxUrl,
             listOf(
@@ -195,7 +337,7 @@ abstract class XXXYaoi : KeiSource() {
         val statusValue = status.orEmpty()
         val genreValue = genre.orEmpty()
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
-            .addFormDataPart("action", "xyaoi_library_filter")
+            .addFormDataPart("action", config.ajaxAction)
             .addFormDataPart(config.tokenName, config.tokenValue)
             .addFormDataPart(config.checksumName, config.checksum(page, search, statusValue, genreValue).toString())
             .addFormDataPart("search", search)
@@ -205,15 +347,37 @@ abstract class XXXYaoi : KeiSource() {
             .addFormDataPart("criador", "0")
             .addFormDataPart("page", page.toString())
             .build()
-        val text = try {
-            client.post(ajaxUrl, Fetch.XHR.from(libraryUrl.toString()), body).use { response ->
-                response.body?.string().orEmpty()
+        // Use ensureSuccess=false to read response.code directly without calling HttpException.getCode(),
+        // which throws NoSuchMethodError on Project Nox v0.3.7 and some Mihon forks.
+        var (code, text) = try {
+            client.post(ajaxUrl, Fetch.XHR.from(libraryUrl.toString()), body, ensureSuccess = false).use { response ->
+                response.code to response.body.string()
             }
-        } catch (e: HttpException) {
-            if (e.code == 403 || e.code == 503) throw IOException("$LIBRARY_REFUSED (HTTP ${e.code})", e)
-            throw IOException(LIBRARY_REFUSED, e)
         } catch (e: IOException) {
             throw IOException(LIBRARY_REFUSED, e)
+        }
+        // Fallback to GET if server returns 405 Method Not Allowed on the AJAX endpoint
+        if (code == 405) {
+            val getUrl = ajaxUrl.newBuilder()
+                .addQueryParameter("action", config.ajaxAction)
+                .addQueryParameter(config.tokenName, config.tokenValue)
+                .addQueryParameter(config.checksumName, config.checksum(page, search, statusValue, genreValue).toString())
+                .addQueryParameter("search", search)
+                .addQueryParameter("status", statusValue)
+                .addQueryParameter("genre", genreValue)
+                .addQueryParameter("orderby", orderby ?: "latest")
+                .addQueryParameter("criador", "0")
+                .addQueryParameter("page", page.toString())
+                .build()
+            val getResult = client.get(getUrl, Fetch.XHR.from(libraryUrl.toString()), ensureSuccess = false).use { response ->
+                response.code to response.body.string()
+            }
+            code = getResult.first
+            text = getResult.second
+        }
+        if (code !in 200..299) {
+            SafeLog.w("library: AJAX HTTP $code")
+            throw IOException("$LIBRARY_REFUSED (HTTP $code)")
         }
         val json = parseJsonOrNull(text) as? JsonObject ?: throw IOException(LIBRARY_REFUSED)
         val success = (json["success"] as? JsonPrimitive)?.booleanOrNull == true
@@ -223,6 +387,7 @@ abstract class XXXYaoi : KeiSource() {
         val currentPage = (data["current_page"] as? JsonPrimitive)?.intOrNull ?: page
         val total = (data["total_pages"] as? JsonPrimitive)?.intOrNull ?: currentPage
         val mangas = parseCatalogCards(html.asJsoup(libraryUrl.toString()))
+        SafeLog.d("library: AJAX page=$currentPage/$total count=${mangas.size}")
         return MangasPage(mangas, currentPage < total)
     }
 
@@ -232,8 +397,18 @@ abstract class XXXYaoi : KeiSource() {
         fetchDetails: Boolean,
         fetchChapters: Boolean,
     ): SMangaUpdate {
-        val document = fetchDocument(getMangaUrl(manga))
-        return SMangaUpdate(parseMangaDetails(document).apply { url = manga.url }, parseChapters(document))
+        val url = getMangaUrl(manga)
+        val document = fetchDocument(url)
+        val details = parseMangaDetails(document).apply { this.url = manga.url }
+        val parsedChapters = try {
+            parseChapters(document)
+        } catch (e: IOException) {
+            if (e.message == CLOUDFLARE_BLOCKED || e.message == CLOUDFLARE_WAF_BLOCKED || e.message == SITE_RESTRICTED) throw e
+            SafeLog.w("chapters: static/QuickJS parse failed (${e.message}); trying hidden WebView")
+            val rendered = webViewFallback.extractRenderedHtml(url) ?: throw e
+            parseChapters(rendered.asJsoup(url))
+        }
+        return SMangaUpdate(details, parsedChapters)
     }
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
@@ -250,17 +425,23 @@ abstract class XXXYaoi : KeiSource() {
         val chapterUrl = getChapterUrl(chapter).toHttpUrlOrNull() ?: throw IOException(CHAPTER_UNAVAILABLE)
         val fetch = Fetch.DOCUMENT.from(seriesUrl(chapter).toString())
         val document = fetchDocument(chapterUrl.toString(), fetch)
+        if (document.isCloudflareWafBlock()) throw IOException(CLOUDFLARE_WAF_BLOCKED)
+        if (document.isSiteRestricted()) throw IOException(SITE_RESTRICTED)
         if (document.isCloudflareChallenge()) throw IOException(CLOUDFLARE_BLOCKED)
 
-        val extraction = decodeReaderPages(document, baseUrl)
-        if (extraction == null) {
-            if (document.selectFirst("iframe[src*=player]") != null) throw IOException(VIDEO_CHAPTER)
-            if (document.selectFirst("#wp-manga-current-chap") == null && document.selectFirst(".reading-content") == null) {
-                throw IOException(CHAPTER_UNAVAILABLE)
-            }
-            throw IOException(READER_CHANGED)
-        }
-        val meta = encodeReaderImages(ReaderImages(extraction.siteKey, extraction.headers))
+        val pipeline = PageExtractionPipeline(
+            baseUrl = baseUrl,
+            fetchExternalScript = { scriptUrl -> fetchSameOriginScript(scriptUrl, chapterUrl.toString()) },
+            webViewFallback = { url -> webViewFallback.extractPages(url) },
+        )
+        val extraction = pipeline.extract(document, chapterUrl.toString())
+        val imagesMeta = ReaderImages(
+            siteKey = extraction.siteKey,
+            headers = extraction.headers,
+            gate = extraction.gate,
+        )
+        runtimeCache.put(chapterUrl.toString(), imagesMeta)
+        val meta = encodeReaderImages(imagesMeta)
         val pageUrl = chapterUrl.newBuilder().fragment(meta).build().toString()
         return extraction.urls.mapIndexed { index, imageUrl -> Page(index, url = pageUrl, imageUrl = imageUrl) }
     }
@@ -269,81 +450,53 @@ abstract class XXXYaoi : KeiSource() {
         val pageUrl = page.url.toHttpUrlOrNull()
         val chapterUrl = pageUrl?.newBuilder()?.fragment(null)?.build()
         val images = decodeReaderImages(pageUrl?.fragment)
-        val request = buildImageRequest(page, headers["User-Agent"], images?.headers.orEmpty())
+            ?: chapterUrl?.let { runtimeCache.get(it.toString()) }
+        val mergedHeaders = buildMap {
+            putAll(runtimeCache.getFallbackHeaders())
+            images?.headers?.let(::putAll)
+        }
+        val gate = images?.gate ?: runtimeCache.getFallbackGate() ?: GateConfig()
+        val request = buildImageRequest(page, headers["User-Agent"], mergedHeaders)
         val builder = request.newBuilder()
             .fetch(Fetch.XHR.from(chapterUrl?.toString() ?: page.url))
-        if (chapterUrl != null && !images?.siteKey.isNullOrBlank()) {
-            builder.tag(ReaderChapter::class.java, ReaderChapter(chapterUrl.toString(), images.siteKey))
+        if (chapterUrl != null) {
+            builder.tag(
+                ReaderChapter::class.java,
+                ReaderChapter(chapterUrl.toString(), images?.siteKey.orEmpty(), gate),
+            )
         }
         return builder.build()
     }
 
-    private fun imageInterceptor(chain: Interceptor.Chain): Response {
-        val request = chain.request()
-        val chapter = request.tag(ReaderChapter::class.java) ?: return chain.proceed(request)
-        var response = proceedImage(chain, request)
-        if (response.header("cf-mitigated")?.equals("challenge", ignoreCase = true) == true) {
-            response.close()
-            runBlocking { clearance.ensure(force = true) }
-            response = chain.proceed(request)
-        }
-        if (response.header("cf-mitigated")?.equals("challenge", ignoreCase = true) == true) {
-            response.close()
-            throw IOException(CLOUDFLARE_BLOCKED)
-        }
-        if (!needsGate(response) || chapter.siteKey.isBlank()) return response
-
-        response.close()
-        ensureGate(chain, chapter, currentSessionExpiry())
-        response = chain.proceed(request)
-        if (response.header("cf-mitigated")?.equals("challenge", ignoreCase = true) == true) {
-            response.close()
-            throw IOException(CLOUDFLARE_BLOCKED)
-        }
-        if (!needsGate(response)) return response
-
-        response.close()
-        val fallbackRequest = request.newBuilder()
-            .header("Referer", "${origin(baseUrl)}/")
-            .build()
-        response = chain.proceed(fallbackRequest)
-        if (!needsGate(response)) return response
-        response.close()
-        throw IOException(GATE_REFUSED)
-    }
-
-    private fun proceedImage(chain: Interceptor.Chain, request: Request): Response = try {
-        chain.proceed(request)
-    } catch (e: IOException) {
-        if (!e.isCloudflareFailure()) throw e
-        runBlocking { clearance.ensure(force = true) }
-        chain.proceed(request)
-    }
-
-    private fun needsGate(response: Response): Boolean {
-        if (response.code == 403 || response.code == 410) return true
-        if (!response.isSuccessful) return false
-        val contentType = response.header("Content-Type")?.lowercase().orEmpty()
-        return contentType.startsWith("text/") || "application/xhtml" in contentType || "application/json" in contentType
+    private suspend fun fetchSameOriginScript(scriptUrl: String, refererUrl: String): String? {
+        val target = scriptUrl.toHttpUrlOrNull() ?: return null
+        val siteHost = baseUrl.toHttpUrlOrNull()?.host ?: return null
+        if (!target.host.equals(siteHost, ignoreCase = true)) return null
+        return runCatching {
+            client.get(target, Fetch.SCRIPT.from(refererUrl), ensureSuccess = false).use { response ->
+                if (response.code in 200..299) response.body.string() else null
+            }
+        }.getOrNull()
     }
 
     private fun ensureGate(chain: Interceptor.Chain, chapter: ReaderChapter, rejected: Long?) {
+        val gate = chapter.gate
         synchronized(gateLock) {
             val now = System.currentTimeMillis() / 1000
-            val current = currentSessionExpiry()
+            val current = currentSessionExpiry(gate.sessionCookie)
             if (current != null && current != rejected && current > now + SESSION_MARGIN_SECONDS) return
             failedGate?.takeIf { now - it.first < 10L }?.let { throw it.second }
             try {
                 runBlocking { clearance.ensure() }
                 val token = runBlocking { getTurnstileToken(chapter.url, chapter.siteKey) }
-                val expiry = postGate(chain, chapter, buildJsonObject { put("ts", token) })
+                val expiry = postGate(chain, chapter, buildJsonObject { put(gate.tokenField, token) })
                 gateExpiry = expiry
-                if ((currentSessionExpiry() ?: expiry) <= now) throw IOException(GATE_REFUSED)
+                if ((currentSessionExpiry(gate.sessionCookie) ?: expiry) <= now) throw IOException(GATE_REFUSED)
                 failedGate = null
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 val fallback = runCatching {
-                    postGate(chain, chapter, buildJsonObject { put("cf_fb", 1) })
+                    postGate(chain, chapter, buildJsonObject { put(gate.fallbackField, 1) })
                 }.getOrNull()
                 if (fallback != null) {
                     gateExpiry = fallback
@@ -358,31 +511,36 @@ abstract class XXXYaoi : KeiSource() {
     }
 
     private fun postGate(chain: Interceptor.Chain, chapter: ReaderChapter, payload: JsonObject): Long {
+        val endpoint = chapter.gate.endpoint.let { if (it.startsWith("/")) it else "/$it" }
         val gateRequest = Request.Builder()
-            .url("$baseUrl/xy-gate")
+            .url("$baseUrl$endpoint")
             .headers(headers)
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .fetch(Fetch.XHR.from(chapter.url))
             .build()
         return chain.proceed(gateRequest).use { response ->
-            if (!response.isSuccessful) throw IOException(GATE_REFUSED)
-            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                SafeLog.w("gate: $endpoint returned HTTP ${response.code}")
+                throw IOException("$GATE_REFUSED (HTTP ${response.code})")
+            }
+            val body = response.body.string()
             val json = parseJsonOrNull(body) as? JsonObject
             val ok = (json?.get("ok") as? JsonPrimitive)?.booleanOrNull == true
             if (!ok) throw IOException(GATE_REFUSED)
-            (json?.get("exp") as? JsonPrimitive)?.longOrNull
-                ?: currentSessionExpiry()
+            (json["exp"] as? JsonPrimitive)?.longOrNull
+                ?: currentSessionExpiry(chapter.gate.sessionCookie)
                 ?: (System.currentTimeMillis() / 1000 + DEFAULT_GATE_SECONDS)
         }
     }
 
-    private fun currentSessionExpiry(): Long? = listOfNotNull(
-        sessionExpiryCookie(),
+    private fun currentSessionExpiry(cookieName: String): Long? = listOfNotNull(
+        sessionExpiryCookie(cookieName),
+        sessionExpiryCookie(GateConfig.DEFAULT_SESSION_COOKIE),
         gateExpiry.takeIf { it > 0 },
     ).maxOrNull()
 
-    private fun sessionExpiryCookie(): Long? = client.cookieJar.loadForRequest(baseUrl.toHttpUrl())
-        .firstOrNull { it.name == SESSION_COOKIE }
+    private fun sessionExpiryCookie(cookieName: String): Long? = client.cookieJar.loadForRequest(baseUrl.toHttpUrl())
+        .firstOrNull { it.name == cookieName }
         ?.value
         ?.toLongOrNull()
 
@@ -424,6 +582,8 @@ abstract class XXXYaoi : KeiSource() {
 
     override suspend fun fetchFilterData(): JsonElement {
         val document = fetchDocument(getHomeUrl())
+        if (document.isCloudflareWafBlock()) throw IOException(CLOUDFLARE_WAF_BLOCKED)
+        if (document.isSiteRestricted()) throw IOException(SITE_RESTRICTED)
         if (document.isCloudflareChallenge()) throw IOException(CLOUDFLARE_BLOCKED)
         return buildJsonArray {
             document.select("[data-genre]").mapNotNull { element ->
@@ -455,14 +615,21 @@ abstract class XXXYaoi : KeiSource() {
     }
 
     private suspend fun fetchDocumentAttempt(url: String, fetch: Fetch): Document {
-        val body = try {
-            client.get(url, fetch).use { response -> response.body?.string().orEmpty() }
-        } catch (e: HttpException) {
-            if (e.code == 403 || e.code == 503) throw IOException(CLOUDFLARE_BLOCKED, e)
-            throw e
+        // Read response.code directly (ensureSuccess=false) to avoid HttpException.getCode()
+        // NoSuchMethodError across Project Nox and Mihon forks.
+        val (code, cfMitigated, body) = client.get(url, fetch, ensureSuccess = false).use { response ->
+            Triple(response.code, response.header("cf-mitigated"), response.body.string())
         }
-        if (isCloudflareChallengeBody(body)) throw IOException(CLOUDFLARE_BLOCKED)
+        if (isCloudflareWafBlockBody(body)) throw IOException(CLOUDFLARE_WAF_BLOCKED)
+        if (isSiteRestrictedBody(body)) throw IOException(SITE_RESTRICTED)
+        if (cfMitigated.equals("challenge", ignoreCase = true) || isCloudflareChallengeBody(body)) {
+            throw IOException(CLOUDFLARE_BLOCKED)
+        }
+        if (code == 403 || code == 503) throw IOException(CLOUDFLARE_BLOCKED)
+        if (code !in 200..299) throw IOException("Erro HTTP $code ao acessar o site")
         val document = body.asJsoup(url)
+        if (document.isCloudflareWafBlock()) throw IOException(CLOUDFLARE_WAF_BLOCKED)
+        if (document.isSiteRestricted()) throw IOException(SITE_RESTRICTED)
         if (document.isCloudflareChallenge()) throw IOException(CLOUDFLARE_BLOCKED)
         return document
     }
@@ -478,10 +645,9 @@ abstract class XXXYaoi : KeiSource() {
         return baseUrl.toHttpUrl().newBuilder().encodedPath(mangaPath).build()
     }
 
-    private class ReaderChapter(val url: String, val siteKey: String)
+    internal class ReaderChapter(val url: String, val siteKey: String, val gate: GateConfig)
 
     companion object {
-        private const val SESSION_COOKIE = "xy_sl_exp"
         private const val SESSION_MARGIN_SECONDS = 120L
         private const val DEFAULT_GATE_SECONDS = 3600L
         private const val COOKIE_TTL_MS = 7L * 24 * 60 * 60 * 1000
@@ -492,7 +658,8 @@ abstract class XXXYaoi : KeiSource() {
 }
 
 internal fun parseCatalogCards(document: Document): List<SManga> {
-    val links = document.select("a.xyaoi-card-thumb-link, a.xyaoi-card-link, a[href]:has(img[alt])")
+    val preferred = document.select("a.xyaoi-card-thumb-link, a.xyaoi-card-link")
+    val links = preferred.ifEmpty { document.select("a[href]:has(img)") }
     return links.mapNotNull { link ->
         val path = link.seriesPath() ?: return@mapNotNull null
         val image = link.selectFirst("img") ?: return@mapNotNull null
@@ -507,6 +674,22 @@ internal fun parseCatalogCards(document: Document): List<SManga> {
             status = (link.selectFirst("[class*=status]")?.text()).toStatus(),
         )
     }.distinctBy { it.url }
+}
+
+internal fun resolvePaginationFallback(
+    page: Int,
+    firstPageCards: List<SManga>,
+    fallbackCards: List<SManga>,
+    totalPages: Int,
+): MangasPage? {
+    if (page > 1 && firstPageCards.isNotEmpty() && fallbackCards.map { it.url } == firstPageCards.map { it.url }) {
+        SafeLog.w("library: fallback GET ignored page param for page=$page (duplicate page 1); stopping pagination")
+        return MangasPage(emptyList(), false)
+    }
+    if (page > 1 && fallbackCards.isEmpty() && totalPages <= page) {
+        return MangasPage(emptyList(), false)
+    }
+    return null
 }
 
 internal fun parseMangaDetails(document: Document): SManga {
@@ -544,24 +727,68 @@ internal fun parseMangaDetails(document: Document): SManga {
     )
 }
 
-internal fun parseChapters(document: Document): List<SChapter> {
+internal fun parseChapters(
+    document: Document,
+    jsEvaluator: JsEvaluator = defaultQuickJsEvaluator,
+): List<SChapter> {
+    if (document.isCloudflareWafBlock()) throw IOException(CLOUDFLARE_WAF_BLOCKED)
+    if (document.isSiteRestricted()) throw IOException(SITE_RESTRICTED)
+    if (document.isCloudflareChallenge()) throw IOException(CLOUDFLARE_BLOCKED)
+
     val mangaUrl = document.location().toHttpUrlOrNull()
         ?: document.baseUri().toHttpUrlOrNull()
         ?: return emptyList()
     val mangaPath = mangaUrl.encodedPath
     val scan = document.property("SCAN")?.trim()?.takeIf { it.isNotEmpty() }
-    val currentRows = document.select("a.xyaoi-chapter-row")
-    val rows = currentRows.ifEmpty {
-        document.select("li > a[href], .wp-manga-chapter a[href], .chapter-item a[href], a.xyaoi-chap-link[href]")
+
+    // Tiered exclusive selection: NEVER mix sort/control links inside `.xyaoi-chapters-wrapper`
+    // with real chapter rows (fixes "Inverter Ordem" overriding "Capítulo 16" in Ballerino).
+    val tier1 = document.select("a.xyaoi-chapter-row")
+    val tier2 = if (tier1.isEmpty()) {
+        document.select(
+            ".wp-manga-chapter a, .chapter-item a, a.xyaoi-chap-link, [class*=chapter-list] a, [id*=chapter] a, [data-chapter] a, .xyaoi-chapters-wrapper li a",
+        ).filterNot { it.isUiControlElement() }
+    } else {
+        emptyList()
     }
-    val key = chapterAttributeKey(document)
+    val explicitRows = tier1.ifEmpty { tier2 }
+    val rows = explicitRows.ifEmpty {
+        val directLinks = document.select("a[href]")
+            .filter { chapterSlugFromHref(it, mangaUrl, mangaPath) != null && !it.isUiControlElement() }
+        val listContainers = directLinks.mapNotNull { it.parent()?.parent() }.toSet()
+        val siblingDataLinks = listContainers.flatMap { container ->
+            container.select("a[href]").filter { link ->
+                !link.isUiControlElement() &&
+                    link.attributes().any { attr -> attr.key.startsWith("data-", ignoreCase = true) && attr.value.isNotBlank() }
+            }
+        }
+        (directLinks + siblingDataLinks).distinct()
+    }
+
+    val keys = chapterAttributeKeys(document, rows)
+    val cbcParams = extractChainedXorParams(document)
+    val allElements by lazy { document.getAllElements() }
+    val qjsDecoded by lazy { decodeChapterLinksQuickJs(document, jsEvaluator) }
+
     val chapters = rows.mapNotNull { row ->
-        val decodedItem = decodeChapterItem(row, key)
+        val decodedItem = decodeChapterItem(row, keys, cbcParams)
+        val qjsEntry = if (decodedItem == null && chapterSlugFromHref(row, mangaUrl, mangaPath) == null) {
+            val rowIdx = allElements.indexOf(row)
+            val parentIdx = row.parent()?.let { allElements.indexOf(it) } ?: -1
+            qjsDecoded[rowIdx] ?: qjsDecoded[parentIdx]
+        } else {
+            null
+        }
         val slug = chapterSlugFromHref(row, mangaUrl, mangaPath)
             ?: decodedItem?.second?.takeIf { it.isNotBlank() }
-            ?: chapterSlugFromAttributes(row, key, mangaUrl, mangaPath)
+            ?: chapterSlugFromAttributes(row, keys, cbcParams, mangaUrl, mangaPath)
+            ?: qjsEntry?.first?.let { chapterSlugFromUrl(it, mangaUrl, mangaPath) }
+            ?: qjsEntry?.second?.takeIf { it.isNotBlank() }
             ?: return@mapNotNull null
-        val name = chapterName(row) ?: decodedItem?.third?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val name = chapterName(row)?.takeUnless(::isUiControlChapterLabel)
+            ?: decodedItem?.third?.takeIf { it.isNotBlank() }?.takeUnless(::isUiControlChapterLabel)
+            ?: qjsEntry?.third?.takeIf { it.isNotBlank() }?.takeUnless(::isUiControlChapterLabel)
+            ?: return@mapNotNull null
         SChapter(
             url = slug,
             name = name,
@@ -572,17 +799,31 @@ internal fun parseChapters(document: Document): List<SChapter> {
             memo = buildJsonObject { put("mangaPath", mangaPath) },
         )
     }.distinctBy { it.url }
-    if (rows.isNotEmpty() && chapters.isEmpty()) {
-        throw IOException("Não foi possível ler a lista de capítulos, atualize a extensão")
+
+    if (explicitRows.isNotEmpty() && chapters.isEmpty()) {
+        throw IOException("Não foi possível ler a lista de capítulos do site (${explicitRows.size} linhas encontradas)")
     }
     return chapters
 }
 
-private fun chapterAttributeKey(document: Document): String? {
-    val wrapper = document.selectFirst(".xyaoi-chapters-wrapper") ?: return null
-    val attrs = wrapper.attributes().map { it.key to it.value }
-    return attrs.firstOrNull { (name, value) -> name.startsWith("data-") && value.isNotBlank() && !isHexString(value) }?.second
-        ?: attrs.firstOrNull { (name, _) -> name.startsWith("data-") }?.second
+private fun chapterAttributeKeys(document: Document, rows: List<Element>): List<String> {
+    val keys = LinkedHashSet<String>()
+    val containers = buildList {
+        document.select(".xyaoi-chapters-wrapper, [class*=chapter]").forEach(::add)
+        rows.firstOrNull()?.parents()?.take(4)?.forEach(::add)
+    }
+    for (el in containers) {
+        for (attr in el.attributes()) {
+            if (attr.key.startsWith("data-", ignoreCase = true) &&
+                attr.value.isNotBlank() &&
+                !isHexString(attr.value) &&
+                attr.value.length in 6..128
+            ) {
+                keys += attr.value.trim()
+            }
+        }
+    }
+    return keys.toList()
 }
 
 private fun chapterSlugFromHref(row: Element, mangaUrl: HttpUrl, mangaPath: String): String? {
@@ -590,30 +831,42 @@ private fun chapterSlugFromHref(row: Element, mangaUrl: HttpUrl, mangaPath: Stri
     return chapterSlugFromUrl(href, mangaUrl, mangaPath)
 }
 
-private fun chapterSlugFromAttributes(row: Element, key: String?, mangaUrl: HttpUrl, mangaPath: String): String? {
+private fun chapterSlugFromAttributes(
+    row: Element,
+    keys: List<String>,
+    cbcParams: List<Pair<Int, Int>>,
+    mangaUrl: HttpUrl,
+    mangaPath: String,
+): String? {
     for (attribute in row.attributes()) {
         val value = attribute.value.trim()
         if (value.isEmpty()) continue
         val candidates = buildList {
             if (value.startsWith("/") || value.startsWith("http://", true) || value.startsWith("https://", true)) add(value)
-            if (key != null && (isHexString(value) || attribute.key.startsWith("data-"))) {
-                decodeXorHex(value, key, 13)?.let(::add)
+            if (isHexString(value) && keys.isNotEmpty()) {
+                decodeChapterHexCandidate(value, keys, cbcParams)?.let(::add)
             }
             decodeReversedBase64(value)?.let(::add)
         }
-        candidates.firstNotNullOfOrNull { chapterSlugFromUrl(it, mangaUrl, mangaPath)?.let { slug -> slug } }?.let { return it }
+        candidates.firstNotNullOfOrNull { chapterSlugFromUrl(it, mangaUrl, mangaPath) }?.let { return it }
     }
     return null
 }
 
-private fun decodeChapterItem(row: Element, key: String?): Triple<String?, String?, String?>? {
+private fun decodeChapterItem(
+    row: Element,
+    keys: List<String>,
+    cbcParams: List<Pair<Int, Int>>,
+): Triple<String?, String?, String?>? {
+    if (keys.isEmpty()) return null
     val parent = row.parent()
-    val elements = listOfNotNull(parent) + parent?.select("li[data-p_], li[data-]").orEmpty()
+    val elements = listOfNotNull(parent, row)
     for (element in elements) {
         for (attribute in element.attributes()) {
+            if (!attribute.key.startsWith("data-", ignoreCase = true)) continue
             val value = attribute.value.trim()
-            if (key == null || !isHexString(value)) continue
-            val decoded = decodeXorHex(value, key, 13) ?: continue
+            if (!isHexString(value) || value.length < 16) continue
+            val decoded = decodeChapterHexCandidate(value, keys, cbcParams) ?: continue
             val json = parseJsonOrNull(decoded) as? JsonArray ?: continue
             val values = json.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
             if (values.size >= 3) return Triple(values[0], values[1], values[2])
@@ -632,16 +885,58 @@ private fun chapterSlugFromUrl(value: String, mangaUrl: HttpUrl, mangaPath: Stri
     return slug
 }
 
+private fun Element.isUiControlElement(): Boolean {
+    if (attrOrNull("role")?.equals("button", ignoreCase = true) == true) return true
+    val cls = className().lowercase()
+    if (UI_CONTROL_CLASS_KEYWORDS.any { it in cls }) return true
+    val txt = textOrNull()?.trim().orEmpty()
+    return txt.isNotEmpty() && isUiControlChapterLabel(txt)
+}
+
+internal fun isUiControlChapterLabel(text: String): Boolean {
+    val normalized = text.trim().lowercase()
+    if (normalized.isEmpty()) return true
+    // Always preserve labels that explicitly carry a chapter marker
+    if (CHAPTER_MARKER_REGEX.containsMatchIn(normalized)) return false
+    return UI_CONTROL_LABELS.any { normalized == it || normalized.contains(it) }
+}
+
+private val UI_CONTROL_CLASS_KEYWORDS = listOf("sort", "order", "filter", "toggle", "btn", "button")
+private val UI_CONTROL_LABELS = listOf(
+    "inverter ordem",
+    "ordem crescente",
+    "ordem decrescente",
+    "ordenar",
+    "filtrar",
+    "ler primeiro",
+    "ler último",
+    "ler ultimo",
+    "primeiro",
+    "último",
+    "ultimo",
+    "ver todos",
+    "carregar mais",
+    "buscar capítulo",
+    "buscar capitulo",
+    "marcar como lido",
+    "anterior",
+    "próximo",
+    "proximo",
+)
+private val CHAPTER_MARKER_REGEX = Regex("""\b(cap(?:[ií]tulo)?\.?\s*\d+|ch(?:apter)?\.?\s*\d+|ep(?:is[oó]dio)?\.?\s*\d+|extra|side|pr[oó]logo|especial)\b""")
+
 private fun chapterName(row: Element): String? {
     val spans = row.select("header > span").filterNot { span ->
         span.classNames().any { it.startsWith("xyaoi-chap-") } ||
             span.text().trim().equals("NOVO", true) ||
-            span.text().trim().equals("Lido", true)
+            span.text().trim().equals("Lido", true) ||
+            span.text().trim().contains("Parou aqui", true)
     }
     val fromSpans = spans.joinToString(" ") { it.text().trim() }.trim()
     if (fromSpans.isNotEmpty()) return fromSpans
     return row.selectFirst("header > *")?.textOrNull()?.trim()?.takeIf { it.isNotEmpty() }
         ?: row.attrOrNull("title")?.trim()?.takeIf { it.isNotEmpty() }
+        ?: row.textOrNull()?.trim()?.takeIf { it.isNotEmpty() }
 }
 
 internal fun parseChapterNumber(name: String?, slug: String?): Float {
@@ -738,7 +1033,6 @@ internal class TransientRetryInterceptor(
         var response = chain.proceed(request)
         if (request.method != "GET") return response
         while (attempt < maxRetries && response.code in RETRY_CODES && !chain.call().isCanceled()) {
-            // Leave Cloudflare challenges unhandled here so WebView challenge recovery handles them cleanly.
             if (response.isCloudflareChallengeResponse()) break
             val waitMs = retryDelayMs(response, attempt)
             response.close()
@@ -768,6 +1062,151 @@ internal class TransientRetryInterceptor(
     }
 }
 
+internal class ImageRecoveryInterceptor(
+    private val baseUrl: () -> String,
+    private val cache: ChapterRuntimeCache,
+    private val refreshClearance: () -> Unit,
+    private val renewGate: (Interceptor.Chain, XXXYaoi.ReaderChapter) -> Unit,
+    private val healViaWebView: (String) -> ReaderExtraction?,
+) : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val chapter = request.tag(XXXYaoi.ReaderChapter::class.java) ?: return chain.proceed(request)
+
+        // Stage 1: CF challenge check
+        var response = try {
+            chain.proceed(request)
+        } catch (e: IOException) {
+            if (!e.message.orEmpty().contains("Cloudflare", ignoreCase = true)) throw e
+            refreshClearance()
+            chain.proceed(request)
+        }
+        if (response.header("cf-mitigated")?.equals("challenge", ignoreCase = true) == true) {
+            response.close()
+            refreshClearance()
+            response = chain.proceed(request)
+        }
+        if (response.header("cf-mitigated")?.equals("challenge", ignoreCase = true) == true) {
+            response.close()
+            throw IOException(CLOUDFLARE_BLOCKED)
+        }
+        if (!needsRecovery(response)) return response
+
+        val firstCode = response.code
+        response.close()
+        // Reactive cache invalidation when cached headers/gate fail mid-session
+        val requestCustomHeaders = request.headers.toMultimap()
+            .filterKeys { it.startsWith("X-", ignoreCase = true) && !it.equals("X-Requested-With", ignoreCase = true) }
+            .mapValues { it.value.firstOrNull().orEmpty() }
+        cache.invalidate(chapter.url, requestCustomHeaders)
+
+        // Stage 2: Renew dynamic Turnstile gate (1x)
+        if (chapter.siteKey.isNotBlank()) {
+            SafeLog.d("image: HTTP $firstCode on ${request.url.encodedPath}; invalidated cache & renewing gate ${chapter.gate.endpoint}")
+            runCatching { renewGate(chain, chapter) }
+            response = chain.proceed(request)
+            if (response.header("cf-mitigated")?.equals("challenge", ignoreCase = true) == true) {
+                response.close()
+                throw IOException(CLOUDFLARE_BLOCKED)
+            }
+            if (!needsRecovery(response)) return response
+            response.close()
+        }
+
+        // Stage 3: Root Referer fallback (1x)
+        val rootRefererReq = request.newBuilder()
+            .header("Referer", "${origin(baseUrl())}/")
+            .build()
+        response = chain.proceed(rootRefererReq)
+        if (!needsRecovery(response)) return response
+        var lastCode = response.code
+        response.close()
+
+        // Stage 4: Layer 3 WebView self-heal (1x per chapter per cooldown) to relearn rotated X-* headers & gate
+        if (lastCode in RECOVERABLE_HTTP_CODES && cache.tryAcquireWebViewHeal(chapter.url)) {
+            SafeLog.w("image: HTTP $lastCode persisted; triggering Layer 3 WebView self-heal for chapter")
+            val healed = runCatching { healViaWebView(chapter.url) }.getOrNull()
+            if (healed != null) {
+                val healedMeta = ReaderImages(healed.siteKey, healed.headers, healed.gate)
+                cache.put(chapter.url, healedMeta)
+                val healedReq = rootRefererReq.newBuilder().apply {
+                    // Strip stale X-* headers before applying freshly learned ones
+                    requestCustomHeaders.keys.forEach { removeHeader(it) }
+                    healed.headers.forEach { (name, value) ->
+                        if (name.isNotBlank() && value.isNotBlank() && '\n' !in name && '\r' !in name && '\n' !in value && '\r' !in value) {
+                            header(name, value)
+                        }
+                    }
+                }.build()
+                response = chain.proceed(healedReq)
+                if (!needsRecovery(response)) return response
+                lastCode = response.code
+                response.close()
+            }
+        }
+
+        // Stage 5: Final one-shot CF clearance refresh if still 401/403
+        if (lastCode == 401 || lastCode == 403) {
+            runCatching { refreshClearance() }
+            response = chain.proceed(rootRefererReq)
+            if (!needsRecovery(response)) return response
+            val postCfCode = response.code
+            response.close()
+            SafeLog.w("image: failed after gate+referer+webview-heal+cf (HTTP $postCfCode)")
+            throw IOException("Falha ao carregar imagem (HTTP $postCfCode) após renovação do gate, Referer, auto-cura WebView e Cloudflare")
+        }
+
+        SafeLog.w("image: failed after gate+referer+webview-heal (HTTP $lastCode)")
+        throw IOException("Falha ao carregar imagem (HTTP $lastCode) após renovação do gate, Referer e auto-cura WebView")
+    }
+
+    private fun needsRecovery(response: Response): Boolean {
+        if (response.code in RECOVERABLE_HTTP_CODES) return true
+        if (!response.isSuccessful) return false
+        val contentType = response.header("Content-Type")?.lowercase().orEmpty()
+        return contentType.startsWith("text/") || "application/xhtml" in contentType || "application/json" in contentType
+    }
+
+    companion object {
+        private val RECOVERABLE_HTTP_CODES = setOf(401, 403, 410, 429)
+    }
+}
+
+internal fun hasValidImageMagicBytes(bytes: ByteArray): Boolean {
+    if (bytes.size < 12) return false
+    // JPEG: FF D8 FF
+    if (bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()) return true
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() && bytes[2] == 0x4E.toByte() &&
+        bytes[3] == 0x47.toByte() && bytes[4] == 0x0D.toByte() && bytes[5] == 0x0A.toByte() &&
+        bytes[6] == 0x1A.toByte() && bytes[7] == 0x0A.toByte()
+    ) {
+        return true
+    }
+    // GIF87a / GIF89a
+    if (bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte() &&
+        bytes[3] == '8'.code.toByte() && (bytes[4] == '7'.code.toByte() || bytes[4] == '9'.code.toByte()) &&
+        bytes[5] == 'a'.code.toByte()
+    ) {
+        return true
+    }
+    // WebP: RIFF....WEBP
+    if (bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte() &&
+        bytes[3] == 'F'.code.toByte() && bytes[8] == 'W'.code.toByte() && bytes[9] == 'E'.code.toByte() &&
+        bytes[10] == 'B'.code.toByte() && bytes[11] == 'P'.code.toByte()
+    ) {
+        return true
+    }
+    // AVIF/HEIF: ....ftyp(avif|avis|heic|mif1)
+    if (bytes[4] == 'f'.code.toByte() && bytes[5] == 't'.code.toByte() && bytes[6] == 'y'.code.toByte() && bytes[7] == 'p'.code.toByte()) {
+        val brand = String(bytes, 8, 4, Charsets.US_ASCII).lowercase()
+        if (brand == "avif" || brand == "avis" || brand == "heic" || brand == "mif1") return true
+    }
+    // BMP: BM
+    if (bytes[0] == 'B'.code.toByte() && bytes[1] == 'M'.code.toByte()) return true
+    return false
+}
+
 internal class ImageContentInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
@@ -775,9 +1214,24 @@ internal class ImageContentInterceptor : Interceptor {
         val expectsImage = request.header("Accept")?.contains("image/", ignoreCase = true) == true
         if (!expectsImage || !response.isSuccessful) return response
         val contentType = response.header("Content-Type")?.lowercase().orEmpty()
-        if (contentType.startsWith("text/") || contentType.startsWith("application/xhtml") || contentType.startsWith("application/json")) {
+        if (contentType.startsWith("text/") || contentType.startsWith("application/xhtml") ||
+            contentType.startsWith("application/json") || contentType.startsWith("application/xml")
+        ) {
             response.close()
             throw IOException("XXX Yaoi: resposta inesperada ($contentType) ao baixar imagem.")
+        }
+        // Validate magic bytes when Content-Type is missing or generic (application/octet-stream)
+        val isGenericType = contentType.isBlank() || contentType.startsWith("application/octet-stream")
+        if (isGenericType) {
+            val head = runCatching { response.peekBody(64).bytes() }.getOrDefault(ByteArray(0))
+            if (head.size < 64 && !hasValidImageMagicBytes(head)) {
+                response.close()
+                throw IOException("XXX Yaoi: payload de imagem inválido ou truncado (${head.size} bytes).")
+            }
+            if (!hasValidImageMagicBytes(head)) {
+                response.close()
+                throw IOException("XXX Yaoi: assinatura binária não corresponde a uma imagem válida.")
+            }
         }
         return response
     }
@@ -796,7 +1250,9 @@ private fun totalPages(document: Document): Int {
     return document.select("button[data-page]").mapNotNull { it.attrOrNull("data-page")?.toIntOrNull() }.maxOrNull()?.takeIf { it > 0 } ?: 1
 }
 
-private fun hasLibraryMarkup(document: Document): Boolean = document.selectFirst("#xyaoi-cards-container, .xyaoi-grid-wrapper, .xyaoi-filter-box, .xyaoi-cards-grid") != null
+private fun hasLibraryMarkup(document: Document): Boolean = document.selectFirst(
+    "#xyaoi-cards-container, .xyaoi-grid-wrapper, .xyaoi-filter-box, .xyaoi-cards-grid",
+) != null || document.select("a[href]").any { it.seriesPath() != null }
 
 internal fun LibraryConfig.checksum(page: Int, search: String, status: String, genre: String): Int = page * pageFactor +
     search.codePointCount(0, search.length) * searchFactor +

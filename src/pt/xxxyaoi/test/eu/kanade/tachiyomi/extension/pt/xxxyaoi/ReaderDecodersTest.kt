@@ -75,7 +75,8 @@ class ReaderDecodersTest {
 
     @Test fun detectsCloudflareChallengePagesAndBodies() {
         assertTrue(Jsoup.parse("<title>Just a moment...</title>").isCloudflareChallenge())
-        assertTrue(Jsoup.parse("<title>Attention Required! | Cloudflare</title>").isCloudflareChallenge())
+        assertTrue(Jsoup.parse("<title>Attention Required! | Cloudflare</title>").isCloudflareWafBlock())
+        assertFalse(Jsoup.parse("<title>Attention Required! | Cloudflare</title>").isCloudflareChallenge())
         assertTrue(Jsoup.parse("""<script>window._cf_chl_opt={cvId:"3"};</script>""").isCloudflareChallenge())
         assertFalse(Jsoup.parse("<title>Love Me Like You Owe Me - XXX Yaoi</title>").isCloudflareChallenge())
         assertTrue(isCloudflareChallengeBody("<title>Just a moment...</title>window._cf_chl_opt={};challenge-platform"))
@@ -95,7 +96,7 @@ class ReaderDecodersTest {
         )
         val result = decodeReaderPages(document, "https://3xyaoi.com")
         assertNotNull(result)
-        assertEquals("html", result!!.format)
+        assertEquals("html-fallback", result!!.format)
         assertEquals(listOf("https://3xyaoi.com/wp-content/uploads/WP-manga/data/1.jpg"), result.urls)
     }
 
