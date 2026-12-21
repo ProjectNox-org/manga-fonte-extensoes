@@ -346,7 +346,7 @@ class TestPulseGuard(unittest.TestCase):
         # YAML 1.1 loads top-level `on` as boolean True
         triggers = wf.get("on") or wf.get(True) or {}
         schedules = [item.get("cron") for item in triggers.get("schedule", [])]
-        self.assertIn("2,7,12,17,22,27,32,37,42,47,52,57 * * * *", schedules)
+        self.assertIn("11 * * * *", schedules)
         jobs = wf.get("jobs", {})
         self.assertIn("check", jobs)
         self.assertIn("sync", jobs)
