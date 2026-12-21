@@ -38,6 +38,10 @@ internal class ChapterRuntimeCache(
 
     private val entries = ConcurrentHashMap<String, Entry>()
     private val healAttempts = ConcurrentHashMap<String, Long>()
+    private val healLock = Any()
+
+    @Volatile
+    private var lastOriginHealAt = 0L
 
     @Volatile
     private var lastOriginGate: Pair<Long, GateConfig>? = null
@@ -79,19 +83,20 @@ internal class ChapterRuntimeCache(
         }
     }
 
-    /** Allows at most one Layer 3 WebView self-heal per chapter within [cooldownMs]. */
-    fun tryAcquireWebViewHeal(chapterUrl: String, cooldownMs: Long = 60_000L): Boolean {
+    /** Allows at most one Layer 3 WebView self-heal per chapter ([cooldownMs]) and per origin ([originCooldownMs]). */
+    fun tryAcquireWebViewHeal(
+        chapterUrl: String,
+        cooldownMs: Long = 60_000L,
+        originCooldownMs: Long = 30_000L,
+    ): Boolean = synchronized(healLock) {
         val now = clock()
+        if (lastOriginHealAt > 0L && now - lastOriginHealAt < originCooldownMs) return false
         val key = normalizeKey(chapterUrl)
-        while (true) {
-            val prev = healAttempts[key]
-            if (prev != null && now - prev < cooldownMs) return false
-            if (prev == null) {
-                if (healAttempts.putIfAbsent(key, now) == null) return true
-            } else {
-                if (healAttempts.replace(key, prev, now)) return true
-            }
-        }
+        val prev = healAttempts[key]
+        if (prev != null && now - prev < cooldownMs) return false
+        healAttempts[key] = now
+        lastOriginHealAt = now
+        true
     }
 
     fun getFallbackHeaders(): Map<String, String> {
@@ -127,17 +132,22 @@ internal class WebViewReaderFallback(
     private val userAgent: () -> String?,
     private val cleanClient: () -> OkHttpClient,
     private val cache: ChapterRuntimeCache,
+    private val circuitBreaker: OriginCircuitBreaker = OriginCircuitBreaker(),
 ) {
     suspend fun extractPages(
         chapterUrl: String,
         timeout: Duration = 60.seconds,
     ): ReaderExtraction? {
+        circuitBreaker.checkOpen()
         val siteOrigin = origin(baseUrl())
         val siteHost = baseUrl().toHttpUrlOrNull()?.host ?: return null
         val capturedImageUrls = CopyOnWriteArrayList<String>()
         val capturedHeaders = ConcurrentHashMap<String, String>()
         val capturedPosts = CopyOnWriteArrayList<String>()
         val stubPng = STUB_PNG_32X32
+        val capKey = "_" + List(12) { ('a'..'z').random() }.joinToString("")
+        val captureScript = buildCaptureHookScript(capKey)
+        val pollScript = buildReaderPollScript(capKey)
 
         return try {
             runWebView<ReaderExtraction?>(timeout = timeout) {
@@ -145,11 +155,8 @@ internal class WebViewReaderFallback(
                 cleanUa?.let { this.userAgent = it }
 
                 val headerSupported = originMatchedHeaderSupported
-                if (headerSupported) {
-                    setOriginMatchedHeader("X-Requested-With", CloudflareClearance.SAFE_XRW_VALUE, setOf(siteOrigin))
-                }
 
-                injectAtDocumentStart(CAPTURE_HOOK_SCRIPT, setOf(siteOrigin))
+                injectAtDocumentStart(captureScript, setOf(siteOrigin))
 
                 interceptRequest { request ->
                     val urlStr = request.url.toString()
@@ -157,7 +164,10 @@ internal class WebViewReaderFallback(
                     val path = request.url.path.orEmpty()
 
                     if (request.method == "POST" && reqHost.equals(siteHost, ignoreCase = true)) {
-                        if (!path.endsWith(".php", ignoreCase = true) && !urlStr.contains("hit.php", true)) {
+                        if (!path.contains("/cdn-cgi/", ignoreCase = true) &&
+                            !path.endsWith(".php", ignoreCase = true) &&
+                            !urlStr.contains("hit.php", true)
+                        ) {
                             capturedPosts += urlStr
                         }
                         return@interceptRequest null
@@ -189,8 +199,10 @@ internal class WebViewReaderFallback(
                         }
                     }
 
-                    if (!headerSupported && request.method == "GET" && reqHost.equals(siteHost, ignoreCase = true)) {
-                        return@interceptRequest proxyRequest(request, cleanClient())
+                    if (request.method == "GET" && reqHost.equals(siteHost, ignoreCase = true)) {
+                        return@interceptRequest proxyRequest(request, cleanClient()) {
+                            removeHeader("X-Requested-With")
+                        }
                     }
                     null
                 }
@@ -205,22 +217,26 @@ internal class WebViewReaderFallback(
                 var kicked = false
 
                 poll(750.milliseconds) {
-                    evaluateJs(READER_POLL_SCRIPT) { raw ->
+                    evaluateJs(pollScript) { raw ->
                         val info = parseJsonOrNull(raw) as? JsonObject ?: return@evaluateJs
+                        val permanentBan = (info["permanentBan"] as? JsonPrimitive)?.booleanOrNull == true
                         val wafBlocked = (info["wafBlocked"] as? JsonPrimitive)?.booleanOrNull == true
                         val siteRestricted = (info["siteRestricted"] as? JsonPrimitive)?.booleanOrNull == true
                         val challenge = (info["challenge"] as? JsonPrimitive)?.booleanOrNull == true
                         val ready = (info["ready"] as? JsonPrimitive)?.contentOrNull == "complete"
 
+                        if (permanentBan) {
+                            reject(circuitBreaker.tripPermanentBan())
+                            return@evaluateJs
+                        }
+
                         if (wafBlocked || siteRestricted) {
-                            val msg = if (!headerSupported) {
-                                WEBVIEW_UPDATE_REQUIRED
-                            } else if (wafBlocked) {
-                                CLOUDFLARE_WAF_BLOCKED
+                            val tripped = if (wafBlocked) {
+                                circuitBreaker.tripWafBlock()
                             } else {
-                                SITE_RESTRICTED
+                                circuitBreaker.tripSiteRestricted()
                             }
-                            reject(IOException(msg))
+                            reject(if (!headerSupported) IOException(WEBVIEW_UPDATE_REQUIRED) else tripped)
                             return@evaluateJs
                         }
 
@@ -268,8 +284,10 @@ internal class WebViewReaderFallback(
                         }
 
                         val siteKey = (info["siteKey"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-                        val gateEndpoint = (info["gateEndpoint"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.startsWith("/") }
-                            ?: capturedPosts.firstOrNull()?.toHttpUrlOrNull()?.encodedPath?.takeIf { !it.endsWith(".php", true) }
+                        val gateEndpoint = (info["gateEndpoint"] as? JsonPrimitive)?.contentOrNull
+                            ?.takeIf { it.startsWith("/") && !it.contains("/cdn-cgi/", ignoreCase = true) }
+                            ?: capturedPosts.firstOrNull()?.toHttpUrlOrNull()?.encodedPath
+                                ?.takeIf { !it.endsWith(".php", true) && !it.contains("/cdn-cgi/", ignoreCase = true) }
                             ?: GateConfig.DEFAULT_ENDPOINT
                         val tokenField = (info["tokenField"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
                             ?: GateConfig.DEFAULT_TOKEN_FIELD
@@ -286,8 +304,9 @@ internal class WebViewReaderFallback(
 
                         val readyElapsed = readySince?.elapsedNow() ?: Duration.ZERO
                         val netStabilized = netUrls.isNotEmpty() && ready && lastChangeAt.elapsedNow() >= 3000.milliseconds
+                        val hasRealDomPages = scopedDomUrls.any { it.contains(IMAGE_PATH, ignoreCase = true) } || scopedDomUrls.size >= 2
                         val domStabilized = netUrls.isEmpty() &&
-                            scopedDomUrls.isNotEmpty() &&
+                            hasRealDomPages &&
                             ready &&
                             readyElapsed >= 15.seconds &&
                             lastChangeAt.elapsedNow() >= 2500.milliseconds
@@ -335,22 +354,20 @@ internal class WebViewReaderFallback(
 
     /** Optional Layer 3 fallback for series pages when static/QuickJS chapter decoders fail. */
     suspend fun extractRenderedHtml(url: String): String? {
-        val siteOrigin = origin(baseUrl())
+        circuitBreaker.checkOpen()
         val siteHost = baseUrl().toHttpUrlOrNull()?.host ?: return null
         return try {
             runWebView<String?>(timeout = 35.seconds) {
                 val cleanUa = sanitizeBrowserUserAgent(this@WebViewReaderFallback.userAgent(), this.userAgent)
                 cleanUa?.let { this.userAgent = it }
                 val headerSupported = originMatchedHeaderSupported
-                if (headerSupported) {
-                    setOriginMatchedHeader("X-Requested-With", CloudflareClearance.SAFE_XRW_VALUE, setOf(siteOrigin))
-                } else {
-                    interceptRequest { request ->
-                        if (request.method == "GET" && request.url.host.equals(siteHost, ignoreCase = true)) {
-                            proxyRequest(request, cleanClient())
-                        } else {
-                            null
+                interceptRequest { request ->
+                    if (request.method == "GET" && request.url.host.equals(siteHost, ignoreCase = true)) {
+                        proxyRequest(request, cleanClient()) {
+                            removeHeader("X-Requested-With")
                         }
+                    } else {
+                        null
                     }
                 }
                 var waited: TimeMark? = null
@@ -358,9 +375,25 @@ internal class WebViewReaderFallback(
                     evaluateJs(SERIES_HTML_POLL_SCRIPT) { raw ->
                         val info = parseJsonOrNull(raw) as? JsonObject ?: return@evaluateJs
                         val ready = (info["ready"] as? JsonPrimitive)?.contentOrNull == "complete"
+                        val permanentBan = (info["permanentBan"] as? JsonPrimitive)?.booleanOrNull == true
+                        val wafBlocked = (info["wafBlocked"] as? JsonPrimitive)?.booleanOrNull == true
+                        val siteRestricted = (info["siteRestricted"] as? JsonPrimitive)?.booleanOrNull == true
                         val challenge = (info["challenge"] as? JsonPrimitive)?.booleanOrNull == true
                         val hydrated = (info["hydrated"] as? JsonPrimitive)?.booleanOrNull == true
                         val html = (info["html"] as? JsonPrimitive)?.contentOrNull
+                        if (permanentBan) {
+                            reject(circuitBreaker.tripPermanentBan())
+                            return@evaluateJs
+                        }
+                        if (wafBlocked || siteRestricted) {
+                            val tripped = if (wafBlocked) {
+                                circuitBreaker.tripWafBlock()
+                            } else {
+                                circuitBreaker.tripSiteRestricted()
+                            }
+                            reject(if (!headerSupported) IOException(WEBVIEW_UPDATE_REQUIRED) else tripped)
+                            return@evaluateJs
+                        }
                         if (challenge || !ready) return@evaluateJs
                         if (hydrated && !html.isNullOrBlank()) {
                             resolve(html)
@@ -373,6 +406,8 @@ internal class WebViewReaderFallback(
                 loadUrl(url)
             }
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
             throw e
         } catch (e: Throwable) {
             SafeLog.w("webview-series-fallback: failed (${e.javaClass.simpleName})")
@@ -446,10 +481,10 @@ internal class WebViewReaderFallback(
             return out.toByteArray()
         }
 
-        private val CAPTURE_HOOK_SCRIPT = """
+        private fun buildCaptureHookScript(capKey: String): String = """
             (() => {
-                if (window.__noxCap) return;
-                const cap = window.__noxCap = {
+                if (Object.prototype.hasOwnProperty.call(window, '$capKey')) return;
+                const cap = {
                     netUrls: [],
                     domObserved: [],
                     blobs: [],
@@ -460,6 +495,13 @@ internal class WebViewReaderFallback(
                     fallbackField: '',
                     shadows: []
                 };
+                Object.defineProperty(window, '$capKey', {
+                    value: cap,
+                    configurable: true,
+                    writable: false,
+                    enumerable: false
+                });
+                const hookedObjects = new WeakSet();
                 const pushUrl = (list, u) => {
                     if (typeof u === 'string' && u.length > 0 && /^https?:\/\//i.test(u) && !list.includes(u)) {
                         list.push(u);
@@ -468,6 +510,7 @@ internal class WebViewReaderFallback(
                 const isImageNetUrl = (u) => {
                     if (typeof u !== 'string' || !/^https?:\/\//i.test(u)) return false;
                     if (/cdn\.jsdelivr\.net|challenges\.cloudflare\.com/i.test(u)) return false;
+                    if (/temos[-_]?vagas|\/vagas|banner|\/logo|wp-content\/themes|avatar|\/icons?\//i.test(u)) return false;
                     if (/\.(css|js|php|json|html?|svg)(\?|$)/i.test(u)) return false;
                     return /\/wp-manga\/data\//i.test(u) || /\.(jpe?g|png|webp|avif|gif|bmp)(\?|$)/i.test(u);
                 };
@@ -548,7 +591,7 @@ internal class WebViewReaderFallback(
                                 try {
                                     const b = JSON.parse(init.body);
                                     const keys = Object.keys(b);
-                                    if (keys.length >= 1 && !/\.php/i.test(url)) {
+                                    if (keys.length >= 1 && !/\.php/i.test(url) && !/\/cdn-cgi\//i.test(url)) {
                                         cap.gateEndpoint = url.replace(/^https?:\/\/[^/]+/, '');
                                         keys.forEach((k) => {
                                             if (b[k] === 1 || b[k] === true) cap.fallbackField = k;
@@ -578,9 +621,8 @@ internal class WebViewReaderFallback(
                 const origOpen = XMLHttpRequest.prototype.open;
                 const origSetHdr = XMLHttpRequest.prototype.setRequestHeader;
                 XMLHttpRequest.prototype.open = function(method, url) {
-                    this.__noxUrl = url;
-                    this.__noxMethod = String(method || 'GET').toUpperCase();
-                    if (this.__noxMethod === 'GET' && typeof url === 'string' && !/^data:|^blob:/i.test(url) && isImageNetUrl(url)) {
+                    const reqMethod = String(method || 'GET').toUpperCase();
+                    if (reqMethod === 'GET' && typeof url === 'string' && !/^data:|^blob:/i.test(url) && isImageNetUrl(url)) {
                         pushUrl(cap.netUrls, url);
                     }
                     return origOpen.apply(this, arguments);
@@ -595,8 +637,8 @@ internal class WebViewReaderFallback(
                     get() { return _ts; },
                     set(v) {
                         _ts = v;
-                        if (v && typeof v.render === 'function' && !v.__noxHooked) {
-                            v.__noxHooked = true;
+                        if (v && typeof v.render === 'function' && !hookedObjects.has(v)) {
+                            hookedObjects.add(v);
                             const origRender = v.render.bind(v);
                             v.render = function(el, opts) {
                                 if (opts && opts.sitekey) cap.siteKey = String(opts.sitekey);
@@ -620,19 +662,27 @@ internal class WebViewReaderFallback(
             })()
         """.trimIndent()
 
-        private val READER_POLL_SCRIPT = """
+        private fun buildReaderPollScript(capKey: String): String = """
             (() => {
-                const cap = window.__noxCap || { netUrls: [], domObserved: [], blobs: [], headers: {}, siteKey: '', shadows: [] };
+                const cap = window['$capKey'] || { netUrls: [], domObserved: [], blobs: [], headers: {}, siteKey: '', shadows: [] };
                 const t = document.title || '';
                 const text = document.body ? (document.body.innerText || '') : '';
                 const html = document.documentElement ? document.documentElement.outerHTML : '';
-                const wafBlocked = /Attention Required/i.test(t) ||
+                const lower = (text + '\n' + html).toLowerCase();
+                const permanentBan = lower.includes('acesso permanentemente banido') ||
+                    lower.includes('sistema antifraude') ||
+                    lower.includes('permanentemente na lista de bloqueio');
+                const wafBlocked = !permanentBan && (
+                    /Attention Required/i.test(t) ||
                     /Sorry,\s*you have been blocked/i.test(text) ||
-                    /You are unable to access/i.test(text);
-                const siteRestricted = text.includes('Acesso Restrito') ||
+                    /You are unable to access/i.test(text)
+                );
+                const siteRestricted = !permanentBan && (
+                    text.includes('Acesso Restrito') ||
                     text.includes('Conexão barrada') ||
-                    html.includes('PROTEÇÃO 3X YAOI');
-                const challenge = !wafBlocked && (
+                    html.includes('PROTEÇÃO 3X YAOI')
+                );
+                const challenge = !permanentBan && !wafBlocked && (
                     /Just a moment|Um momento/i.test(t) ||
                     html.includes('_cf_chl_opt') ||
                     !!document.querySelector('#challenge-form, #cf-challenge-running, .cf-browser-verification')
@@ -640,6 +690,7 @@ internal class WebViewReaderFallback(
                 const isImageNetUrl = (u) => {
                     if (typeof u !== 'string' || !/^https?:\/\//i.test(u)) return false;
                     if (/cdn\.jsdelivr\.net|challenges\.cloudflare\.com/i.test(u)) return false;
+                    if (/temos[-_]?vagas|\/vagas|banner|\/logo|wp-content\/themes|avatar|\/icons?\//i.test(u)) return false;
                     if (/\.(css|js|php|json|html?|svg)(\?|$)/i.test(u)) return false;
                     return /\/wp-manga\/data\//i.test(u) || /\.(jpe?g|png|webp|avif|gif|bmp)(\?|$)/i.test(u);
                 };
@@ -667,6 +718,7 @@ internal class WebViewReaderFallback(
                 (cap.shadows || []).forEach((sr) => scanRoot(sr, true));
                 return {
                     ready: document.readyState,
+                    permanentBan,
                     wafBlocked,
                     siteRestricted,
                     challenge,
@@ -685,10 +737,27 @@ internal class WebViewReaderFallback(
         private val SERIES_HTML_POLL_SCRIPT = """
             (() => {
                 const t = document.title || '';
+                const text = document.body ? (document.body.innerText || '') : '';
                 const html = document.documentElement ? document.documentElement.outerHTML : '';
-                const challenge = /Just a moment|Um momento/i.test(t) ||
+                const lower = (text + '\n' + html).toLowerCase();
+                const permanentBan = lower.includes('acesso permanentemente banido') ||
+                    lower.includes('sistema antifraude') ||
+                    lower.includes('permanentemente na lista de bloqueio');
+                const wafBlocked = !permanentBan && (
+                    /Attention Required/i.test(t) ||
+                    /Sorry,\s*you have been blocked/i.test(text) ||
+                    /You are unable to access/i.test(text)
+                );
+                const siteRestricted = !permanentBan && (
+                    text.includes('Acesso Restrito') ||
+                    text.includes('Conexão barrada') ||
+                    html.includes('PROTEÇÃO 3X YAOI')
+                );
+                const challenge = !permanentBan && !wafBlocked && (
+                    /Just a moment|Um momento/i.test(t) ||
                     html.includes('_cf_chl_opt') ||
-                    !!document.querySelector('#challenge-form, #cf-challenge-running');
+                    !!document.querySelector('#challenge-form, #cf-challenge-running')
+                );
                 const links = [...document.querySelectorAll('a.xyaoi-chapter-row')];
                 const hydrated = links.some((a) => {
                     const h = a.getAttribute('href') || '';
@@ -696,9 +765,12 @@ internal class WebViewReaderFallback(
                 });
                 return {
                     ready: document.readyState,
+                    permanentBan,
+                    wafBlocked,
+                    siteRestricted,
                     challenge,
                     hydrated,
-                    html: (document.readyState === 'complete' && !challenge) ? html : ''
+                    html: (document.readyState === 'complete' && !challenge && !permanentBan && !wafBlocked && !siteRestricted) ? html : ''
                 };
             })()
         """.trimIndent()

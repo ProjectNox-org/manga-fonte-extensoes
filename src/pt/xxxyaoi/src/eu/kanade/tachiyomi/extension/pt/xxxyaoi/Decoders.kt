@@ -27,6 +27,10 @@ internal const val LIBRARY_CHANGED = "Não foi possível ler a biblioteca do sit
 internal const val CHAPTER_UNAVAILABLE = "Capítulo indisponível ou não encontrado no site"
 internal const val VIDEO_CHAPTER = "Este capítulo usa um player de vídeo e não possui páginas de imagem"
 internal const val CLOUDFLARE_BLOCKED = "Bloqueado pelo Cloudflare; abra a fonte no WebView para concluir a verificação"
+internal const val SITE_PERMANENT_BAN =
+    "O site XXX Yaoi (3xyaoi.com) bloqueou permanentemente esta conexão/IP (Sistema Antifraude). Não insista em novas tentativas nesta rede."
+internal const val RATE_LIMITED =
+    "O site limitou temporariamente as requisições (HTTP 429). Aguarde alguns instantes antes de tentar novamente"
 internal const val PAGES_NOT_LOADED = "As páginas do capítulo não carregaram, tente novamente"
 internal const val IMAGE_PATH = "/WP-manga/data/"
 
@@ -213,9 +217,17 @@ internal fun extractExternalScriptCandidates(document: Document, baseUrl: String
     return results.toList()
 }
 
-/** Extracts `(multiplier, iv)` parameter pairs from chained XOR-CBC snippets in inline scripts. */
-internal fun extractChainedXorParams(document: Document): List<Pair<Int, Int>> {
-    val params = LinkedHashSet<Pair<Int, Int>>()
+/** Parameters for chained XOR-CBC decoding extracted dynamically from inline scripts. */
+internal data class ChainedXorSpec(
+    val mul: Int,
+    val iv: Int,
+    val keyShift: Int = 0,
+    val pvXorIndex: Boolean = false,
+)
+
+/** Extracts `(multiplier, iv, keyShift, pvXorIndex)` specs from chained XOR-CBC snippets in inline scripts. */
+internal fun extractChainedXorSpecs(document: Document): List<ChainedXorSpec> {
+    val specs = LinkedHashSet<ChainedXorSpec>()
     val scripts = document.select("script:not([src]):not([type=application/ld+json])").map { it.data() }
     val pairNamed = Regex(
         """(?:var|let|const)\s+[\w$]*mul[\w$]*\s*=\s*(\d+)\s*;\s*(?:var|let|const)\s+[\w$]*iv[\w$]*\s*=\s*(\d+)""",
@@ -224,23 +236,36 @@ internal fun extractChainedXorParams(document: Document): List<Pair<Int, Int>> {
     val pairInline = Regex(
         """(?:var|let|const)\s+[\w$]+\s*=\s*(\d+)\s*;\s*(?:var|let|const)\s+[\w$]+\s*=\s*(\d+)\s*(?:&\s*255)?\s*;[\s\S]{0,280}?\^\s*pv""",
     )
+    val keyShiftRegex = Regex("""charCodeAt\(\s*\(\s*[\w$]+\s*\+\s*(\d+)\s*\)\s*%""")
+    val pvXorIdxRegex = Regex("""pv\s*=\s*\(\s*\(\s*[\w$]+\s*\^\s*\(\s*[\w$]+\s*&\s*255\s*\)\s*\)""")
     for (script in scripts) {
+        val detectedShift = keyShiftRegex.find(script)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val detectedPvXor = pvXorIdxRegex.containsMatchIn(script)
         pairNamed.findAll(script).forEach { m ->
             val mul = m.groupValues[1].toIntOrNull()
             val iv = m.groupValues[2].toIntOrNull()
-            if (mul != null && iv != null) params += (mul and 0xFF) to (iv and 0xFF)
+            if (mul != null && iv != null) {
+                specs += ChainedXorSpec(mul and 0xFF, iv and 0xFF, detectedShift, detectedPvXor)
+                specs += ChainedXorSpec(mul and 0xFF, iv and 0xFF, 0, false)
+            }
         }
         pairInline.findAll(script).forEach { m ->
             val mul = m.groupValues[1].toIntOrNull()
             val iv = m.groupValues[2].toIntOrNull()
-            if (mul != null && iv != null) params += (mul and 0xFF) to (iv and 0xFF)
+            if (mul != null && iv != null) {
+                specs += ChainedXorSpec(mul and 0xFF, iv and 0xFF, detectedShift, detectedPvXor)
+                specs += ChainedXorSpec(mul and 0xFF, iv and 0xFF, 0, false)
+            }
         }
     }
-    // Known historical defaults as fallbacks (2026-12-20 library & chapters)
-    params += 50 to 135
-    params += 41 to 160
-    return params.toList()
+    // Known historical defaults as fallbacks (2026-12-20 & 2026-12-21)
+    specs += ChainedXorSpec(47, 82, keyShift = 5, pvXorIndex = true)
+    specs += ChainedXorSpec(50, 135)
+    specs += ChainedXorSpec(41, 160)
+    return specs.toList()
 }
+
+internal fun extractChainedXorParams(document: Document): List<Pair<Int, Int>> = extractChainedXorSpecs(document).map { it.mul to it.iv }.distinct()
 
 // ---------------------------------------------------------------------------
 // Library config decoding (v3~, plain XOR-hex, chained XOR-CBC, QuickJS)
@@ -267,11 +292,11 @@ internal fun decodeLibraryConfig(
     val keys = dataAttributes.map { it.second }.distinct().filter { !isHexString(it) && it.length in 6..128 }
 
     // 2. Chained XOR-CBC (2026-12-20+ format, parameters extracted dynamically from inline JS)
-    val cbcParams = extractChainedXorParams(document)
+    val cbcSpecs = extractChainedXorSpecs(document)
     for ((_, value) in encoded) {
         for (key in keys) {
-            for ((mul, iv) in cbcParams) {
-                val decoded = decodeChainedXorHex(value, key, mul, iv) ?: continue
+            for (spec in cbcSpecs) {
+                val decoded = decodeChainedXorHex(value, key, spec.mul, spec.iv, spec.keyShift, spec.pvXorIndex) ?: continue
                 parseLibraryConfigArray(decoded, ajaxAction, ajaxEndpoint)?.let { return it }
             }
         }
@@ -386,7 +411,10 @@ private fun decodeLibraryConfigQuickJs(
 ): LibraryConfig? {
     val script = document.select("script:not([src]):not([type=application/ld+json])")
         .map { it.data() }
-        .firstOrNull { it.contains("cardsContainer") && it.contains("JSON.parse") }
+        .firstOrNull {
+            (it.contains("cardsContainer") || it.contains("xyaoi-cards-container")) &&
+                (it.contains("JSON.parse") || it.contains("decHex") || it.contains("TextDecoder"))
+        }
         ?: return null
     val harness = buildVirtualDomHarness(document) + """
         var cardsContainer = document.getElementById('xyaoi-cards-container');
@@ -417,13 +445,13 @@ private fun decodeLibraryConfigQuickJs(
 internal fun decodeChapterHexCandidate(
     hex: String,
     keys: List<String>,
-    cbcParams: List<Pair<Int, Int>>,
+    cbcSpecs: List<ChainedXorSpec>,
 ): String? {
     if (!isHexString(hex) || hex.length < 4 || keys.isEmpty()) return null
     for (key in keys) {
-        // 1. Chained XOR-CBC (2026-12-20+)
-        for ((mul, iv) in cbcParams) {
-            val decoded = decodeChainedXorHex(hex, key, mul, iv) ?: continue
+        // 1. Chained XOR-CBC (2026-12-20 & 2026-12-21+)
+        for (spec in cbcSpecs) {
+            val decoded = decodeChainedXorHex(hex, key, spec.mul, spec.iv, spec.keyShift, spec.pvXorIndex) ?: continue
             if (looksLikeChapterPayload(decoded)) return decoded
         }
         // 2. Plain XOR-hex (2026-12-19) with k=13 fast path and 0..255 auto-discovery
@@ -456,7 +484,10 @@ internal fun decodeChapterLinksQuickJs(
 ): Map<Int, Triple<String?, String?, String?>> {
     val script = document.select("script:not([src]):not([type=application/ld+json])")
         .map { it.data() }
-        .firstOrNull { it.contains("xyaoi-chapters-wrapper") && it.contains("setAttribute") }
+        .firstOrNull {
+            it.contains("xyaoi-chapters-wrapper") ||
+                (it.contains("querySelectorAll") && it.contains("getAttribute") && (it.contains("setAttribute") || it.contains(".href")))
+        }
         ?: return emptyMap()
     val harness = buildVirtualDomHarness(document) + """
         try {
@@ -465,7 +496,7 @@ internal fun decodeChapterLinksQuickJs(
         var __out = [];
         for (var i = 0; i < __els.length; i++) {
             var el = __els[i];
-            var href = el.attrs['href'] || '';
+            var href = el.href || el.attrs['href'] || '';
             if (el.tag === 'A' && href && href !== '#cap') {
                 __out.push({ idx: i, href: href, slug: el._xySlug || '', name: el._xyName || '' });
             } else if (el._xySlug) {
@@ -1410,6 +1441,8 @@ private fun buildVirtualDomHarness(document: Document, origin: String = "https:/
                 innerHTML: '',
                 textContent: '',
                 parentNode: { removeChild: function() {} },
+                get href() { return Object.prototype.hasOwnProperty.call(this.attrs, 'href') ? this.attrs['href'] : ''; },
+                set href(v) { this.attrs['href'] = String(v); },
                 getAttribute: function(n) { return Object.prototype.hasOwnProperty.call(this.attrs, n) ? this.attrs[n] : null; },
                 setAttribute: function(n, v) { this.attrs[n] = String(v); },
                 removeAttribute: function(n) { delete this.attrs[n]; },
@@ -1503,10 +1536,34 @@ private fun buildVirtualDomHarness(document: Document, origin: String = "https:/
         function FormData() { this._d = []; }
         FormData.prototype.append = function(k, v) { this._d.push([k, v]); };
         function Blob(parts, opts) { this.size = 4096; this.type = (opts && opts.type) || 'image/png'; }
-        function addEventListener() {}
+        function HTMLCanvasElement() {}
+        function HTMLElement() {}
+        function Node() {}
+        function Document() {}
+        function Window() {}
+        function Image() {}
+        function MutationObserver() { this.observe = function() {}; this.disconnect = function() {}; }
+        function IntersectionObserver(cb) { this.observe = function() {}; this.disconnect = function() {}; this._cb = cb; }
+        function requestAnimationFrame(cb) { try { if (typeof cb === 'function') cb(Date.now()); } catch (e) {} return 1; }
+        var performance = { now: function() { return Date.now(); } };
+        function addEventListener(ev, fn) {
+            if ((ev === 'DOMContentLoaded' || ev === 'load') && typeof fn === 'function') {
+                try { fn(); } catch (e) {}
+            }
+        }
         function removeEventListener() {}
         function dispatchEvent() { return true; }
         var window = this;
+        window.HTMLCanvasElement = HTMLCanvasElement;
+        window.HTMLElement = HTMLElement;
+        window.Node = Node;
+        window.Document = Document;
+        window.Window = Window;
+        window.Image = Image;
+        window.MutationObserver = MutationObserver;
+        window.IntersectionObserver = IntersectionObserver;
+        window.requestAnimationFrame = requestAnimationFrame;
+        window.performance = performance;
         window.addEventListener = addEventListener;
         window.removeEventListener = removeEventListener;
         window.dispatchEvent = dispatchEvent;
@@ -1550,7 +1607,11 @@ private fun buildVirtualDomHarness(document: Document, origin: String = "https:/
                 return r;
             },
             createElement: function(tag) { return __mkEl({ tag: String(tag).toUpperCase(), id: '', cls: '', z: '0', attrs: {} }); },
-            addEventListener: function() {},
+            addEventListener: function(ev, fn) {
+                if ((ev === 'DOMContentLoaded' || ev === 'load') && typeof fn === 'function') {
+                    try { fn(); } catch (e) {}
+                }
+            },
             removeEventListener: function() {}
         };
         window.document = document;
@@ -1717,7 +1778,7 @@ private class LegacyReader private constructor(private val script: String, priva
         private val FUNCTION = Regex("""\bfunction\s+[\w$]+\s*\(""")
 
         private val ORCHESTRATION = Regex(
-            """(\w+)\s*=\s*JSON\.parse\(\s*(\w+)\(\s*(\w+)\s*\+\s*(\w+)\s*,\s*'([^']*)'\s*\+\s*(\w+)\s*,\s*(\w+)\s*\)\s*\)\s*;\s*var\s+\w+\s*=\s*\1\[\s*"([^"]+)"\s*]""",
+            """(\w+)\s*=\s*JSON\.parse\(\s*(\w+)\(\s*(\w+)\s*\+\s*(\w+)\s*,\s*'([^']*)'\s*\+\s*(\w+)\s*,\s*(\w+)\s*\)\s*\)\s*;\s*var\s+\w+\s*=\s*\1\[\s*"([^"]+)"\s*\]""",
         )
         private val LITERAL = Regex("""var\s+(\w+)\s*=\s*("[^"\\]*"|\d+)\s*;""")
         private val SPLIT = Regex("""(\w+)\[\s*"([^"]+)"\s*\]\.slice\(\s*0\s*,\s*\1\[\s*"([^"]+)"\s*\]\s*\)""")
@@ -1834,7 +1895,7 @@ private val IMAGE_EXTENSION = Regex("""\.(jpe?g|png|webp|avif|gif|bmp)$""")
 private val TURNSTILE_SITEKEY = Regex("""^0x4[A-Za-z0-9_-]{12,}$""")
 private val CUSTOM_HEADER_NAME = Regex("""^X-[A-Za-z0-9-]+$""", RegexOption.IGNORE_CASE)
 private val PLACEHOLDER_PATH = Regex(
-    """(?i)(^|/)(logo|favicon|avatar|sprite|placeholder|blank|spacer|loader|loading|pixel|transparent|warning_app|decoy|banner|ads?|1x1)([^a-z0-9]|$)""",
+    """(?i)(^|/)(logo|favicon|avatar|sprite|placeholder|blank|spacer|loader|loading|pixel|transparent|warning_app|decoy|banner|temos[-_]?vagas|vagas|ads?|1x1)([^a-z0-9]|$)""",
 )
 private val PLACEHOLDER_HOSTS = listOf("http.cat", "doubleclick.net", "googletagmanager.com", "google-analytics.com")
 
@@ -1852,7 +1913,7 @@ internal fun isPlaceholderImage(url: String): Boolean {
 // ---------------------------------------------------------------------------
 
 internal fun Document.isCloudflareChallenge(): Boolean {
-    if (isCloudflareWafBlock()) return false
+    if (isCloudflareWafBlock() || isPermanentBan() || isSiteRestricted()) return false
     val pageTitle = title().lowercase()
     if ("just a moment" in pageTitle || "um momento" in pageTitle || ("cloudflare" in pageTitle && "challenge" in pageTitle)) return true
     if (selectFirst("#challenge-form, #cf-wrapper, .cf-browser-verification") != null) return true
@@ -1867,6 +1928,8 @@ internal fun Document.isCloudflareWafBlock(): Boolean {
         "you are unable to access" in bodyText
 }
 
+internal fun Document.isPermanentBan(): Boolean = isPermanentBanBody(body().text()) || isPermanentBanBody(outerHtml())
+
 internal fun Document.isSiteRestricted(): Boolean {
     val bodyText = body().text()
     return "Acesso Restrito" in bodyText ||
@@ -1875,7 +1938,7 @@ internal fun Document.isSiteRestricted(): Boolean {
 }
 
 internal fun isCloudflareChallengeBody(body: String): Boolean {
-    if (isCloudflareWafBlockBody(body)) return false
+    if (isCloudflareWafBlockBody(body) || isPermanentBanBody(body) || isSiteRestrictedBody(body)) return false
     val lower = body.lowercase()
     return ("_cf_chl_opt" in lower && ("just a moment" in lower || "um momento" in lower || "challenge-platform" in lower))
 }
@@ -1885,6 +1948,13 @@ internal fun isCloudflareWafBlockBody(body: String): Boolean {
     return "attention required! | cloudflare" in lower ||
         "sorry, you have been blocked" in lower ||
         "you are unable to access" in lower
+}
+
+internal fun isPermanentBanBody(body: String): Boolean {
+    val lower = body.lowercase()
+    return "acesso permanentemente banido" in lower ||
+        "sistema antifraude" in lower ||
+        "permanentemente na lista de bloqueio" in lower
 }
 
 internal fun isSiteRestrictedBody(body: String): Boolean = "Acesso Restrito" in body ||
@@ -1949,7 +2019,14 @@ internal fun decodeXorHex(hex: String, key: String, k: Int = 17, expectedLength:
     return output.decodeToString()
 }
 
-internal fun decodeChainedXorHex(hex: String, key: String, mul: Int, iv: Int): String? {
+internal fun decodeChainedXorHex(
+    hex: String,
+    key: String,
+    mul: Int,
+    iv: Int,
+    keyShift: Int = 0,
+    pvXorIndex: Boolean = false,
+): String? {
     if (key.isEmpty() || hex.isEmpty() || hex.length % 2 != 0) return null
     val length = hex.length / 2
     val output = ByteArray(length)
@@ -1957,8 +2034,17 @@ internal fun decodeChainedXorHex(hex: String, key: String, mul: Int, iv: Int): S
     val kl = key.length
     for (i in 0 until length) {
         val c = hex.substring(i * 2, i * 2 + 2).toIntOrNull(16) ?: return null
-        output[i] = (c xor key[i % kl].code xor ((i * mul) and 0xFF) xor pv).toByte()
-        pv = (c + mul) and 0xFF
+        val kc = if (keyShift > 0) {
+            key[i % kl].code xor key[(i + keyShift) % kl].code
+        } else {
+            key[i % kl].code
+        }
+        output[i] = (c xor kc xor ((i * mul) and 0xFF) xor pv).toByte()
+        pv = if (pvXorIndex) {
+            ((c xor (i and 0xFF)) + mul) and 0xFF
+        } else {
+            (c + mul) and 0xFF
+        }
     }
     return output.decodeToString()
 }
