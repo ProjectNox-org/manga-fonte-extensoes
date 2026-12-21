@@ -90,7 +90,9 @@ class TestAdversarialScenarios(unittest.TestCase):
     # -------------------------------------------------------------------------
     @patch("subprocess.run")
     def test_01_api_rate_limit_403(self, mock_run):
-        error_msg = "HTTP 403: API rate limit exceeded for user. x-ratelimit-reset: 1731000000"
+        import time
+        future_reset = int(time.time()) + 600
+        error_msg = f"HTTP 403: API rate limit exceeded for user. x-ratelimit-reset: {future_reset}"
         mock_run.return_value = MagicMock(returncode=1, stderr=error_msg)
 
         # 1a. Classification
@@ -103,7 +105,7 @@ class TestAdversarialScenarios(unittest.TestCase):
         self.assertEqual(res.status, "FAILED")
         self.assertEqual(res.error_type, "RATE_LIMIT")
 
-        # 1c. cmd_pulse_dispatch with --defer-transient defers cleanly to 15-min watchdog cron
+        # 1c. cmd_pulse_dispatch fail-open dispatches once and halts on long rate-limit reset without hammering
         os.environ["GITHUB_EVENT_NAME"] = "workflow_dispatch"
         os.environ["TRIGGER_SOURCE"] = "heartbeat"
         args = MagicMock(
@@ -113,15 +115,18 @@ class TestAdversarialScenarios(unittest.TestCase):
         )
 
         with patch("pulse_guard.get_active_runs", return_value=res):
-            with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
-                with patch("sys.stderr", new_callable=io.StringIO):
-                    ret = pulse_guard.cmd_pulse_dispatch(args)
-                stdout = mock_stdout.getvalue()
+            with patch("subprocess.run", return_value=MagicMock(returncode=1, stderr=error_msg)) as mock_dispatch:
+                with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
+                    with patch("sys.stderr", new_callable=io.StringIO):
+                        ret = pulse_guard.cmd_pulse_dispatch(args)
+                    stdout = mock_stdout.getvalue()
 
-        self.assertEqual(ret, 0)  # Exits clean, hands off to watchdog
-        self.assertIn("NEXT_PULSE_TRIGGER_RESULT=DEFERRED_TO_WATCHDOG", stdout)
+        self.assertEqual(ret, 1)
+        self.assertEqual(mock_dispatch.call_count, 1)
+        self.assertIn("NEXT_PULSE_TRIGGER_RESULT=DISPATCH_WITH_UNKNOWN_STATE", stdout)
+        self.assertIn("NEXT_PULSE_TRIGGER_RESULT=DISPATCH_FAILED", stdout)
         outputs = self.read_github_output()
-        self.assertEqual(outputs.get("dispatch_result"), "DEFERRED_TO_WATCHDOG")
+        self.assertEqual(outputs.get("dispatch_result"), "FAILED")
 
         # 1d. cmd_watchdog_check with --defer-transient also defers safely without failing CI
         os.environ["GITHUB_EVENT_NAME"] = "schedule"
@@ -174,6 +179,9 @@ class TestAdversarialScenarios(unittest.TestCase):
             MagicMock(returncode=1, stderr="HTTP 502: Bad Gateway"),
             MagicMock(returncode=1, stderr="HTTP 503: Service Unavailable"),
             MagicMock(returncode=1, stderr="HTTP 500: Internal Server Error"),
+            MagicMock(returncode=1, stderr="HTTP 502: Bad Gateway"),
+            MagicMock(returncode=1, stderr="HTTP 503: Service Unavailable"),
+            MagicMock(returncode=1, stderr="HTTP 500: Internal Server Error"),
         ]
         args = MagicMock(
             event_name=None, trigger_source=None, current_run_id="123", repo=None,
@@ -186,11 +194,11 @@ class TestAdversarialScenarios(unittest.TestCase):
                 ret = pulse_guard.cmd_pulse_dispatch(args)
             stdout = mock_stdout.getvalue()
 
-        self.assertEqual(ret, 0)
-        self.assertIn("NEXT_PULSE_TRIGGER_ATTEMPT=3", stdout)
-        self.assertIn("NEXT_PULSE_TRIGGER_RESULT=DEFERRED_TO_WATCHDOG", stdout)
+        self.assertEqual(ret, 1)
+        self.assertIn("NEXT_PULSE_TRIGGER_ATTEMPT=6", stdout)
+        self.assertIn("NEXT_PULSE_TRIGGER_RESULT=DISPATCH_FAILED", stdout)
         outputs = self.read_github_output()
-        self.assertEqual(outputs.get("dispatch_result"), "DEFERRED_TO_WATCHDOG")
+        self.assertEqual(outputs.get("dispatch_result"), "FAILED")
 
     # -------------------------------------------------------------------------
     # 4. Watchdog recuperando sincronização interrompida
@@ -344,10 +352,23 @@ class TestAdversarialScenarios(unittest.TestCase):
     # 9. Extensão local protegida permanecendo intacta
     # -------------------------------------------------------------------------
     def test_09_nox_protected_extension_remains_intact(self):
+        lines = {
+            ln.strip()
+            for ln in Path(".github/nox-protected.txt").read_text(encoding="utf-8").splitlines()
+            if ln.strip() and not ln.strip().startswith("#")
+        }
+        for unit in (
+            "src/pt/xxxyaoi",
+            "src/pt/nhentaibr",
+            "src/pt/mangotoons",
+            "src/all/manhuarm",
+            "src/pt/karikari",
+            "lib-multisrc/aurora",
+        ):
+            self.assertIn(unit, lines)
         protected = get_protected_nox_units("HEAD", "upstream/main")
-        self.assertIn("src/pt/mangalivre", protected)
-        self.assertIn("src/pt/karikari", protected)
-        self.assertIn("lib-multisrc/aurora", protected)
+        self.assertIn("src/pt/nhentaibr", protected)
+        self.assertIn("src/pt/projectnox", protected)
 
     # -------------------------------------------------------------------------
     # 10. Compilação quebrada impedindo publicação incompleta

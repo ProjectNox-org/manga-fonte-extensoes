@@ -2,6 +2,7 @@ lib-multisrc/aurora
 src/all/ehentai
 src/all/hentaihand
 src/all/hitomi
+src/all/manhuarm
 src/all/nhentai
 src/all/pururin
 src/pt/amuy

@@ -56,15 +56,16 @@ class TestPulseGuard(unittest.TestCase):
         mock_run.return_value = MagicMock(
             returncode=0,
             stdout=json.dumps([
-                {"databaseId": 100, "status": "completed"},
-                {"databaseId": 101, "status": "in_progress"},
-                {"databaseId": 102, "status": "queued"},
-                {"databaseId": 999, "status": "in_progress"},  # current run
+                {"databaseId": 900, "status": "in_progress"},   # older than current -> ignored
+                {"databaseId": 1000, "status": "completed"},
+                {"databaseId": 1001, "status": "in_progress"},
+                {"databaseId": 1002, "status": "queued"},
+                {"databaseId": 999, "status": "in_progress"},   # current run
             ])
         )
         res = pulse_guard.get_active_runs("sync_upstream.yml", current_run_id="999", backoff_delays=[0, 0, 0])
         self.assertEqual(res.status, "OK")
-        self.assertEqual(res.runs, [101, 102])
+        self.assertEqual(res.runs, [1001, 1002])
         self.assertEqual(res.attempts, 1)
 
     # =========================================================================
@@ -115,15 +116,17 @@ class TestPulseGuard(unittest.TestCase):
         self.assertIn("NEXT_PULSE_TRIGGER_RESULT=SKIPPED_ALREADY_ACTIVE", stdout)
 
     # =========================================================================
-    # CENÁRIO C: gh run list falha 3x -> ACTIVE_RUN_CHECK=FAILED -> NÃO despacha
+    # CENÁRIO C: gh run list falha 3x -> ACTIVE_RUN_CHECK=FAILED -> fail-open dispatch
     # =========================================================================
+    @patch("subprocess.run")
     @patch("pulse_guard.get_active_runs")
-    def test_scenario_c_heartbeat_fail_closed_on_query_failure(self, mock_active):
+    def test_scenario_c_heartbeat_fail_closed_on_query_failure(self, mock_active, mock_run):
         os.environ["GITHUB_EVENT_NAME"] = "workflow_dispatch"
         os.environ["TRIGGER_SOURCE"] = "heartbeat"
         mock_active.return_value = ActiveRunsResult(
             status="FAILED", runs=[], attempts=3, error="API rate limit exceeded"
         )
+        mock_run.return_value = MagicMock(returncode=0)
         args = MagicMock(
             event_name=None, trigger_source=None, current_run_id="123", repo=None,
             workflow="sync_upstream.yml", sleep_seconds=0, no_backoff=True, ref="main"
@@ -134,12 +137,13 @@ class TestPulseGuard(unittest.TestCase):
                 ret = pulse_guard.cmd_pulse_dispatch(args)
             stdout = mock_stdout.getvalue()
 
-        self.assertEqual(ret, 1)
+        self.assertEqual(ret, 0)
         self.assertIn("ACTIVE_RUN_CHECK=FAILED", stdout)
         self.assertIn("ACTIVE_RUN_CHECK_ATTEMPTS=3", stdout)
         self.assertIn("ACTIVE_RUN_CHECK_ERROR=API rate limit exceeded", stdout)
         self.assertIn("OTHER_ACTIVE_RUNS=UNKNOWN", stdout)
-        self.assertIn("NEXT_PULSE_TRIGGER_RESULT=SKIPPED_ACTIVE_STATE_UNKNOWN", stdout)
+        self.assertIn("NEXT_PULSE_TRIGGER_RESULT=DISPATCH_WITH_UNKNOWN_STATE", stdout)
+        self.assertIn("NEXT_PULSE_TRIGGER_RESULT=DISPATCHED", stdout)
 
     # =========================================================================
     # CENÁRIO D: watchdog + consulta falha -> NÃO reinicia cadeia
@@ -230,7 +234,7 @@ class TestPulseGuard(unittest.TestCase):
         mock_run.side_effect = [
             MagicMock(returncode=1, stderr="Temporary connection reset"),
             MagicMock(returncode=1, stderr="Rate limit"),
-            MagicMock(returncode=0, stdout=json.dumps([{"databaseId": 500, "status": "in_progress"}])),
+            MagicMock(returncode=0, stdout=json.dumps([{"databaseId": 1500, "status": "in_progress"}])),
         ]
 
         with patch("sys.stderr", new_callable=io.StringIO):
@@ -239,18 +243,20 @@ class TestPulseGuard(unittest.TestCase):
             )
 
         self.assertEqual(res.status, "OK")
-        self.assertEqual(res.runs, [500])
+        self.assertEqual(res.runs, [1500])
         self.assertEqual(res.attempts, 3)
         self.assertIsNone(res.error)
 
     # =========================================================================
     # OUTROS TESTES DE REGRESSÃO
     # =========================================================================
+    @patch("subprocess.run")
     @patch("pulse_guard.get_active_runs")
-    def test_pulse_dispatch_manual_does_not_loop(self, mock_active):
+    def test_pulse_dispatch_manual_does_not_loop(self, mock_active, mock_run):
         os.environ["GITHUB_EVENT_NAME"] = "workflow_dispatch"
         os.environ["TRIGGER_SOURCE"] = "manual"
         mock_active.return_value = ActiveRunsResult(status="OK", runs=[], attempts=1, error=None)
+        mock_run.return_value = MagicMock(returncode=0)
         args = MagicMock(
             event_name=None, trigger_source=None, current_run_id="123", repo=None,
             workflow="sync_upstream.yml", sleep_seconds=0, no_backoff=True, ref="main"
@@ -262,8 +268,8 @@ class TestPulseGuard(unittest.TestCase):
 
         self.assertEqual(ret, 0)
         self.assertIn("PULSE_MODE=manual", stdout)
-        self.assertIn("NEXT_PULSE_REQUIRED=false", stdout)
-        self.assertIn("NEXT_PULSE_TRIGGER_RESULT=SKIPPED_NOT_REQUIRED", stdout)
+        self.assertIn("NEXT_PULSE_REQUIRED=true", stdout)
+        self.assertIn("NEXT_PULSE_TRIGGER_RESULT=DISPATCHED", stdout)
 
     @patch("subprocess.run")
     @patch("pulse_guard.get_active_runs")
@@ -292,9 +298,7 @@ class TestPulseGuard(unittest.TestCase):
         os.environ["TRIGGER_SOURCE"] = "heartbeat"
         mock_active.return_value = ActiveRunsResult(status="OK", runs=[], attempts=1, error=None)
         mock_run.side_effect = [
-            MagicMock(returncode=1, stderr="Fatal API err 1"),
-            MagicMock(returncode=1, stderr="Fatal API err 2"),
-            MagicMock(returncode=1, stderr="Fatal API err 3"),
+            MagicMock(returncode=1, stderr=f"Fatal API err {i}") for i in range(1, 7)
         ]
         args = MagicMock(
             event_name=None, trigger_source=None, current_run_id="123", repo=None,
@@ -307,8 +311,8 @@ class TestPulseGuard(unittest.TestCase):
             stdout = mock_stdout.getvalue()
 
         self.assertEqual(ret, 1)
-        self.assertIn("NEXT_PULSE_TRIGGER_ATTEMPT=3", stdout)
-        self.assertIn("NEXT_PULSE_TRIGGER_RESULT=FAILED", stdout)
+        self.assertIn("NEXT_PULSE_TRIGGER_ATTEMPT=6", stdout)
+        self.assertIn("NEXT_PULSE_TRIGGER_RESULT=DISPATCH_FAILED", stdout)
 
     @patch("subprocess.run")
     @patch("pulse_guard.get_active_runs")
@@ -331,6 +335,23 @@ class TestPulseGuard(unittest.TestCase):
         mock_run.assert_called_once()
         _, kwargs = mock_run.call_args
         self.assertEqual(kwargs.get("env", {}).get("GH_TOKEN"), "pat_dispatch_token")
+
+    def test_sync_workflow_contract_5m_two_job_gate(self):
+        import yaml
+        wf_path = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), "..", "workflows", "sync_upstream.yml")
+        )
+        with open(wf_path, "r", encoding="utf-8") as f:
+            wf = yaml.safe_load(f)
+        # YAML 1.1 loads top-level `on` as boolean True
+        triggers = wf.get("on") or wf.get(True) or {}
+        schedules = [item.get("cron") for item in triggers.get("schedule", [])]
+        self.assertIn("*/5 * * * *", schedules)
+        jobs = wf.get("jobs", {})
+        self.assertIn("check", jobs)
+        self.assertIn("sync", jobs)
+        self.assertEqual(jobs["sync"].get("needs"), "check")
+        self.assertFalse(jobs["sync"].get("concurrency", {}).get("cancel-in-progress", True))
 
 
 if __name__ == "__main__":
