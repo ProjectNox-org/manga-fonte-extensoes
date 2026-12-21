@@ -53,6 +53,7 @@ src/pt/mangotoons
 src/pt/manhastro
 src/pt/manhq
 src/pt/megahentai
+src/pt/mightyscan
 src/pt/montetai
 src/pt/mugiwarasoficial
 src/pt/nexusmangas
