@@ -3,8 +3,13 @@ name: Sync Upstream
 on:
   workflow_dispatch:
     inputs:
+      force:
+        description: 'Forçar execução completa mesmo sem novas alterações'
+        required: false
+        type: boolean
+        default: false
       trigger_source:
-        description: 'Origem do disparo (heartbeat, watchdog, manual)'
+        description: 'Origem do disparo (manual, heartbeat, watchdog)'
         required: false
         default: 'manual'
         type: choice
@@ -13,21 +18,119 @@ on:
           - heartbeat
           - watchdog
   schedule:
-    - cron: "*/15 * * * *"
-    # Fallback: GitHub frequently delays */15 by hours, so guarantee a daily run.
-    - cron: "0 3 * * *"
-
-concurrency:
-  group: sync-upstream
-  cancel-in-progress: false
+    - cron: '*/5 * * * *'
 
 permissions: {}
 
 jobs:
+  check:
+    name: Check Keiyoushi upstream SHA
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      should_sync: ${{ steps.gate.outputs.should_sync }}
+      upstream_sha: ${{ steps.gate.outputs.upstream_sha }}
+      synced_sha: ${{ steps.gate.outputs.synced_sha }}
+      reason: ${{ steps.gate.outputs.reason }}
+    steps:
+      - name: Compare remote upstream HEAD with origin sync ref
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          FORCE_SYNC: ${{ github.event.inputs.force || 'false' }}
+        run: |
+          set -euo pipefail
+          UPSTREAM_URL="https://github.com/keiyoushi/extensions-source.git"
+          ORIGIN_URL="https://github.com/${REPO}.git"
+
+          REMOTE_SHA=""
+          for attempt in 1 2 3; do
+            if REMOTE_SHA=$(git ls-remote "$UPSTREAM_URL" refs/heads/main 2>/tmp/ls_up.err | awk 'NR==1{print $1}') && [ -n "$REMOTE_SHA" ]; then
+              break
+            fi
+            echo "Attempt $attempt failed reading upstream HEAD: $(cat /tmp/ls_up.err || true)"
+            sleep $((attempt * 3))
+          done
+          rm -f /tmp/ls_up.err
+          if [ -z "$REMOTE_SHA" ]; then
+            echo "::error::Failed to resolve upstream HEAD for $UPSTREAM_URL after 3 attempts."
+            exit 1
+          fi
+          echo "upstream_sha=$REMOTE_SHA" >> "$GITHUB_OUTPUT"
+
+          SYNCED_SHA=""
+          for attempt in 1 2 3; do
+            if SYNCED_SHA=$(git ls-remote "$ORIGIN_URL" refs/heads/sync 2>/tmp/ls_sync.err | awk 'NR==1{print $1}'); then
+              break
+            fi
+            echo "Attempt $attempt failed reading origin sync ref: $(cat /tmp/ls_sync.err || true)"
+            sleep $((attempt * 2))
+          done
+          rm -f /tmp/ls_sync.err
+          echo "synced_sha=${SYNCED_SHA:-}" >> "$GITHUB_OUTPUT"
+
+          if [ "$FORCE_SYNC" = "true" ]; then
+            echo "should_sync=true" >> "$GITHUB_OUTPUT"
+            echo "reason=forced" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Check: forced sync"
+              echo "- Upstream HEAD: \`$REMOTE_SHA\`"
+              echo "- Origin sync ref: \`${SYNCED_SHA:-none}\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [ -n "$SYNCED_SHA" ] && [ "$REMOTE_SHA" = "$SYNCED_SHA" ]; then
+            echo "should_sync=false" >> "$GITHUB_OUTPUT"
+            echo "reason=up_to_date" >> "$GITHUB_OUTPUT"
+            echo "EARLY_EXIT: upstream=$REMOTE_SHA synced=$SYNCED_SHA"
+            {
+              echo "### Check: up to date (early exit)"
+              echo "- Upstream HEAD: \`$REMOTE_SHA\`"
+              echo "- Origin sync ref: \`$SYNCED_SHA\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Avoid re-running full Gradle proofs every 5 min when the exact same
+          # upstream commit already hit a deduplicated deterministic block.
+          SIG_JSON=$(gh api "repos/${REPO}/contents/.github/sync-failure-signatures.json?ref=main" -H "Accept: application/vnd.github.raw" 2>/dev/null || true)
+          if [ -n "$SIG_JSON" ]; then
+            RECORDED_UPSTREAM=$(printf '%s' "$SIG_JSON" | jq -r '.upstream_head // empty' 2>/dev/null || true)
+            if [ -n "$RECORDED_UPSTREAM" ] && [ "$RECORDED_UPSTREAM" = "$REMOTE_SHA" ]; then
+              echo "should_sync=false" >> "$GITHUB_OUTPUT"
+              echo "reason=dedup_blocked_same_upstream" >> "$GITHUB_OUTPUT"
+              echo "EARLY_EXIT: deterministic block recorded for upstream=$REMOTE_SHA"
+              {
+                echo "### Check: waiting for upstream to move past blocked commit"
+                echo "- Upstream HEAD: \`$REMOTE_SHA\`"
+                echo "- Origin sync ref: \`${SYNCED_SHA:-none}\`"
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+
+          echo "should_sync=true" >> "$GITHUB_OUTPUT"
+          echo "reason=upstream_advanced" >> "$GITHUB_OUTPUT"
+          echo "SYNC_NEEDED: upstream=$REMOTE_SHA synced=${SYNCED_SHA:-none}"
+          {
+            echo "### Check: update detected"
+            echo "- Upstream HEAD: \`$REMOTE_SHA\`"
+            echo "- Origin sync ref: \`${SYNCED_SHA:-none}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   sync:
     name: Sync upstream
+    needs: check
+    if: needs.check.outputs.should_sync == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    concurrency:
+      group: sync-upstream-manga
+      cancel-in-progress: false
     permissions:
       contents: write
       actions: write
@@ -72,37 +175,69 @@ jobs:
           git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ${B64_AUTH}"
           echo "✅ Git configurado com SYNC_PAT para permitir acionamento de workflows downstream."
 
-          # Validação antecipada (pre-flight probe) de permissão de escrita via git puro
-          if ! GIT_TERMINAL_PROMPT=0 git push --dry-run origin HEAD:main > /tmp/git_push_probe.log 2>&1; then
+          # Re-sincroniza origin/main antes do dry-run para evitar falso erro de credencial
+          # quando outro push (ex.: correção manual) avançou main entre o checkout e o probe.
+          for attempt in 1 2 3; do
+            if ! GIT_TERMINAL_PROMPT=0 git fetch --prune origin main > /tmp/git_fetch_probe.log 2>&1; then
+              echo "Tentativa $attempt: falha transitória no fetch de origin/main."
+              cat /tmp/git_fetch_probe.log
+              if [ "$attempt" -eq 3 ]; then
+                rm -f /tmp/git_fetch_probe.log
+                exit 1
+              fi
+              sleep $((attempt * 5))
+              continue
+            fi
+            git checkout -B main origin/main
+            git reset --hard origin/main
+
+            if GIT_TERMINAL_PROMPT=0 git push --dry-run origin HEAD:main > /tmp/git_push_probe.log 2>&1; then
+              rm -f /tmp/git_fetch_probe.log /tmp/git_push_probe.log
+              echo "✅ Pré-validação de permissão de escrita (git push --dry-run, sem REST) confirmada."
+              exit 0
+            fi
+
+            if grep -q -E "\[rejected\].*fetch first|\[rejected\].*non-fast-forward|Updates were rejected because the remote contains work" /tmp/git_push_probe.log; then
+              echo "Tentativa $attempt: origin/main avançou durante o probe; re-sincronizando..."
+              cat /tmp/git_push_probe.log
+              if [ "$attempt" -lt 3 ]; then
+                sleep 5
+                continue
+              fi
+              rm -f /tmp/git_fetch_probe.log /tmp/git_push_probe.log
+              echo "::error title=Corrida em origin/main::origin/main continuou avançando durante o probe de escrita (não é erro de SYNC_PAT)."
+              exit 1
+            fi
+
             echo "::error title=Credencial ou Permissão de Escrita::FALHA: SYNC_PAT ausente/inválido ou sem permissão de push no repositório."
             cat /tmp/git_push_probe.log
-            rm -f /tmp/git_push_probe.log
+            rm -f /tmp/git_fetch_probe.log /tmp/git_push_probe.log
             exit 1
-          fi
-          rm -f /tmp/git_push_probe.log
-          echo "✅ Pré-validação de permissão de escrita (git push --dry-run, sem REST) confirmada."
-
-      - name: Watchdog guard & mode detection
-        id: guard
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GITHUB_EVENT_NAME: ${{ github.event_name }}
-          TRIGGER_SOURCE: ${{ github.event.inputs.trigger_source || 'manual' }}
-          CURRENT_RUN_ID: ${{ github.run_id }}
-        run: python .github/scripts/pulse_guard.py --defer-transient watchdog-check
+          done
 
       - name: Configure Git
-        if: steps.guard.conclusion == 'success' && steps.guard.outputs.should_run_sync == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
       - name: Check for upstream updates
         id: upstream_check
-        if: steps.guard.conclusion == 'success' && steps.guard.outputs.should_run_sync == 'true'
+        env:
+          FORCE_SYNC: ${{ github.event.inputs.force || 'false' }}
         run: |
+          set -euo pipefail
           UPSTREAM_URL="https://github.com/keiyoushi/extensions-source.git"
-          git fetch --force --no-tags "$UPSTREAM_URL" +refs/heads/main:refs/remotes/upstream/main
+          for attempt in 1 2 3; do
+            if git fetch --force --no-tags "$UPSTREAM_URL" +refs/heads/main:refs/remotes/upstream/main; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Failed to fetch upstream main after 3 attempts."
+              exit 1
+            fi
+            echo "Transient git fetch error (attempt $attempt); retrying in $((attempt * 5))s..."
+            sleep $((attempt * 5))
+          done
           UPSTREAM_HEAD=$(git rev-parse refs/remotes/upstream/main)
           REMOTE_HEAD=$(git ls-remote "$UPSTREAM_URL" refs/heads/main | awk 'NR==1{print $1}')
           if [ -n "$REMOTE_HEAD" ] && [ "$REMOTE_HEAD" != "$UPSTREAM_HEAD" ]; then
@@ -110,11 +245,7 @@ jobs:
             git fetch --force --no-tags "$UPSTREAM_URL" +refs/heads/main:refs/remotes/upstream/main
             UPSTREAM_HEAD=$(git rev-parse refs/remotes/upstream/main)
           fi
-          MANUAL=0
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.trigger_source || 'manual' }}" = "manual" ]; then
-            MANUAL=1
-          fi
-          if [ "$MANUAL" = "0" ] && [ -n "$REMOTE_HEAD" ] && [ "$UPSTREAM_HEAD" = "$REMOTE_HEAD" ] && git merge-base --is-ancestor "$UPSTREAM_HEAD" HEAD; then
+          if [ "$FORCE_SYNC" != "true" ] && [ -n "$REMOTE_HEAD" ] && [ "$UPSTREAM_HEAD" = "$REMOTE_HEAD" ] && git merge-base --is-ancestor "$UPSTREAM_HEAD" HEAD; then
             echo "should_sync=false" >> "$GITHUB_OUTPUT"
             echo "UPSTREAM_SHORT_CIRCUIT=UP_TO_DATE upstream=$UPSTREAM_HEAD"
           else
@@ -124,7 +255,7 @@ jobs:
 
       - name: Sync upstream
         id: sync
-        if: steps.guard.conclusion == 'success' && steps.guard.outputs.should_run_sync == 'true' && steps.upstream_check.outputs.should_sync == 'true'
+        if: steps.upstream_check.outputs.should_sync == 'true'
         env:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
         run: |
@@ -184,9 +315,6 @@ jobs:
               RETRY_DECISION="RETRY: Falha temporária no download de dependências"
             fi
 
-            if grep -q "DEDUPLICATED DETERMINISTIC FAILURE DETECTED" "$SYNC_LOG"; then
-              echo "SYNC_DEDUP=1" >> "$GITHUB_ENV"
-            fi
             rm -f "$SYNC_LOG"
 
             if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
@@ -215,33 +343,14 @@ jobs:
             esac
           done
 
-      - name: Trigger next check (24/7 cloud pulse)
-        if: always() && !cancelled()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DISPATCH_TOKEN: ${{ secrets.SYNC_PAT }}
-          GITHUB_EVENT_NAME: ${{ github.event_name }}
-          TRIGGER_SOURCE: ${{ github.event.inputs.trigger_source || 'manual' }}
-          CURRENT_RUN_ID: ${{ github.run_id }}
-          SYNC_CONCLUSION: ${{ steps.sync.conclusion }}
-          SHOULD_RUN_SYNC: ${{ steps.guard.outputs.should_run_sync }}
+      - name: Summary
+        if: always()
         run: |
-          if [ "${SHOULD_RUN_SYNC:-}" = "false" ]; then
-            echo "PULSE_SKIP: guard decidiu should_run_sync=false (outro run já está ativo)."
-            exit 0
-          fi
-          # Back off after a failed sync instead of breaking the 24/7 chain.
-          PULSE_SLEEP=300
-          if [ "$SYNC_CONCLUSION" != "success" ] && [ "$SYNC_CONCLUSION" != "skipped" ]; then
-            PULSE_SLEEP=900
-          fi
-          if [ "${SYNC_DEDUP:-0}" = "1" ]; then
-            # Deterministic block: back off, but retry quickly if upstream moved.
-            PULSE_SLEEP=1800
-            RECORDED_UPSTREAM=$(jq -r '.upstream_head // empty' .github/sync-failure-signatures.json 2>/dev/null || true)
-            CURRENT_UPSTREAM=$(git ls-remote https://github.com/keiyoushi/extensions-source.git refs/heads/main 2>/dev/null | cut -f1)
-            if [ -n "$CURRENT_UPSTREAM" ] && [ "$CURRENT_UPSTREAM" != "$RECORDED_UPSTREAM" ]; then
-              PULSE_SLEEP=120
-            fi
-          fi
-          python .github/scripts/pulse_guard.py --defer-transient pulse-dispatch --sleep-seconds "$PULSE_SLEEP"
+          {
+            echo "### Sync Upstream (Keiyoushi)"
+            echo "- Check reason: \`${{ needs.check.outputs.reason }}\`"
+            echo "- Upstream SHA: \`${{ needs.check.outputs.upstream_sha }}\`"
+            echo "- Origin sync ref: \`${{ needs.check.outputs.synced_sha || 'none' }}\`"
+            echo "- Sync needed: \`${{ steps.upstream_check.outputs.should_sync || 'false' }}\`"
+            echo "- Sync conclusion: \`${{ steps.sync.conclusion || 'skipped' }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
