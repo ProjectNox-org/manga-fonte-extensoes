@@ -846,7 +846,7 @@ internal class ReaderCoordinator(
         readerUrl: String,
     ): StepOutcome {
         val encodedToken = URLEncoder.encode(handle.token, "UTF-8").replace("+", "%20")
-        val url = "$apiUrl/reader/p".toHttpUrl().newBuilder()
+        val url = "$apiUrl/".toHttpUrl().newBuilder()
             .addEncodedPathSegment(encodedToken)
             .build()
 
@@ -1160,6 +1160,10 @@ internal class ReaderCoordinator(
             if (response.isSuccessful) {
                 return@use response.parseJson<ReaderAccessResponseDto>()
             }
+            if (response.code == 429) {
+                val error = runCatching { response.parseAs<ReaderAccessErrorDto>() }.getOrNull()
+                throw IOException(error?.error ?: "Muitas tentativas de verificação. Tente novamente mais tarde.")
+            }
             if (response.code == 403) {
                 val error = runCatching { response.parseAs<ReaderAccessErrorDto>() }.getOrNull()
                 if (turnstileToken == null &&
@@ -1185,7 +1189,7 @@ internal class ReaderCoordinator(
             } else {
                 client.call(request, ensureSuccess)
             }
-            if ((response.code != 503 && response.code != 429) || attempt >= MAX_TRANSIENT_RETRIES) {
+            if ((response.code != 503) || attempt >= MAX_TRANSIENT_RETRIES) {
                 return response
             }
             val retryAfterSec = response.header("Retry-After")?.toLongOrNull()
