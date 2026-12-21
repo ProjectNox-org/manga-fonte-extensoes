@@ -34,6 +34,7 @@ import org.junit.BeforeClass
 import org.junit.Test
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.addSingleton
+import java.io.IOException
 import java.lang.reflect.Proxy
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -167,8 +168,8 @@ class MangaLivreTest {
                         )
                     }
                 }
-                path.startsWith("/api/reader/p/") -> {
-                    val token = path.removePrefix("/api/reader/p/")
+                path.startsWith("/api/tok-") -> {
+                    val token = path.removePrefix("/api/")
                     val pageNum = token.removePrefix("tok-").toInt()
                     if (pageNum == 25 && injected503OnPage25.compareAndSet(false, true)) {
                         jsonResponse(request, 503, """{"error":"Service temporarily unavailable"}""")
@@ -401,7 +402,7 @@ class MangaLivreTest {
                         }
                         """.trimIndent(),
                     )
-                    path == "/api/reader/p/bin-1" -> Response.Builder()
+                    path == "/api/bin-1" -> Response.Builder()
                         .request(req)
                         .protocol(Protocol.HTTP_1_1)
                         .code(200)
@@ -413,7 +414,7 @@ class MangaLivreTest {
                         .header("x-tl-reader-next-page", "2")
                         .body(sampleBytes.toResponseBody("image/webp".toMediaType()))
                         .build()
-                    path == "/api/reader/p/bin-2" -> Response.Builder()
+                    path == "/api/bin-2" -> Response.Builder()
                         .request(req)
                         .protocol(Protocol.HTTP_1_1)
                         .code(200)
@@ -471,9 +472,9 @@ class MangaLivreTest {
                     }
                     """.trimIndent(),
                 )
-                path.startsWith("/api/reader/p/") -> {
+                path.startsWith("/api/tok-") -> {
                     handleRequests.incrementAndGet()
-                    val pageNum = path.removePrefix("/api/reader/p/tok-").toInt()
+                    val pageNum = path.removePrefix("/api/tok-").toInt()
                     val nextJson = if (pageNum < totalPages) {
                         """{"token":"tok-${pageNum + 1}","pageNumber":${pageNum + 1},"pageCount":$totalPages}"""
                     } else {
@@ -581,9 +582,9 @@ class MangaLivreTest {
                             )
                         }
                     }
-                    path.startsWith("/api/reader/p/") -> {
+                    path.startsWith("/api/tok-") -> {
                         val callNum = handleCalls.incrementAndGet()
-                        val pageNum = path.removePrefix("/api/reader/p/tok-").toInt()
+                        val pageNum = path.removePrefix("/api/tok-").toInt()
                         val version = if (callNum > totalPages) "v2" else "v1"
                         val nextJson = if (pageNum < totalPages) {
                             """{"token":"tok-${pageNum + 1}","pageNumber":${pageNum + 1},"pageCount":$totalPages}"""
@@ -665,6 +666,42 @@ class MangaLivreTest {
             assertArrayEquals(byteArrayOf(7, 8, 9), resp.body.bytes())
         }
         assertEquals(1, turnstileCalls.get())
+    }
+
+    @Test
+    fun `surfaces the reader rate limit message without retrying`() = runBlocking {
+        val accessRequests = AtomicInteger(0)
+        val client = createMockClient { request ->
+            if (request.url.encodedPath == "/api/reader/chapter/access") {
+                accessRequests.incrementAndGet()
+                jsonResponse(
+                    request,
+                    429,
+                    """{"error":"Muitas tentativas de verificação. Tente novamente em 360 min.","readerRestartLimited":true,"retryAfterSeconds":21600}""",
+                )
+            } else {
+                jsonResponse(request, 404, """{}""")
+            }
+        }
+        val coordinator = ReaderCoordinator(
+            clientProvider = { client },
+            headersProvider = { Headers.headersOf("User-Agent", "Test/1.0") },
+            baseUrlProvider = { "https://toonlivre.net" },
+            turnstileSolver = { "unused" },
+            transientRetryBaseDelayMs = 1L,
+            enableBackgroundTasks = false,
+            callExecutor = syncExecutor,
+        )
+
+        var error: IOException? = null
+        try {
+            coordinator.getPageList("obra-429", "cap-1", "https://toonlivre.net/obra-429/1", null)
+        } catch (e: IOException) {
+            error = e
+        }
+
+        assertEquals("Muitas tentativas de verificação. Tente novamente em 360 min.", error?.message)
+        assertEquals(1, accessRequests.get())
     }
 
     private fun fakeManga(): SManga = createPropertyBagProxy(SManga::class.java)
