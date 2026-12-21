@@ -6,13 +6,12 @@ plugins {
 
 keiyoushi {
     name = "KomikIndoID"
-    versionCode = 4
+    versionCode = 5
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
     theme = "komikindo"
 
     source {
         lang = "id"
-        baseUrl = "https://komikindo.ch"
+        baseUrl = "https://komikindo.sh"
     }
 }
