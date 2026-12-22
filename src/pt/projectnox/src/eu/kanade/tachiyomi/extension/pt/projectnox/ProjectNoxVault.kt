@@ -44,6 +44,8 @@ class NoxStoredSession(
     val ageStatus: String = "UNKNOWN",
     val adultEligible: Boolean = false,
     val blurNsfw: Boolean = true,
+    val xpEligible: Boolean = false,
+    val xpReason: String = "",
     val lastSyncedEpochMs: Long = 0L,
 )
 

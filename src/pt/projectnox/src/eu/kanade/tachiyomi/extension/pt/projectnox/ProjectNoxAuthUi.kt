@@ -12,6 +12,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.text.InputType
@@ -77,7 +78,7 @@ class ProjectNoxAuthUi(
             val logoView = ImageView(context).apply {
                 setImageDrawable(logoDrawable)
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                contentDescription = "Project Nox"
+                contentDescription = "Project Schicksal"
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
                 layoutParams = LinearLayout.LayoutParams(dp(context, 42), dp(context, 42)).apply {
                     marginEnd = dp(context, 12)
@@ -89,7 +90,7 @@ class ProjectNoxAuthUi(
             orientation = LinearLayout.VERTICAL
         }
         titleCol.addView(
-            createSectionHeader(context, "PROJECT NOX", "#8B5CF6").apply {
+            createSectionHeader(context, "PROJECT SCHICKSAL", "#60A5FA").apply {
                 setPadding(0, 0, 0, dp(context, 2))
             },
         )
@@ -110,8 +111,8 @@ class ProjectNoxAuthUi(
             edit.setSingleLine(true)
             edit.setPadding(dp(context, 12), dp(context, 11), dp(context, 12), dp(context, 11))
             edit.background = GradientDrawable().apply {
-                setColor(Color.parseColor("#11111F"))
-                setStroke(dp(context, 1), Color.parseColor("#4C1D95"))
+                setColor(Color.parseColor("#0F1E36"))
+                setStroke(dp(context, 1), Color.parseColor("#2563EB"))
                 cornerRadius = dp(context, 8).toFloat()
             }
         }
@@ -130,8 +131,8 @@ class ProjectNoxAuthUi(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#11111F"))
-                setStroke(dp(context, 1), Color.parseColor("#4C1D95"))
+                setColor(Color.parseColor("#0F1E36"))
+                setStroke(dp(context, 1), Color.parseColor("#2563EB"))
                 cornerRadius = dp(context, 8).toFloat()
             }
             layoutParams = LinearLayout.LayoutParams(
@@ -158,7 +159,7 @@ class ProjectNoxAuthUi(
             text = "Mostrar"
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#C4B5FD"))
+            setTextColor(Color.parseColor("#93C5FD"))
             contentDescription = "Mostrar ou ocultar senha"
             setPadding(dp(context, 10), dp(context, 10), dp(context, 12), dp(context, 10))
             setOnClickListener {
@@ -204,7 +205,7 @@ class ProjectNoxAuthUi(
             }
         }
 
-        val loginBtn = createActionButton(context, "Entrar", "#7C3AED", "#FFFFFF").apply {
+        val loginBtn = createActionButton(context, "Entrar", "#2563EB", "#FFFFFF").apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -213,7 +214,7 @@ class ProjectNoxAuthUi(
             }
         }
 
-        val recoverBtn = createActionButton(context, "Esqueci minha senha", "#1F2937", "#C4B5FD").apply {
+        val recoverBtn = createActionButton(context, "Esqueci minha senha", "#1E293B", "#93C5FD").apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -222,8 +223,17 @@ class ProjectNoxAuthUi(
             }
         }
 
-        val webRecoverBtn = createActionButton(context, "Abrir recuperação no site", "#141423", "#9CA3AF").apply {
+        val webRecoverBtn = createActionButton(context, "Abrir recuperação no site", "#0F1E36", "#9CA3AF").apply {
             visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(context, 6)
+            }
+        }
+
+        val cancelBtn = createActionButton(context, "Cancelar", "#0F1E36", "#93C5FD").apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -240,11 +250,13 @@ class ProjectNoxAuthUi(
         root.addView(loginBtn)
         root.addView(recoverBtn)
         root.addView(webRecoverBtn)
+        root.addView(cancelBtn)
 
         val dialog = AlertDialog.Builder(context)
             .setView(wrapScroll(context, root))
-            .setNegativeButton("Cancelar", null)
             .create()
+
+        cancelBtn.setOnClickListener { dialog.dismiss() }
 
         dialog.setOnDismissListener { scope.cancel() }
 
@@ -283,7 +295,7 @@ class ProjectNoxAuthUi(
 
             setBusy(true)
             statusText.text = "Entrando na sua conta..."
-            statusText.setTextColor(Color.parseColor("#C4B5FD"))
+            statusText.setTextColor(Color.parseColor("#93C5FD"))
             statusText.visibility = View.VISIBLE
 
             scope.launch {
@@ -329,7 +341,7 @@ class ProjectNoxAuthUi(
 
             setBusy(true)
             statusText.text = "Enviando instruções de recuperação..."
-            statusText.setTextColor(Color.parseColor("#C4B5FD"))
+            statusText.setTextColor(Color.parseColor("#93C5FD"))
             statusText.visibility = View.VISIBLE
 
             scope.launch {
@@ -359,12 +371,13 @@ class ProjectNoxAuthUi(
         }
 
         dialog.show()
+        applyRoundedDarkWindow(dialog)
     }
 
     fun showRecoverPasswordDialog(context: Context) {
         val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
         val root = createDarkContainer(context)
-        root.addView(createSectionHeader(context, "RECUPERAR SENHA · PROJECT NOX", "#8B5CF6"))
+        root.addView(createSectionHeader(context, "RECUPERAR SENHA · PROJECT SCHICKSAL", "#60A5FA"))
         root.addView(
             createBodyText(
                 context,
@@ -382,8 +395,8 @@ class ProjectNoxAuthUi(
             setSingleLine(true)
             setPadding(dp(context, 12), dp(context, 11), dp(context, 12), dp(context, 11))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#11111F"))
-                setStroke(dp(context, 1), Color.parseColor("#4C1D95"))
+                setColor(Color.parseColor("#0F1E36"))
+                setStroke(dp(context, 1), Color.parseColor("#2563EB"))
                 cornerRadius = dp(context, 8).toFloat()
             }
             layoutParams = LinearLayout.LayoutParams(
@@ -399,7 +412,7 @@ class ProjectNoxAuthUi(
             setPadding(0, dp(context, 8), 0, dp(context, 2))
         }
 
-        val openSiteBtn = createActionButton(context, "Abrir projectnox.org/recuperar", "#1F2937", "#E5E7EB").apply {
+        val openSiteBtn = createActionButton(context, "Abrir projectschicksal.org/recuperar", "#1E293B", "#E5E7EB").apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -426,6 +439,7 @@ class ProjectNoxAuthUi(
 
         dialog.setOnDismissListener { scope.cancel() }
         dialog.show()
+        applyRoundedDarkWindow(dialog)
 
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
             val identifier = input.text?.toString()?.trim().orEmpty()
@@ -436,7 +450,7 @@ class ProjectNoxAuthUi(
                 return@setOnClickListener
             }
             statusText.text = "Enviando..."
-            statusText.setTextColor(Color.parseColor("#C4B5FD"))
+            statusText.setTextColor(Color.parseColor("#93C5FD"))
             statusText.visibility = View.VISIBLE
 
             scope.launch {
@@ -462,7 +476,7 @@ class ProjectNoxAuthUi(
 
         val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
         val root = createDarkContainer(context)
-        val statusLabel = createBodyText(context, "Sincronizando perfil...", "#A78BFA", 12f)
+        val statusLabel = createBodyText(context, "Sincronizando perfil...", "#60A5FA", 12f)
 
         val bannerView = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -474,7 +488,7 @@ class ProjectNoxAuthUi(
             }
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#2E1065"), Color.parseColor("#0F172A")),
+                intArrayOf(Color.parseColor("#172A46"), Color.parseColor("#09111F")),
             ).apply {
                 cornerRadius = dp(context, 12).toFloat()
             }
@@ -500,7 +514,7 @@ class ProjectNoxAuthUi(
             }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#1E1B4B"))
+                setColor(Color.parseColor("#0F1E36"))
                 setStroke(dp(context, 2), parseFrameColor(current.frameCss))
             }
             setImageBitmap(createInitialAvatarBitmap(current.displayName.ifBlank { current.username }, size))
@@ -520,14 +534,14 @@ class ProjectNoxAuthUi(
         val subtitleView = TextView(context).apply {
             text = buildSubtitle(current)
             textSize = 13f
-            setTextColor(Color.parseColor("#C4B5FD"))
+            setTextColor(Color.parseColor("#93C5FD"))
         }
         nameCol.addView(displayTitle)
         nameCol.addView(subtitleView)
         identityRow.addView(avatarView)
         identityRow.addView(nameCol)
 
-        val xpTitle = createBodyText(context, formatLevelLine(current), "#E9D5FF", 14f)
+        val xpTitle = createBodyText(context, formatLevelLine(current), "#BFDBFE", 14f)
         val xpBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = current.progressPercent.coerceIn(0, 100)
@@ -551,18 +565,18 @@ class ProjectNoxAuthUi(
                 topMargin = dp(context, 14)
             }
         }
-        val openProfileBtn = createActionButton(context, "Ver perfil", "#7C3AED", "#FFFFFF").apply {
+        val openProfileBtn = createActionButton(context, "Ver perfil", "#2563EB", "#FFFFFF").apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginEnd = dp(context, 8)
             }
         }
-        val rankingBtn = createActionButton(context, "Ranking", "#1F2937", "#E5E7EB").apply {
+        val rankingBtn = createActionButton(context, "Ranking", "#1E293B", "#E5E7EB").apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         actionsRow.addView(openProfileBtn)
         actionsRow.addView(rankingBtn)
 
-        root.addView(createSectionHeader(context, "PROJECT NOX · MINHA CONTA", "#8B5CF6"))
+        root.addView(createSectionHeader(context, "PROJECT SCHICKSAL · MINHA CONTA", "#60A5FA"))
         root.addView(bannerView)
         root.addView(identityRow)
         root.addView(xpTitle)
@@ -572,20 +586,46 @@ class ProjectNoxAuthUi(
         root.addView(statusLabel)
         root.addView(actionsRow)
 
-        val dialog = AlertDialog.Builder(context)
+        val isHostManaged = current.accessToken.isBlank()
+        if (isHostManaged) {
+            root.addView(
+                createBodyText(
+                    context,
+                    "Sessão gerenciada pelo aplicativo oficial. Para desconectar, use a tela de Perfil.",
+                    "#93C5FD",
+                    12f,
+                ).apply {
+                    setPadding(0, dp(context, 10), 0, 0)
+                },
+            )
+        }
+
+        val closeBtn = createActionButton(context, "Fechar", "#0F1E36", "#93C5FD").apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(context, 10)
+            }
+        }
+        root.addView(closeBtn)
+
+        val builder = AlertDialog.Builder(context)
             .setView(wrapScroll(context, root))
-            .setPositiveButton("Fechar", null)
-            .setNeutralButton("Desconectar") { _, _ ->
+        if (!isHostManaged) {
+            builder.setNeutralButton("Desconectar") { _, _ ->
                 val appContext = context.applicationContext
                 CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
                     logout()
                     withContext(Dispatchers.Main) {
                         onAuthStateChanged()
-                        Toast.makeText(appContext, "Conta Project Nox desconectada.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(appContext, "Conta Project Schicksal desconectada.", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
-            .create()
+        }
+        val dialog = builder.create()
+        closeBtn.setOnClickListener { dialog.dismiss() }
 
         openProfileBtn.setOnClickListener {
             val userSlug = loadSession()?.username?.takeIf { it.isNotBlank() } ?: current.username
@@ -599,6 +639,7 @@ class ProjectNoxAuthUi(
 
         dialog.setOnDismissListener { scope.cancel() }
         dialog.show()
+        applyRoundedDarkWindow(dialog)
 
         scope.launch {
             val profileResult = withContext(Dispatchers.IO) { refreshProfile() }
@@ -620,10 +661,10 @@ class ProjectNoxAuthUi(
                 }
                 avatarView.background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(Color.parseColor("#1E1B4B"))
+                    setColor(Color.parseColor("#0F1E36"))
                     setStroke(dp(context, 2), parseFrameColor(fresh.frameCss))
                 }
-                statusLabel.text = "Sincronizado com projectnox.org"
+                statusLabel.text = "Sincronizado com projectschicksal.org"
 
                 if (fresh.avatarUrl.isNotBlank()) {
                     launch {
@@ -655,7 +696,7 @@ class ProjectNoxAuthUi(
     fun showRankingDialog(context: Context) {
         val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
         val root = createDarkContainer(context)
-        val header = createSectionHeader(context, "PROJECT NOX · RANKING DA TEMPORADA", "#8B5CF6")
+        val header = createSectionHeader(context, "PROJECT SCHICKSAL · RANKING DA TEMPORADA", "#60A5FA")
         val statusText = createBodyText(context, "Carregando classificação oficial...", "#D1D5DB")
         val listBox = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -665,13 +706,24 @@ class ProjectNoxAuthUi(
         root.addView(statusText)
         root.addView(listBox)
 
+        val closeRankBtn = createActionButton(context, "Fechar", "#2563EB", "#FFFFFF").apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(context, 12)
+            }
+        }
+        root.addView(closeRankBtn)
+
         val dialog = AlertDialog.Builder(context)
             .setView(wrapScroll(context, root))
-            .setPositiveButton("Fechar", null)
             .create()
+        closeRankBtn.setOnClickListener { dialog.dismiss() }
 
         dialog.setOnDismissListener { scope.cancel() }
         dialog.show()
+        applyRoundedDarkWindow(dialog)
 
         scope.launch {
             val res = withContext(Dispatchers.IO) { fetchRanking() }
@@ -706,25 +758,51 @@ class ProjectNoxAuthUi(
         }
     }
 
-    fun showXpPolicyDialog(context: Context) {
+    fun showXpPolicyDialog(
+        context: Context,
+        hasSession: Boolean,
+        xpEligible: Boolean,
+        xpReason: String,
+    ) {
+        val statusLine = when {
+            !hasSession -> "Conta não conectada — entre na sua conta Project Schicksal para verificar a elegibilidade de XP."
+            xpEligible -> "Ativo no aplicativo oficial (validado por antifraude no servidor Project Schicksal)."
+            else -> {
+                val detail = xpReason.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+                "Indisponível no Mihon padrão$detail. Apenas o leitor oficial Project Schicksal envia telemetria verificável de leitura real."
+            }
+        }
+
         val root = createDarkContainer(context)
-        root.addView(createSectionHeader(context, "POLÍTICA ANTIFRAUDE DE XP", "#8B5CF6"))
+        root.addView(createSectionHeader(context, "SISTEMA OFICIAL DE XP", "#60A5FA"))
         root.addView(
             createBodyText(
                 context,
-                "• Por segurança e integridade do ranking oficial, o ganho de XP permanece desativado na extensão Mihon.\n\n" +
-                    "• Motivo técnico: a API padrão de extensões do Mihon não distingue abertura real de capítulo de preload automático, download offline ou marcação manual como lido.\n\n" +
-                    "• Seu histórico e progresso continuam disponíveis para sincronização segura sem conceder XP falso ou duplicado.\n\n" +
-                    "• Sessões validadas no navegador e futuramente no aplicativo oficial Nox aplicam cooldown (90s), limite por hora (15 caps) e limite diário (40 caps).",
+                "• Status: $statusLine\n\n" +
+                    "• Leitura real obrigatória: o servidor só credita XP após o tempo mínimo real de leitura (30–60s) e avanço de páginas até o final do capítulo.\n\n" +
+                    "• Proteção contra abuso: marcar capítulos como lidos em lote (1, 10 ou 50+) ou baixar em massa sincroniza apenas o status/arquivos com 0 XP.\n\n" +
+                    "• Idempotência e limites: cada capítulo concede XP uma única vez na vida (+150 XP), com cooldown de 90s e limites unificados de 15 cap/h e 40 cap/dia.",
                 "#D1D5DB",
                 13f,
             ),
         )
 
-        AlertDialog.Builder(context)
+        val okBtn = createActionButton(context, "Entendi", "#2563EB", "#FFFFFF").apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(context, 14)
+            }
+        }
+        root.addView(okBtn)
+
+        val dialog = AlertDialog.Builder(context)
             .setView(wrapScroll(context, root))
-            .setPositiveButton("Entendi", null)
-            .show()
+            .create()
+        okBtn.setOnClickListener { dialog.dismiss() }
+        dialog.show()
+        applyRoundedDarkWindow(dialog)
     }
 
     private fun buildSubtitle(session: NoxStoredSession): String = buildString {
@@ -746,9 +824,9 @@ class ProjectNoxAuthUi(
     }
 
     private fun parseFrameColor(raw: String): Int = try {
-        if (raw.startsWith("#")) Color.parseColor(raw) else Color.parseColor("#8B5CF6")
+        if (raw.startsWith("#")) Color.parseColor(raw) else Color.parseColor("#60A5FA")
     } catch (_: Throwable) {
-        Color.parseColor("#8B5CF6")
+        Color.parseColor("#60A5FA")
     }
 
     private fun decodeSampledBitmap(bytes: ByteArray, reqWidth: Int, reqHeight: Int): Bitmap? {
@@ -788,9 +866,9 @@ class ProjectNoxAuthUi(
         val size = pxSize.coerceAtLeast(64)
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        val initial = label.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "N"
+        val initial = label.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "S"
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#E9D5FF")
+            color = Color.parseColor("#BFDBFE")
             textSize = size * 0.44f
             typeface = Typeface.DEFAULT_BOLD
             textAlign = Paint.Align.CENTER
@@ -803,8 +881,12 @@ class ProjectNoxAuthUi(
 
     private fun createDarkContainer(context: Context): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setBackgroundColor(Color.parseColor("#0B0B14"))
+        background = null
         setPadding(dp(context, 18), dp(context, 18), dp(context, 18), dp(context, 14))
+    }
+
+    private fun applyRoundedDarkWindow(dialog: AlertDialog) {
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
     }
 
     private fun createSectionHeader(context: Context, title: String, accentHex: String): TextView = TextView(context).apply {
@@ -844,7 +926,12 @@ class ProjectNoxAuthUi(
     }
 
     private fun wrapScroll(context: Context, view: View): ScrollView = ScrollView(context).apply {
-        setBackgroundColor(Color.parseColor("#0B0B14"))
+        background = GradientDrawable().apply {
+            setColor(Color.parseColor("#09111F"))
+            cornerRadius = dp(context, 16).toFloat()
+            setStroke(dp(context, 1), Color.parseColor("#1E3A5F"))
+        }
+        clipToOutline = true
         addView(view)
     }
 

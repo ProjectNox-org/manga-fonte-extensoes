@@ -38,6 +38,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
+import java.io.IOException
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -58,19 +59,14 @@ abstract class ProjectNox :
     private val baseHost: String? by lazy { baseUrl.toHttpUrlOrNull()?.host }
     private val refreshLock = Any()
     private val releasesCursors = ConcurrentHashMap<String, Pair<String?, String?>>()
-
-    @Volatile
-    private var cachedV1Supported: Boolean? = null
-
-    @Volatile
-    private var cachedV1CheckedAtMs: Long = 0L
+    private val feedPageSignatures = ConcurrentHashMap<String, FeedState>()
 
     private val numberFormat = NumberFormat.getIntegerInstance(Locale.forLanguageTag("pt-BR"))
 
     private val authUi by lazy {
         ProjectNoxAuthUi(
             baseUrl = baseUrl,
-            loadSession = { vault.loadSession() },
+            loadSession = { loadEffectiveSession() },
             loginWithCredentials = { identifier, password, totp ->
                 loginWithCredentials(identifier, password, totp)
             },
@@ -85,6 +81,7 @@ abstract class ProjectNox :
 
     private var accountPrefRef: Preference? = null
     private var secondaryAuthPrefRef: Preference? = null
+    private var xpPrefRef: Preference? = null
 
     // Keep global headers neutral so KeiSource image requests send proper browser Accept image headers.
     override fun Headers.Builder.configureHeaders(): Headers.Builder = this
@@ -92,18 +89,18 @@ abstract class ProjectNox :
     override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = apply {
         dispatcher(
             Dispatcher().apply {
-                maxRequests = 64
-                maxRequestsPerHost = 16
+                maxRequests = 48
+                maxRequestsPerHost = 12
             },
         )
         connectTimeout(12, TimeUnit.SECONDS)
         readTimeout(20, TimeUnit.SECONDS)
         writeTimeout(15, TimeUnit.SECONDS)
         // Route-isolated rate limits prevent cover/page downloads from stalling metadata API calls.
-        rateLimit(15, 1.seconds) { it.encodedPath.startsWith("/api/") }
-        rateLimit(30, 1.seconds) { it.encodedPath.startsWith("/media/") || it.encodedPath.startsWith("/midia/") }
-        rateLimit(15, 1.seconds)
-        addInterceptor(Interceptor { chain -> interceptWithNoxAuth(chain) })
+        rateLimit(10, 1.seconds) { it.encodedPath.startsWith("/api/") }
+        rateLimit(25, 1.seconds) { isMediaPath(it.encodedPath) }
+        rateLimit(10, 1.seconds)
+        addInterceptor(Interceptor { chain -> interceptWithAuth(chain) })
     }
 
     override fun getHomeUrl(): String = baseUrl
@@ -126,84 +123,69 @@ abstract class ProjectNox :
     }
 
     override suspend fun getPopularMangaList(page: Int): MangasPage {
+        ensureAuthenticatedToken()
         val mode = resolveEffectiveCatalogMode()
-        return if (hasV1Support()) {
-            fetchV1Catalog(
-                page = page,
-                query = "",
-                sort = "views",
-                kind = "",
-                status = "",
-                mode = mode,
-                tags = emptyList(),
-            )
-        } else {
-            fetchLegacyCatalog(page = page, query = "", sort = "views", kind = "", status = "", tags = emptyList())
-        }
+        return fetchCatalogPage(
+            page = page,
+            query = "",
+            sort = "views",
+            kind = "",
+            status = "",
+            mode = mode,
+            tags = emptyList(),
+            feedKey = "popular:$mode",
+        )
     }
 
     override suspend fun getLatestMangaList(page: Int): MangasPage {
+        ensureAuthenticatedToken()
         val mode = resolveEffectiveCatalogMode()
         if (mode == "ALL") {
-            return if (hasV1Support()) {
-                fetchV1Catalog(
-                    page = page,
-                    query = "",
-                    sort = "recentes",
-                    kind = "",
-                    status = "",
-                    mode = "ALL",
-                    tags = emptyList(),
-                )
-            } else {
-                fetchLegacyCatalog(page = page, query = "", sort = "recentes", kind = "", status = "", tags = emptyList())
-            }
+            return fetchCatalogPage(
+                page = page,
+                query = "",
+                sort = "recentes",
+                kind = "",
+                status = "",
+                mode = "ALL",
+                tags = emptyList(),
+                feedKey = "latest:ALL",
+            )
         }
 
         val releaseMode = if (mode == "ADULT") "ADULT" else "NORMAL"
+        val feedKey = "releases:$releaseMode"
         if (page <= 1) {
             releasesCursors.keys.filter { it.startsWith("${releaseMode}_") }.forEach { releasesCursors.remove(it) }
         }
 
-        if (hasV1Support()) {
-            val urlBuilder = "$baseUrl/api/mihon/v1/releases".toHttpUrl().newBuilder()
-                .addQueryParameter("limit", PAGE_SIZE.toString())
-                .addQueryParameter("mode", releaseMode)
+        val urlBuilder = "$baseUrl/api/mihon/v1/releases".toHttpUrl().newBuilder()
+            .addQueryParameter("limit", PAGE_SIZE.toString())
+            .addQueryParameter("mode", releaseMode)
 
-            if (page > 1) {
-                val cursor = releasesCursors["${releaseMode}_$page"]
-                cursor?.first?.let { urlBuilder.addQueryParameter("cursor_time", it) }
-                cursor?.second?.let { urlBuilder.addQueryParameter("cursor_id", it) }
-            }
-
-            val cacheControl = if (releaseMode == "ADULT") CacheControl.FORCE_NETWORK else RELEASES_CACHE_CONTROL
-            val res = client.get(urlBuilder.build(), Fetch.XHR, cacheControl = cacheControl, ensureSuccess = false)
-            if (res.code == 401 || res.code == 403) {
-                res.close()
-                throw Exception("Conteúdo adulto (+18) requer conta Project Nox conectada e elegível.")
-            }
-            if (!res.isSuccessful) {
-                val code = res.code
-                res.close()
-                if (code == 404) {
-                    markV1Unavailable()
-                    return getLatestMangaList(page)
-                }
-                throw Exception("Erro ao carregar lançamentos ($code).")
-            }
-
-            val dto = res.parseAs<NoxReleasesV1ResponseDto>()
-            if (dto.hasMore && dto.nextCursorTime != null && dto.nextCursorId != null) {
-                releasesCursors["${releaseMode}_${page + 1}"] = dto.nextCursorTime to dto.nextCursorId
-            }
-            val mangas = dto.works.distinctBy { it.slug }.map { it.toSManga(baseUrl) }
-            return MangasPage(mangas, dto.hasMore && mangas.isNotEmpty())
+        if (page > 1) {
+            val cursor = releasesCursors["${releaseMode}_$page"] ?: return MangasPage(emptyList(), false)
+            cursor.first?.let { urlBuilder.addQueryParameter("cursor_time", it) }
+            cursor.second?.let { urlBuilder.addQueryParameter("cursor_id", it) }
         }
 
-        return fetchLegacyReleases(page)
+        val res = client.get(urlBuilder.build(), Fetch.XHR, cacheControl = CacheControl.FORCE_NETWORK, ensureSuccess = false)
+        if (!res.isSuccessful) {
+            val code = res.code
+            res.close()
+            throw IOException(classifyErrorMessage(code, requiresAdult = releaseMode == "ADULT", action = "carregar lançamentos"))
+        }
+
+        val dto = res.parseAs<NoxReleasesV1ResponseDto>()
+        if (dto.hasMore && dto.nextCursorTime != null && dto.nextCursorId != null) {
+            releasesCursors["${releaseMode}_${page + 1}"] = dto.nextCursorTime to dto.nextCursorId
+        }
+        val mangas = dto.works.distinctBy { it.slug }.map { it.toSManga(baseUrl) }
+        return applyAntiLoop(feedKey, page, MangasPage(mangas, dto.hasMore && mangas.isNotEmpty()))
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
+        ensureAuthenticatedToken()
         val sortValue = filters.firstInstanceOrNull<SortFilter>()?.selectedValue ?: "views"
         val kindValue = filters.firstInstanceOrNull<KindFilter>()?.selectedValue ?: ""
         val statusValue = filters.firstInstanceOrNull<StatusFilter>()?.selectedValue ?: ""
@@ -221,27 +203,19 @@ abstract class ProjectNox :
             else -> sortValue
         }
 
+        val cleanQuery = query.trim()
         val mode = resolveEffectiveCatalogMode(modeOverride)
-        return if (hasV1Support()) {
-            fetchV1Catalog(
-                page = page,
-                query = query.trim(),
-                sort = apiSort,
-                kind = kindValue,
-                status = statusValue,
-                mode = mode,
-                tags = selectedTags,
-            )
-        } else {
-            fetchLegacyCatalog(
-                page = page,
-                query = query.trim(),
-                sort = apiSort,
-                kind = kindValue,
-                status = statusValue,
-                tags = selectedTags,
-            )
-        }
+        val feedKey = "search:$mode:$apiSort:$kindValue:$statusValue:${selectedTags.joinToString(",")}:${cleanQuery.lowercase()}"
+        return fetchCatalogPage(
+            page = page,
+            query = cleanQuery,
+            sort = apiSort,
+            kind = kindValue,
+            status = statusValue,
+            mode = mode,
+            tags = selectedTags,
+            feedKey = feedKey,
+        )
     }
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
@@ -258,18 +232,16 @@ abstract class ProjectNox :
     }
 
     override suspend fun fetchFilterData(): JsonElement {
-        if (hasV1Support()) {
-            val res = client.get("$baseUrl/api/mihon/v1/tags", Fetch.XHR, ensureSuccess = false)
-            if (res.isSuccessful) {
-                return res.parseAs<JsonElement>()
-            }
-            res.close()
+        if (!hasConnectedSession()) return JsonNull
+        val mode = resolveEffectiveCatalogMode()
+        val url = "$baseUrl/api/mihon/v1/tags".toHttpUrl().newBuilder()
+            .addQueryParameter("mode", mode)
+            .build()
+        val res = client.get(url, Fetch.XHR, cacheControl = CacheControl.FORCE_NETWORK, ensureSuccess = false)
+        if (res.isSuccessful) {
+            return res.parseAs<JsonElement>()
         }
-        val fallbackRes = client.get("$baseUrl/api/catalog/tags", Fetch.XHR, ensureSuccess = false)
-        if (fallbackRes.isSuccessful) {
-            return fallbackRes.parseAs<JsonElement>()
-        }
-        fallbackRes.close()
+        res.close()
         return JsonNull
     }
 
@@ -288,54 +260,27 @@ abstract class ProjectNox :
         fetchDetails: Boolean,
         fetchChapters: Boolean,
     ): SMangaUpdate {
+        ensureAuthenticatedToken()
         val slug = extractWorkSlug(manga.url)
-        // Server enforces private, no-store on adult works and ETag/public max-age on normal works.
-        val cacheControl = DEFAULT_CACHE_CONTROL
+        val res = client.get(
+            "$baseUrl/api/mihon/v1/work/$slug",
+            Fetch.XHR,
+            cacheControl = DEFAULT_CACHE_CONTROL,
+            ensureSuccess = false,
+        )
 
-        var usedLegacy = false
-        var res = if (hasV1Support()) {
-            client.get(
-                "$baseUrl/api/mihon/v1/work/$slug",
-                Fetch.XHR,
-                cacheControl = cacheControl,
-                ensureSuccess = false,
-            )
-        } else {
-            usedLegacy = true
-            client.get(
-                "$baseUrl/api/mihon/work/$slug",
-                Fetch.XHR,
-                cacheControl = cacheControl,
-                ensureSuccess = false,
-            )
-        }
-
-        if (res.code == 404 && !usedLegacy) {
-            res.close()
-            usedLegacy = true
-            res = client.get(
-                "$baseUrl/api/mihon/work/$slug",
-                Fetch.XHR,
-                cacheControl = cacheControl,
-                ensureSuccess = false,
-            )
-        }
-
-        if (res.code == 401 || res.code == 403) {
-            res.close()
-            throw Exception("Esta obra (+18) exige conta Project Nox conectada e elegível.")
-        }
         if (!res.isSuccessful) {
             val code = res.code
+            val bodyHint = runCatching { res.body.string() }.getOrDefault("")
             res.close()
-            throw Exception("Não foi possível carregar os detalhes da obra ($code).")
+            val adultDenied = code == 403 && isAdultDenialBody(bodyHint)
+            throw IOException(classifyErrorMessage(code, requiresAdult = adultDenied, action = "carregar os detalhes da obra"))
         }
 
         val detail = res.parseAs<NoxWorkDetailResponseDto>()
         val updatedManga = if (fetchDetails) detail.toSManga(baseUrl) else manga
         val mappedChapters = if (fetchChapters) {
-            val rawChapters = if (usedLegacy) detail.chapters.asReversed() else detail.chapters
-            rawChapters.distinctBy { it.id }.map { it.toSChapter(detail.slug.ifBlank { slug }) }
+            detail.chapters.distinctBy { it.id }.map { it.toSChapter(detail.slug.ifBlank { slug }) }
         } else {
             chapters
         }
@@ -343,54 +288,37 @@ abstract class ProjectNox :
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
+        ensureAuthenticatedToken()
         val chapterId = chapter.url.substringBefore("|").trim()
         if (chapterId.isBlank()) {
-            throw Exception("Identificador do capítulo inválido.")
+            throw IOException("Identificador do capítulo inválido.")
         }
 
-        val cacheControl = DEFAULT_CACHE_CONTROL
-        var res = if (hasV1Support()) {
-            client.get(
-                "$baseUrl/api/mihon/v1/chapter/$chapterId/pages",
-                Fetch.XHR,
-                cacheControl = cacheControl,
-                ensureSuccess = false,
-            )
-        } else {
-            client.get(
-                "$baseUrl/api/mihon/chapter/$chapterId/pages",
-                Fetch.XHR,
-                cacheControl = cacheControl,
-                ensureSuccess = false,
-            )
-        }
+        val res = client.get(
+            "$baseUrl/api/mihon/v1/chapter/$chapterId/pages",
+            Fetch.XHR,
+            cacheControl = DEFAULT_CACHE_CONTROL,
+            ensureSuccess = false,
+        )
 
-        if (res.code == 404) {
-            res.close()
-            res = client.get(
-                "$baseUrl/api/mihon/chapter/$chapterId/pages",
-                Fetch.XHR,
-                cacheControl = cacheControl,
-                ensureSuccess = false,
-            )
-        }
-
-        if (res.code == 401 || res.code == 403) {
-            res.close()
-            throw Exception("Capítulo restrito (+18). Entre na sua conta Project Nox nas configurações.")
-        }
         if (!res.isSuccessful) {
             val code = res.code
+            val bodyHint = runCatching { res.body.string() }.getOrDefault("")
             res.close()
-            throw Exception("Erro ao carregar páginas do capítulo ($code).")
+            val adultDenied = code == 403 && isAdultDenialBody(bodyHint)
+            throw IOException(classifyErrorMessage(code, requiresAdult = adultDenied, action = "carregar páginas do capítulo"))
         }
 
         val dto = res.parseAs<NoxChapterPagesResponseDto>()
         val ordered = dto.pages.sortedWith(compareBy<NoxPageDto> { it.position }.thenBy { it.index })
-        return ordered.mapIndexedNotNull { idx, page ->
+        val pages = ordered.mapIndexedNotNull { idx, page ->
             val resolvedUrl = resolveNoxImageUrl(baseUrl, page.url, page.mediaId) ?: return@mapIndexedNotNull null
             Page(idx, imageUrl = resolvedUrl)
         }
+        if (pages.isEmpty()) {
+            throw IOException("Nenhuma página válida encontrada neste capítulo.")
+        }
+        return pages
     }
 
     private fun createPreference(context: android.content.Context): Preference = runCatching {
@@ -403,7 +331,7 @@ abstract class ProjectNox :
         val primaryAccountPref = createPreference(context).apply {
             key = "pref_ui_account_primary"
             setOnPreferenceClickListener { _ ->
-                if (vault.getAccessToken() != null) {
+                if (hasConnectedSession()) {
                     authUi.showProfileDialog(context)
                 } else {
                     authUi.showDirectLoginDialog(context)
@@ -427,7 +355,7 @@ abstract class ProjectNox :
         val secondaryAccountPref = createPreference(context).apply {
             key = "pref_ui_account_secondary"
             setOnPreferenceClickListener { _ ->
-                if (vault.getAccessToken() != null) {
+                if (hasConnectedSession()) {
                     authUi.showProfileDialog(context)
                 } else {
                     authUi.showRecoverPasswordDialog(context)
@@ -438,12 +366,10 @@ abstract class ProjectNox :
         secondaryAuthPrefRef = secondaryAccountPref
         screen.addPreference(secondaryAccountPref)
 
-        refreshPreferenceSummaries()
-
         val adultSwitchPref = SwitchPreferenceCompat(context).apply {
             key = PREF_ADULT_ENABLED
             title = "Exibir conteúdo adulto (+18)"
-            summary = "Desativado por padrão. Requer conta Project Nox conectada (bloqueado para menores de 18 anos)."
+            summary = "Desativado por padrão. Requer conta Project Schicksal conectada (bloqueado para menores de 18 anos)."
             setDefaultValue(false)
         }
 
@@ -467,7 +393,7 @@ abstract class ProjectNox :
             if (enable && !hasConnectedSession()) {
                 Toast.makeText(
                     context,
-                    "Entre na sua conta Project Nox para habilitar o conteúdo +18.",
+                    "Entre na sua conta Project Schicksal para habilitar o conteúdo +18.",
                     Toast.LENGTH_SHORT,
                 ).show()
                 return@setOnPreferenceChangeListener false
@@ -489,6 +415,7 @@ abstract class ProjectNox :
                 } else if (catalogModePref.value == "normal" || catalogModePref.value.isNullOrBlank()) {
                     catalogModePref.value = "all"
                 }
+                clearFeedCaches()
             } finally {
                 syncingAdultPrefs = false
             }
@@ -502,7 +429,7 @@ abstract class ProjectNox :
             if (wantsAdult && !hasConnectedSession()) {
                 Toast.makeText(
                     context,
-                    "Entre na sua conta Project Nox para habilitar o conteúdo +18.",
+                    "Entre na sua conta Project Schicksal para habilitar o conteúdo +18.",
                     Toast.LENGTH_SHORT,
                 ).show()
                 return@setOnPreferenceChangeListener false
@@ -517,10 +444,10 @@ abstract class ProjectNox :
             }
             syncingAdultPrefs = true
             try {
-                val targetChecked = wantsAdult
-                if (adultSwitchPref.isChecked != targetChecked) {
-                    adultSwitchPref.isChecked = targetChecked
+                if (adultSwitchPref.isChecked != wantsAdult) {
+                    adultSwitchPref.isChecked = wantsAdult
                 }
+                clearFeedCaches()
             } finally {
                 syncingAdultPrefs = false
             }
@@ -533,47 +460,111 @@ abstract class ProjectNox :
         SwitchPreferenceCompat(context).apply {
             key = PREF_SYNC_PROGRESS
             title = "Sincronizar histórico e progresso"
-            summary = "Controla a sincronização bidirecional de leitura no app oficial Nox (sem XP automático)"
+            summary = "Sincroniza leitura bidirecional (marcar capítulos em lote gera 0 XP)"
             setDefaultValue(true)
         }.also { screen.addPreference(it) }
 
-        createPreference(context).apply {
+        val xpPref = createPreference(context).apply {
             title = "Sistema oficial de XP"
-            summary = "Desativado no Mihon por proteção antifraude · Toque para detalhes"
             setOnPreferenceClickListener { _ ->
-                authUi.showXpPolicyDialog(context)
+                val state = resolveXpState()
+                authUi.showXpPolicyDialog(context, state.first, state.second, state.third)
                 true
             }
-        }.also { screen.addPreference(it) }
+        }
+        xpPrefRef = xpPref
+        screen.addPreference(xpPref)
+
+        refreshPreferenceSummaries()
 
         addLinkPreference(screen, "Site oficial", baseUrl, baseUrl)
-        addLinkPreference(screen, "Discord oficial", "Entrar na comunidade do Project Nox", DISCORD_URL)
         addLinkPreference(screen, "Política de privacidade", "$baseUrl/privacidade", "$baseUrl/privacidade")
 
         createPreference(context).apply {
             title = "Sobre a extensão"
-            summary = "Project Nox Oficial (pt-BR) · Catálogo v1 + Segurança Keystore"
+            summary = "Project Schicksal (pt-BR) · Login obrigatório + Segurança Keystore"
         }.also { screen.addPreference(it) }
     }
 
     private fun refreshPreferenceSummaries() {
-        val session = vault.loadSession()
+        val extSession = vault.loadSession()
+        val hostActive = isHostSessionActive()
         val accountPref = accountPrefRef
         val secondaryPref = secondaryAuthPrefRef
+        val xpPref = xpPrefRef
 
-        if (session == null) {
-            accountPref?.title = "Entrar na minha conta Project Nox"
-            accountPref?.summary = "Entre com e-mail ou @usuário e senha para liberar perfil, +18 e ranking"
-            secondaryPref?.title = "Esqueci minha senha"
-            secondaryPref?.summary = "Recupere o acesso à sua conta Project Nox por e-mail"
-        } else {
-            val formattedXp = numberFormat.format(session.seasonXp.coerceAtLeast(session.xp))
-            val rankText = if (session.rankPosition > 0) " · #${session.rankPosition}" else ""
-            accountPref?.title = session.displayName.ifBlank { session.username }
-            accountPref?.summary = "Nível ${session.level} · $formattedXp XP$rankText · Toque para ver perfil"
-            secondaryPref?.title = "Gerenciar sessão e cosméticos"
-            secondaryPref?.summary = "@${session.username} · Toque para abrir perfil completo ou desconectar"
+        when {
+            extSession != null -> {
+                val formattedXp = numberFormat.format(extSession.seasonXp.coerceAtLeast(extSession.xp))
+                val rankText = if (extSession.rankPosition > 0) " · #${extSession.rankPosition}" else ""
+                accountPref?.title = extSession.displayName.ifBlank { extSession.username }
+                accountPref?.summary = "Nível ${extSession.level} · $formattedXp XP$rankText · Toque para ver perfil"
+                secondaryPref?.title = "Gerenciar sessão e cosméticos"
+                secondaryPref?.summary = "@${extSession.username} · Toque para abrir perfil completo ou desconectar"
+            }
+            hostActive -> {
+                val displayName = preferences.getString(PREF_NOX_HOST_DISPLAY_NAME, "").orEmpty()
+                val username = preferences.getString(PREF_NOX_HOST_USERNAME, "").orEmpty()
+                val level = preferences.getInt(PREF_NOX_HOST_LEVEL, 1)
+                val seasonXp = preferences.getLong(PREF_NOX_HOST_SEASON_XP, 0L)
+                val rank = preferences.getInt(PREF_NOX_HOST_RANK, 0)
+                val formattedXp = numberFormat.format(seasonXp)
+                val rankText = if (rank > 0) " · #$rank" else ""
+                accountPref?.title = displayName.ifBlank { username.ifBlank { "Conta Project Schicksal" } }
+                accountPref?.summary = "Nível $level · $formattedXp XP$rankText · Toque para ver perfil"
+                secondaryPref?.title = "Gerenciar sessão e cosméticos"
+                secondaryPref?.summary = if (username.isNotBlank()) {
+                    "@$username · Sessão ativa no aplicativo oficial"
+                } else {
+                    "Sessão ativa no aplicativo oficial · Toque para ver perfil"
+                }
+            }
+            else -> {
+                accountPref?.title = "Entrar na minha conta Project Schicksal"
+                accountPref?.summary = "Login obrigatório · Toque para entrar com e-mail ou @usuário e senha"
+                secondaryPref?.title = "Esqueci minha senha"
+                secondaryPref?.summary = "Recupere o acesso à sua conta Project Schicksal por e-mail"
+            }
         }
+
+        val xpState = resolveXpState()
+        xpPref?.summary = formatXpPreferenceSummary(hasSession = xpState.first, xpEligible = xpState.second)
+    }
+
+    private fun resolveXpState(): Triple<Boolean, Boolean, String> {
+        val extSession = vault.loadSession()
+        if (extSession != null) {
+            return Triple(true, extSession.xpEligible, extSession.xpReason)
+        }
+        if (isHostSessionActive()) {
+            val hostEligible = preferences.getBoolean(PREF_NOX_HOST_XP_ELIGIBLE, false)
+            val hostReason = preferences.getString(PREF_NOX_HOST_XP_REASON, "").orEmpty()
+            return Triple(true, hostEligible, hostReason)
+        }
+        return Triple(false, false, "")
+    }
+
+    private fun loadEffectiveSession(): NoxStoredSession? {
+        vault.loadSession()?.let { return it }
+        if (!isHostSessionActive()) return null
+        val username = preferences.getString(PREF_NOX_HOST_USERNAME, "").orEmpty()
+        val displayName = preferences.getString(PREF_NOX_HOST_DISPLAY_NAME, "").orEmpty()
+        val ageStatus = preferences.getString(PREF_NOX_HOST_AGE_STATUS, "UNKNOWN").orEmpty()
+        val xpEligible = preferences.getBoolean(PREF_NOX_HOST_XP_ELIGIBLE, false)
+        val xpReason = preferences.getString(PREF_NOX_HOST_XP_REASON, "").orEmpty()
+        return NoxStoredSession(
+            accessToken = "",
+            username = username,
+            displayName = displayName.ifBlank { username.ifBlank { "Conta Project Schicksal" } },
+            level = preferences.getInt(PREF_NOX_HOST_LEVEL, 1),
+            seasonXp = preferences.getLong(PREF_NOX_HOST_SEASON_XP, 0L),
+            xp = preferences.getLong(PREF_NOX_HOST_SEASON_XP, 0L),
+            rankPosition = preferences.getInt(PREF_NOX_HOST_RANK, 0),
+            ageStatus = ageStatus,
+            adultEligible = !ageStatus.equals("MINOR", ignoreCase = true),
+            xpEligible = xpEligible,
+            xpReason = xpReason,
+        )
     }
 
     private fun addLinkPreference(screen: PreferenceScreen, title: String, summary: String, targetUrl: String) {
@@ -590,7 +581,7 @@ abstract class ProjectNox :
         }.also { screen.addPreference(it) }
     }
 
-    private suspend fun fetchV1Catalog(
+    private suspend fun fetchCatalogPage(
         page: Int,
         query: String,
         sort: String,
@@ -598,9 +589,10 @@ abstract class ProjectNox :
         status: String,
         mode: String,
         tags: List<String>,
+        feedKey: String,
     ): MangasPage {
         val urlBuilder = "$baseUrl/api/mihon/v1/catalog".toHttpUrl().newBuilder()
-            .addQueryParameter("page", page.toString())
+            .addQueryParameter("page", page.coerceAtLeast(1).toString())
             .addQueryParameter("limit", PAGE_SIZE.toString())
             .addQueryParameter("sort", sort)
             .addQueryParameter("mode", mode)
@@ -611,125 +603,59 @@ abstract class ProjectNox :
         if (status.isNotEmpty()) urlBuilder.addQueryParameter("status", status)
         if (tags.isNotEmpty()) urlBuilder.addQueryParameter("tag", tags.first())
 
-        val cacheControl = if (mode != "NORMAL") CacheControl.FORCE_NETWORK else CATALOG_CACHE_CONTROL
-        val res = client.get(urlBuilder.build(), Fetch.XHR, cacheControl = cacheControl, ensureSuccess = false)
-
-        if (res.code == 401 || res.code == 403) {
-            res.close()
-            throw Exception("Conteúdo adulto (+18) requer conta Project Nox conectada e elegível.")
-        }
+        val res = client.get(urlBuilder.build(), Fetch.XHR, cacheControl = CacheControl.FORCE_NETWORK, ensureSuccess = false)
         if (!res.isSuccessful) {
             val code = res.code
+            val bodyHint = runCatching { res.body.string() }.getOrDefault("")
             res.close()
-            if (code == 404) {
-                markV1Unavailable()
-                return fetchLegacyCatalog(page, query, sort, kind, status, tags)
-            }
-            throw Exception("Erro ao carregar catálogo Project Nox ($code).")
+            val adultDenied = code == 403 && (mode != "NORMAL" || isAdultDenialBody(bodyHint))
+            throw IOException(classifyErrorMessage(code, requiresAdult = adultDenied, action = "carregar catálogo"))
         }
 
         val dto = res.parseAs<NoxCatalogV1ResponseDto>()
         val mangas = dto.works.map { it.toSManga(baseUrl) }
-        return MangasPage(mangas, dto.hasMore && mangas.isNotEmpty())
+        return applyAntiLoop(feedKey, page, MangasPage(mangas, dto.hasMore && mangas.isNotEmpty()))
     }
 
-    private suspend fun fetchLegacyCatalog(
-        page: Int,
-        query: String,
-        sort: String,
-        kind: String,
-        status: String,
-        tags: List<String>,
-    ): MangasPage {
-        val urlBuilder = "$baseUrl/api/works".toHttpUrl().newBuilder()
-            .addQueryParameter("pagina", page.toString())
-            .addQueryParameter("limit", PAGE_SIZE.toString())
-            .addQueryParameter("sort", sort)
-
-        if (query.isNotEmpty()) urlBuilder.addQueryParameter("q", query)
-        if (kind.isNotEmpty()) urlBuilder.addQueryParameter("kind", kind)
-        if (status.isNotEmpty()) urlBuilder.addQueryParameter("status", status)
-        if (tags.isNotEmpty()) urlBuilder.addQueryParameter("tag", tags.first())
-
-        val res = client.get(urlBuilder.build(), Fetch.XHR, ensureSuccess = false)
-        if (!res.isSuccessful) {
-            val code = res.code
-            res.close()
-            throw Exception("Erro ao consultar catálogo ($code).")
-        }
-
-        val dto = res.parseAs<NoxLegacyWorksResponseDto>()
-        val works = dto.works.ifEmpty { dto.data }
-        val filtered = if (isAdultSettingEnabled() && vault.getAccessToken() != null) {
-            works
-        } else {
-            works.filterNot { it.isAdult || it.contentRating.equals("ADULT_18", ignoreCase = true) }
-        }
-        val mangas = filtered.map { it.toSManga(baseUrl) }
-        val hasMore = dto.hasMore || (works.size >= PAGE_SIZE && page * PAGE_SIZE < dto.total)
-        return MangasPage(mangas, hasMore && mangas.isNotEmpty())
-    }
-
-    private suspend fun fetchLegacyReleases(page: Int): MangasPage {
+    private fun applyAntiLoop(feedKey: String, page: Int, parsed: MangasPage): MangasPage {
+        val signature = parsed.mangas.map { it.url }.toSet()
         if (page <= 1) {
-            releasesCursors.keys.filter { it.startsWith("LEGACY_") }.forEach { releasesCursors.remove(it) }
+            feedPageSignatures[feedKey] = FeedState(firstPage = signature, previousPage = signature, lastPage = 1)
+            return if (signature.isEmpty()) MangasPage(emptyList(), false) else parsed
         }
-        val urlBuilder = "$baseUrl/api/releases".toHttpUrl().newBuilder()
-            .addQueryParameter("limit", PAGE_SIZE.toString())
-        if (page > 1) {
-            val cursor = releasesCursors["LEGACY_$page"]
-            cursor?.first?.let { urlBuilder.addQueryParameter("cursorTime", it) }
-            cursor?.second?.let { urlBuilder.addQueryParameter("cursorId", it) }
+        val state = feedPageSignatures[feedKey]
+        if (shouldStopPagination(signature, page, state)) {
+            return MangasPage(emptyList(), false)
         }
-
-        val res = client.get(urlBuilder.build(), Fetch.XHR, ensureSuccess = false)
-        if (!res.isSuccessful) {
-            val code = res.code
-            res.close()
-            throw Exception("Erro ao carregar lançamentos recentes ($code).")
-        }
-        val dto = res.parseAs<NoxLegacyReleasesResponseDto>()
-        if (dto.hasMore && dto.nextCursorTime != null && dto.nextCursorId != null) {
-            releasesCursors["LEGACY_${page + 1}"] = dto.nextCursorTime to dto.nextCursorId
-        }
-        val items = dto.releases
-            .filterNot { it.isAdult }
-            .distinctBy { it.workSlug }
-            .map { rel ->
-                SManga(
-                    url = "/obra/${rel.workSlug}",
-                    title = rel.workTitle,
-                ).apply {
-                    thumbnailUrl = resolveNoxCoverUrl(baseUrl, null, rel.coverId, width = 325)
-                    genre = formatKindLabel(rel.kind)
-                }
-            }
-        return MangasPage(items, dto.hasMore && items.isNotEmpty())
+        feedPageSignatures[feedKey] = FeedState(
+            firstPage = state?.firstPage ?: signature,
+            previousPage = signature,
+            lastPage = page,
+        )
+        return parsed
     }
 
-    private suspend fun hasV1Support(): Boolean {
-        val cached = cachedV1Supported ?: return true
-        return cached || (System.currentTimeMillis() - cachedV1CheckedAtMs >= V1_NEGATIVE_TTL_MS)
+    private fun clearFeedCaches() {
+        releasesCursors.clear()
+        feedPageSignatures.clear()
     }
 
-    private fun markV1Unavailable() {
-        cachedV1Supported = false
-        cachedV1CheckedAtMs = System.currentTimeMillis()
+    private fun isHostSessionActive(): Boolean = preferences.getBoolean(PREF_NOX_HOST_SESSION_ACTIVE, false)
+
+    private fun ensureAuthenticatedToken(): String {
+        if (!hasConnectedSession()) throw IOException(LOGIN_REQUIRED_MESSAGE)
+        return vault.getAccessToken().orEmpty()
     }
 
-    private fun hasConnectedSession(): Boolean = vault.loadSession() != null || preferences.getBoolean(PREF_NOX_HOST_SESSION_ACTIVE, false)
+    private fun hasConnectedSession(): Boolean = vault.getAccessToken() != null || isHostSessionActive()
 
     private fun isAdultAccountEligible(): Boolean {
-        val hostActive = preferences.getBoolean(PREF_NOX_HOST_SESSION_ACTIVE, false)
-        val hostAge = preferences.getString(PREF_NOX_HOST_AGE_STATUS, "UNKNOWN") ?: "UNKNOWN"
-        val hostIsMinor = hostActive && hostAge.trim().equals("MINOR", ignoreCase = true)
-
-        vault.loadSession()?.let { session ->
-            val sessionIsMinor = session.ageStatus.trim().equals("MINOR", ignoreCase = true)
-            return !sessionIsMinor && !hostIsMinor
+        val session = vault.loadSession()
+        if (session != null) {
+            return !session.ageStatus.trim().equals("MINOR", ignoreCase = true)
         }
-        if (hostActive) {
-            return !hostIsMinor
+        if (isHostSessionActive()) {
+            return !preferences.getString(PREF_NOX_HOST_AGE_STATUS, "UNKNOWN").orEmpty().trim().equals("MINOR", ignoreCase = true)
         }
         return false
     }
@@ -766,7 +692,7 @@ abstract class ProjectNox :
         totpCode: String?,
     ): ProjectNoxAuthUi.LoginResult {
         val rawModel = Build.MODEL?.trim().orEmpty()
-        val deviceName = if (rawModel.isNotEmpty()) "Mihon ($rawModel)" else "Mihon Extension"
+        val deviceName = if (rawModel.isNotEmpty()) "Mihon ($rawModel)" else "Project Schicksal Ext"
 
         val res = runCatching {
             client.post(
@@ -782,7 +708,7 @@ abstract class ProjectNox :
                 ensureSuccess = false,
             )
         }.getOrElse { err ->
-            return ProjectNoxAuthUi.LoginResult.Error(err.message ?: "Falha de conexão com o Project Nox.")
+            return ProjectNoxAuthUi.LoginResult.Error(err.message ?: "Falha de conexão com o Project Schicksal.")
         }
 
         val httpCode = res.code
@@ -808,6 +734,7 @@ abstract class ProjectNox :
                     lastSyncedEpochMs = System.currentTimeMillis(),
                 ),
             )
+            clearFeedCaches()
             val synced = syncAuthenticatedProfile().getOrElse {
                 vault.loadSession() ?: NoxStoredSession(accessToken = dto.accessToken)
             }
@@ -837,7 +764,7 @@ abstract class ProjectNox :
         val httpCode = res.code
         val dto = runCatching { res.parseAs<NoxRecoverResponseDto>() }.getOrNull()
         if (!res.isSuccessful || dto?.ok != true) {
-            throw Exception(
+            throw IOException(
                 dto?.message?.takeIf { it.isNotBlank() }
                     ?: "Não foi possível solicitar a recuperação agora ($httpCode).",
             )
@@ -848,7 +775,10 @@ abstract class ProjectNox :
     }
 
     private suspend fun syncAuthenticatedProfile(): Result<NoxStoredSession> = runCatching {
-        val current = vault.loadSession() ?: throw Exception("Nenhuma conta conectada.")
+        val current = vault.loadSession()
+        if (current == null && !isHostSessionActive()) {
+            throw IOException(LOGIN_REQUIRED_MESSAGE)
+        }
         val v1Res = client.get(
             "$baseUrl/api/mihon/v1/me",
             Fetch.XHR,
@@ -858,18 +788,20 @@ abstract class ProjectNox :
 
         if (v1Res.isSuccessful) {
             val dto = v1Res.parseAs<NoxMeResponseDto>()
-            val user = dto.user ?: throw Exception("Perfil indisponível.")
+            val user = dto.user ?: throw IOException("Perfil indisponível.")
             val normalizedAge = dto.preferences?.ageStatus
                 ?.trim()
                 ?.uppercase()
                 ?.takeIf { it == "ADULT" || it == "MINOR" || it == "UNKNOWN" }
                 ?: "UNKNOWN"
+            val xpEligible = dto.capabilities?.xpEligible == true
+            val xpReason = dto.capabilities?.xpReason.orEmpty()
             val updated = NoxStoredSession(
-                accessToken = current.accessToken,
-                refreshToken = current.refreshToken,
-                expiresAtEpochMs = current.expiresAtEpochMs,
-                scopes = current.scopes,
-                authMode = current.authMode,
+                accessToken = current?.accessToken.orEmpty(),
+                refreshToken = current?.refreshToken.orEmpty(),
+                expiresAtEpochMs = current?.expiresAtEpochMs ?: 0L,
+                scopes = current?.scopes.orEmpty(),
+                authMode = current?.authMode ?: "host_app",
                 userId = user.id,
                 username = user.username,
                 displayName = user.displayName.ifBlank { user.username },
@@ -892,67 +824,41 @@ abstract class ProjectNox :
                     prefs.adultAllowed || !normalizedAge.equals("MINOR", ignoreCase = true)
                 } ?: true,
                 blurNsfw = if (normalizedAge == "MINOR") true else dto.preferences?.blurNsfw != false,
+                xpEligible = xpEligible,
+                xpReason = xpReason,
                 lastSyncedEpochMs = System.currentTimeMillis(),
             )
-            vault.saveSession(updated)
+            if (current != null) {
+                vault.saveSession(updated)
+            } else {
+                preferences.edit()
+                    .putString(PREF_NOX_HOST_AGE_STATUS, normalizedAge)
+                    .putBoolean(PREF_NOX_HOST_XP_ELIGIBLE, xpEligible)
+                    .putString(PREF_NOX_HOST_XP_REASON, xpReason)
+                    .putString(PREF_NOX_HOST_DISPLAY_NAME, updated.displayName)
+                    .putString(PREF_NOX_HOST_USERNAME, updated.username)
+                    .putInt(PREF_NOX_HOST_LEVEL, updated.level)
+                    .putLong(PREF_NOX_HOST_SEASON_XP, updated.seasonXp.coerceAtLeast(updated.xp))
+                    .putInt(PREF_NOX_HOST_RANK, updated.rankPosition)
+                    .apply()
+            }
             return@runCatching updated
         }
 
-        val v1Code = v1Res.code
+        val code = v1Res.code
         v1Res.close()
-        if (v1Code == 401 || v1Code == 403) {
-            vault.clearSession()
-            throw Exception("Sessão expirada ou revogada.")
+        if (code == 401 || code == 403) {
+            if (current != null) {
+                vault.clearSession()
+            }
+            clearFeedCaches()
+            throw IOException(LOGIN_REQUIRED_MESSAGE)
         }
-
-        val legacyRes = client.get(
-            "$baseUrl/api/mihon/token",
-            Fetch.XHR,
-            cacheControl = CacheControl.FORCE_NETWORK,
-            ensureSuccess = false,
-        )
-        if (!legacyRes.isSuccessful) {
-            val code = legacyRes.code
-            legacyRes.close()
-            if (code == 401 || code == 403) vault.clearSession()
-            throw Exception("Token inválido ou expirado ($code).")
-        }
-
-        val legacy = legacyRes.parseAs<NoxLegacyTokenProfileDto>()
-        if (!legacy.authenticated || legacy.user == null) {
-            vault.clearSession()
-            throw Exception("Token inválido ou revogado.")
-        }
-
-        val user = legacy.user
-        val legacyAge = legacy.ageStatus
-            .trim()
-            .uppercase()
-            .takeIf { it == "ADULT" || it == "MINOR" || it == "UNKNOWN" }
-            ?: "UNKNOWN"
-        val updated = NoxStoredSession(
-            accessToken = current.accessToken,
-            refreshToken = current.refreshToken,
-            expiresAtEpochMs = current.expiresAtEpochMs,
-            scopes = current.scopes,
-            authMode = current.authMode,
-            userId = user.id,
-            username = user.username,
-            displayName = user.displayName ?: user.username,
-            avatarUrl = resolveNoxImageUrl(baseUrl, null, user.avatarId).orEmpty(),
-            bannerUrl = resolveNoxImageUrl(baseUrl, null, user.bannerId).orEmpty(),
-            xp = user.xp,
-            seasonXp = user.seasonXp,
-            lifetimeXp = user.lifetimeXp,
-            ageStatus = legacyAge,
-            adultEligible = !legacyAge.equals("MINOR", ignoreCase = true),
-            lastSyncedEpochMs = System.currentTimeMillis(),
-        )
-        vault.saveSession(updated)
-        updated
+        throw IOException("Não foi possível sincronizar o perfil ($code).")
     }
 
     private suspend fun loadSeasonRanking(): Result<NoxRankingResponseDto> = runCatching {
+        ensureAuthenticatedToken()
         val res = client.get(
             "$baseUrl/api/mihon/v1/ranking?page=1",
             Fetch.XHR,
@@ -962,7 +868,7 @@ abstract class ProjectNox :
         if (!res.isSuccessful) {
             val code = res.code
             res.close()
-            throw Exception("Ranking indisponível ($code).")
+            throw IOException(classifyErrorMessage(code, requiresAdult = false, action = "carregar ranking"))
         }
         res.parseAs<NoxRankingResponseDto>()
     }
@@ -984,61 +890,64 @@ abstract class ProjectNox :
             }
         }
         vault.clearSession()
+        clearFeedCaches()
         preferences.edit()
             .putBoolean(PREF_ADULT_ENABLED, false)
             .putString(PREF_CATALOG_MODE, "normal")
             .apply()
     }
 
-    private fun interceptWithNoxAuth(chain: Interceptor.Chain): Response {
+    private fun interceptWithAuth(chain: Interceptor.Chain): Response {
         val req = chain.request()
+        val path = req.url.encodedPath
         val isOwnHttpsHost = req.url.scheme == "https" && req.url.host.equals(baseHost, ignoreCase = true)
         if (!isOwnHttpsHost) {
             return chain.proceed(req)
         }
 
-        val path = req.url.encodedPath
-        val isAuthRoute = path.startsWith("/api/mihon/v1/auth/login") ||
-            path.startsWith("/api/mihon/v1/auth/recover") ||
-            path.startsWith("/api/mihon/v1/auth/device") ||
-            path.startsWith("/api/mihon/v1/auth/token") ||
-            path.startsWith("/api/mihon/v1/auth/refresh")
-
-        if (isAuthRoute) {
-            return chain.proceed(req)
+        // Project Schicksal hooks.server.ts rejects /api/mihon/* POSTs if Origin or Cookie is attached alongside Bearer/auth routes.
+        val builder = req.newBuilder()
+        if (shouldStripCookieHeader(isOwnHttpsHost, path)) {
+            builder.removeHeader("Cookie")
+            builder.removeHeader("Origin")
         }
 
-        // Public CDN media never needs Authorization unless adult mode is active, avoiding token bloat & blocking refreshes.
-        val isMediaPath = path.startsWith("/media/") || path.startsWith("/midia/")
-        if (isMediaPath && !isAdultSettingEnabled()) {
-            return chain.proceed(req)
+        if (!shouldAttachBearerToken(isOwnHttpsHost, path)) {
+            return chain.proceed(builder.build())
         }
 
         val explicitAuth = req.header("Authorization") != null
+        val isRefreshable = !explicitAuth && !isAuthPublicRoute(path)
         var tokenUsed: String? = null
+
         val outgoing = if (explicitAuth) {
-            req
+            builder.build()
         } else {
-            if (!isMediaPath && vault.isExpiringSoon() && vault.getRefreshToken() != null) {
+            if (isRefreshable && vault.isExpiringSoon() && vault.getRefreshToken() != null) {
                 refreshAccessTokenSynchronized(failedToken = vault.getAccessToken())
             }
             val token = vault.getAccessToken()
             if (token != null) {
                 tokenUsed = token
-                req.newBuilder().header("Authorization", "Bearer $token").build()
+                builder.header("Authorization", "Bearer $token").build()
             } else {
-                req
+                builder.build()
             }
         }
 
         val response = chain.proceed(outgoing)
-        if (response.code == 401 && tokenUsed != null && !explicitAuth && !isMediaPath) {
+        // Project Schicksal enforces mandatory auth on both /api/mihon/v1/* and /media/ + /midia/.
+        if (response.code == 401 && tokenUsed != null && isRefreshable) {
             val freshToken = refreshAccessTokenSynchronized(failedToken = tokenUsed)
             if (freshToken != null) {
                 response.close()
-                return chain.proceed(req.newBuilder().header("Authorization", "Bearer $freshToken").build())
+                val retryReq = outgoing.newBuilder()
+                    .header("Authorization", "Bearer $freshToken")
+                    .build()
+                return chain.proceed(retryReq)
             }
             vault.clearSession()
+            clearFeedCaches()
         }
         return response
     }
@@ -1097,6 +1006,8 @@ abstract class ProjectNox :
                         ageStatus = latest.ageStatus,
                         adultEligible = !latest.ageStatus.trim().equals("MINOR", ignoreCase = true),
                         blurNsfw = latest.blurNsfw,
+                        xpEligible = latest.xpEligible,
+                        xpReason = latest.xpReason,
                         lastSyncedEpochMs = latest.lastSyncedEpochMs,
                     ),
                 )
@@ -1116,18 +1027,77 @@ abstract class ProjectNox :
         }
     }
 
-    companion object {
+    internal data class FeedState(
+        val firstPage: Set<String>,
+        val previousPage: Set<String>,
+        val lastPage: Int,
+    )
+
+    internal companion object {
         private const val PAGE_SIZE = 24
-        private const val V1_NEGATIVE_TTL_MS = 60_000L
-        private const val DISCORD_URL = "https://discord.com/invite/qNAMYUEmGj"
+        internal const val PREF_ADULT_ENABLED = "pref_show_adult_18"
+        internal const val PREF_CATALOG_MODE = "pref_catalog_mode"
+        internal const val PREF_SYNC_PROGRESS = "pref_sync_progress"
+        internal const val PREF_NOX_HOST_SESSION_ACTIVE = "pref_nox_host_session_active"
+        internal const val PREF_NOX_HOST_AGE_STATUS = "pref_nox_host_age_status"
+        internal const val PREF_NOX_HOST_XP_ELIGIBLE = "pref_nox_host_xp_eligible"
+        internal const val PREF_NOX_HOST_XP_REASON = "pref_nox_host_xp_reason"
+        internal const val PREF_NOX_HOST_DISPLAY_NAME = "pref_nox_host_display_name"
+        internal const val PREF_NOX_HOST_USERNAME = "pref_nox_host_username"
+        internal const val PREF_NOX_HOST_LEVEL = "pref_nox_host_level"
+        internal const val PREF_NOX_HOST_SEASON_XP = "pref_nox_host_season_xp"
+        internal const val PREF_NOX_HOST_RANK = "pref_nox_host_rank"
 
-        private val CATALOG_CACHE_CONTROL = CacheControl.Builder().maxAge(60, TimeUnit.SECONDS).build()
-        private val RELEASES_CACHE_CONTROL = CacheControl.Builder().maxAge(30, TimeUnit.SECONDS).build()
+        internal fun formatXpPreferenceSummary(hasSession: Boolean, xpEligible: Boolean): String = when {
+            !hasSession -> "Entre na sua conta para verificar elegibilidade de XP · Toque para detalhes"
+            xpEligible -> "Ativo (validado por antifraude no servidor) · Toque para detalhes"
+            else -> "Indisponível no Mihon padrão (requer leitor oficial Project Schicksal) · Toque para detalhes"
+        }
 
-        private const val PREF_ADULT_ENABLED = "pref_show_adult_18"
-        private const val PREF_CATALOG_MODE = "pref_catalog_mode"
-        private const val PREF_SYNC_PROGRESS = "pref_sync_progress"
-        private const val PREF_NOX_HOST_SESSION_ACTIVE = "pref_nox_host_session_active"
-        private const val PREF_NOX_HOST_AGE_STATUS = "pref_nox_host_age_status"
+        internal const val LOGIN_REQUIRED_MESSAGE =
+            "Login obrigatório no Project Schicksal. Abra as configurações da extensão (três pontinhos → Configurações → Entrar na minha conta Project Schicksal) para entrar na sua conta e tente novamente."
+
+        internal const val ADULT_RESTRICTED_MESSAGE =
+            "Conteúdo adulto (+18) restrito para esta conta Project Schicksal (requer conta elegível)."
+
+        internal fun isAuthPublicRoute(path: String): Boolean = path.startsWith("/api/mihon/v1/auth/login") ||
+            path.startsWith("/api/mihon/v1/auth/recover") ||
+            path.startsWith("/api/mihon/v1/auth/device") ||
+            path.startsWith("/api/mihon/v1/auth/token") ||
+            path.startsWith("/api/mihon/v1/auth/refresh")
+
+        internal fun isMediaPath(path: String): Boolean = path.startsWith("/media/") || path.startsWith("/midia/")
+
+        internal fun shouldAttachBearerToken(isOwnHttpsHost: Boolean, path: String): Boolean {
+            if (!isOwnHttpsHost) return false
+            if (isAuthPublicRoute(path)) return false
+            return true
+        }
+
+        internal fun shouldStripCookieHeader(isOwnHttpsHost: Boolean, path: String): Boolean = isOwnHttpsHost && path.startsWith("/api/mihon/")
+
+        internal fun isAdultDenialBody(body: String): Boolean {
+            val lower = body.lowercase()
+            return lower.contains("adult") || lower.contains("+18") || lower.contains("maior de idade") || lower.contains("minor")
+        }
+
+        internal fun classifyErrorMessage(
+            code: Int,
+            requiresAdult: Boolean,
+            action: String,
+        ): String = when (code) {
+            401 -> LOGIN_REQUIRED_MESSAGE
+            403 -> if (requiresAdult) ADULT_RESTRICTED_MESSAGE else LOGIN_REQUIRED_MESSAGE
+            404 -> "Recurso não encontrado no Project Schicksal (404) ao $action."
+            429 -> "Limite de requisições atingido (429) ao $action. Aguarde alguns instantes e tente novamente."
+            else -> "Erro HTTP $code ao $action no Project Schicksal."
+        }
+
+        internal fun shouldStopPagination(
+            signature: Set<String>,
+            page: Int,
+            state: FeedState?,
+        ): Boolean = signature.isEmpty() ||
+            (state != null && (signature == state.firstPage || (page == state.lastPage + 1 && signature == state.previousPage)))
     }
 }
