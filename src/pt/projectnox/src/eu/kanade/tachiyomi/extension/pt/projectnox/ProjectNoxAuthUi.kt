@@ -622,9 +622,10 @@ class ProjectNoxAuthUi(
         root.addView(statusLabel)
         root.addView(actionsRow)
 
-        val isHostManaged = current.accessToken.isBlank()
+        val isHostV2Session = current.authMode == "host_v2"
+        val isMissingToken = current.accessToken.isBlank() && !isHostV2Session
         val reconnectBtn = createActionButton(context, "Entrar / Reconectar na conta", "#2563EB", "#FFFFFF").apply {
-            visibility = if (isHostManaged) View.VISIBLE else View.GONE
+            visibility = if (isMissingToken) View.VISIBLE else View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -635,7 +636,7 @@ class ProjectNoxAuthUi(
         root.addView(reconnectBtn)
 
         val logoutBtn = createActionButton(context, "Sair da conta", "#3B1219", "#FCA5A5").apply {
-            visibility = if (!isHostManaged) View.VISIBLE else View.GONE
+            visibility = if (!isMissingToken) View.VISIBLE else View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -741,8 +742,9 @@ class ProjectNoxAuthUi(
             }.onFailure { err ->
                 statusLabel.text = err.message ?: "Usando dados em cache local."
                 statusLabel.setTextColor(Color.parseColor("#FCA5A5"))
-                val hasTokenNow = !loadSession()?.accessToken.isNullOrBlank()
-                if (!hasTokenNow || (err.message?.contains("Login obrigatório", ignoreCase = true) == true)) {
+                val latest = loadSession()
+                val hasActiveNow = latest != null && (latest.accessToken.isNotBlank() || latest.authMode == "host_v2")
+                if (!hasActiveNow || (err.message?.contains("Login obrigatório", ignoreCase = true) == true)) {
                     reconnectBtn.visibility = View.VISIBLE
                     logoutBtn.visibility = View.GONE
                     onAuthStateChanged()

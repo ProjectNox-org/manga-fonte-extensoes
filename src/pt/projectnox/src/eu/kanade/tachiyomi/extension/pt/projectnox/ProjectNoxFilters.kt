@@ -44,15 +44,6 @@ class StatusFilter(
     val selectedValue: String get() = optionValues.getOrElse(state) { "" }
 }
 
-class CatalogModeOption(val label: String, val value: String)
-
-class CatalogModeFilter(
-    options: Array<CatalogModeOption>,
-) : Filter.Select<String>("Classificação do catálogo", options.map { it.label }.toTypedArray()) {
-    private val optionValues = options.map { it.value }
-    val selectedValue: String get() = optionValues.getOrElse(state) { "default" }
-}
-
 class TagCheckBox(
     name: String,
     val slug: String,
@@ -89,13 +80,6 @@ object ProjectNoxFilters {
         StatusOption("Cancelado", "CANCELLED"),
     )
 
-    val catalogModeOptions = arrayOf(
-        CatalogModeOption("Usar configuração da extensão", "default"),
-        CatalogModeOption("Apenas catálogo normal", "safe"),
-        CatalogModeOption("Apenas catálogo adulto (+18)", "adult"),
-        CatalogModeOption("Normal + adulto (+18) se autorizado", "all"),
-    )
-
     private val defaultTags = listOf(
         NoxTagDto(name = "Ação", slug = "acao", kind = "GENRE"),
         NoxTagDto(name = "Aventura", slug = "aventura", kind = "GENRE"),
@@ -113,7 +97,6 @@ object ProjectNoxFilters {
 
     fun buildFilterList(
         tags: List<NoxTagDto>,
-        adultAllowed: Boolean,
     ): FilterList {
         val effectiveTags = tags.ifEmpty { defaultTags }
         val genres = effectiveTags.filter { it.kind.equals("GENRE", ignoreCase = true) || it.kind.isBlank() }
@@ -124,10 +107,6 @@ object ProjectNoxFilters {
             KindFilter(kindOptions),
             StatusFilter(statusOptions),
         )
-
-        if (adultAllowed) {
-            filters += CatalogModeFilter(catalogModeOptions)
-        }
 
         if (genres.isNotEmpty()) {
             filters += GenreGroupFilter(

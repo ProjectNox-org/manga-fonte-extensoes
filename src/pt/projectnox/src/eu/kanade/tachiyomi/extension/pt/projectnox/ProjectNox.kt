@@ -1,12 +1,12 @@
 package eu.kanade.tachiyomi.extension.pt.projectnox
 
 import android.content.Intent
+import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
-import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
@@ -85,7 +85,28 @@ abstract class ProjectNox :
     private var accountPrefRef: WeakReference<Preference>? = null
     private var secondaryAuthPrefRef: WeakReference<Preference>? = null
     private var xpPrefRef: WeakReference<Preference>? = null
+    private var adultSwitchPrefRef: WeakReference<SwitchPreferenceCompat>? = null
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+
+    @Volatile
+    private var lastObservedHostEpoch: Long = -1L
+
+    @Volatile
+    private var lastObservedCatalogMode: String = ""
+
+    @Volatile
+    private var prefsListenerRegistered: Boolean = false
+
+    private val hostPrefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == PREF_ADULT_ENABLED || key == LEGACY_PREF_CATALOG_MODE) {
+            migrateLegacyAdultModeIfNeeded()
+            clearFeedCaches()
+            refreshPreferenceSummaries()
+        } else if (key != null && key.startsWith("pref_nox_host_")) {
+            syncHostEpochIfChanged()
+            refreshPreferenceSummaries()
+        }
+    }
 
     // Keep global headers neutral so KeiSource image requests send proper browser Accept image headers.
     override fun Headers.Builder.configureHeaders(): Headers.Builder = this
@@ -127,7 +148,7 @@ abstract class ProjectNox :
     }
 
     override suspend fun getPopularMangaList(page: Int): MangasPage {
-        ensureAuthenticatedToken()
+        ensureAuthenticatedSession()
         val mode = resolveEffectiveCatalogMode()
         return fetchCatalogPage(
             page = page,
@@ -142,7 +163,7 @@ abstract class ProjectNox :
     }
 
     override suspend fun getLatestMangaList(page: Int): MangasPage {
-        ensureAuthenticatedToken()
+        ensureAuthenticatedSession()
         val mode = resolveEffectiveCatalogMode()
         if (mode == "ALL") {
             return fetchCatalogPage(
@@ -157,7 +178,7 @@ abstract class ProjectNox :
             )
         }
 
-        val releaseMode = if (mode == "ADULT") "ADULT" else "NORMAL"
+        val releaseMode = "NORMAL"
         val feedKey = "releases:$releaseMode"
         if (page <= 1) {
             releasesCursors.keys.filter { it.startsWith("${releaseMode}_") }.forEach { releasesCursors.remove(it) }
@@ -178,9 +199,12 @@ abstract class ProjectNox :
             val code = res.code
             val bodyHint = runCatching { res.body.string() }.getOrDefault("")
             res.close()
+            if (code == 401 && isHostV2Active()) {
+                requestHostLogoutOnce()
+            }
             val adultDenied = shouldReportAdultRestriction(
                 code = code,
-                hasValidToken = vault.getAccessToken() != null,
+                hasValidToken = hasConnectedSession(),
                 bodyHint = bodyHint,
             )
             throw IOException(classifyErrorMessage(code, requiresAdult = adultDenied, action = "carregar lançamentos"))
@@ -195,11 +219,10 @@ abstract class ProjectNox :
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
-        ensureAuthenticatedToken()
+        ensureAuthenticatedSession()
         val sortValue = filters.firstInstanceOrNull<SortFilter>()?.selectedValue ?: "views"
         val kindValue = filters.firstInstanceOrNull<KindFilter>()?.selectedValue ?: ""
         val statusValue = filters.firstInstanceOrNull<StatusFilter>()?.selectedValue ?: ""
-        val modeOverride = filters.firstInstanceOrNull<CatalogModeFilter>()?.selectedValue ?: "default"
         val selectedTags = filters.filterIsInstance<GenreGroupFilter>()
             .flatMap { group -> group.state.filter { it.state }.map { it.slug } }
             .distinct()
@@ -214,7 +237,7 @@ abstract class ProjectNox :
         }
 
         val cleanQuery = query.trim()
-        val mode = resolveEffectiveCatalogMode(modeOverride)
+        val mode = resolveEffectiveCatalogMode()
         val feedKey = "search:$mode:$apiSort:$kindValue:$statusValue:${selectedTags.joinToString(",")}:${cleanQuery.lowercase()}"
         return fetchCatalogPage(
             page = page,
@@ -260,8 +283,7 @@ abstract class ProjectNox :
             data?.takeIf { it != JsonNull }?.parseAs<NoxTagsResponseDto>()?.tags
         }.getOrNull().orEmpty()
 
-        val adultAllowed = isAdultSettingEnabled() && isAdultAccountEligible()
-        return ProjectNoxFilters.buildFilterList(tags, adultAllowed)
+        return ProjectNoxFilters.buildFilterList(tags)
     }
 
     override suspend fun getMangaUpdate(
@@ -270,7 +292,7 @@ abstract class ProjectNox :
         fetchDetails: Boolean,
         fetchChapters: Boolean,
     ): SMangaUpdate {
-        ensureAuthenticatedToken()
+        ensureAuthenticatedSession()
         val slug = extractWorkSlug(manga.url)
         val res = client.get(
             "$baseUrl/api/mihon/v1/work/$slug",
@@ -283,9 +305,12 @@ abstract class ProjectNox :
             val code = res.code
             val bodyHint = runCatching { res.body.string() }.getOrDefault("")
             res.close()
+            if (code == 401 && isHostV2Active()) {
+                requestHostLogoutOnce()
+            }
             val adultDenied = shouldReportAdultRestriction(
                 code = code,
-                hasValidToken = vault.getAccessToken() != null,
+                hasValidToken = hasConnectedSession(),
                 bodyHint = bodyHint,
             )
             throw IOException(classifyErrorMessage(code, requiresAdult = adultDenied, action = "carregar os detalhes da obra"))
@@ -302,7 +327,7 @@ abstract class ProjectNox :
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
-        ensureAuthenticatedToken()
+        ensureAuthenticatedSession()
         val chapterId = chapter.url.substringBefore("|").trim()
         if (chapterId.isBlank()) {
             throw IOException("Identificador do capítulo inválido.")
@@ -319,9 +344,12 @@ abstract class ProjectNox :
             val code = res.code
             val bodyHint = runCatching { res.body.string() }.getOrDefault("")
             res.close()
+            if (code == 401 && isHostV2Active()) {
+                requestHostLogoutOnce()
+            }
             val adultDenied = shouldReportAdultRestriction(
                 code = code,
-                hasValidToken = vault.getAccessToken() != null,
+                hasValidToken = hasConnectedSession(),
                 bodyHint = bodyHint,
             )
             throw IOException(classifyErrorMessage(code, requiresAdult = adultDenied, action = "carregar páginas do capítulo"))
@@ -363,6 +391,8 @@ abstract class ProjectNox :
     }
 
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
+        ensurePrefsListenerRegistered()
+        syncHostEpochIfChanged()
         val context = screen.context
 
         val primaryAccountPref = createPreference(context, PREF_UI_ACCOUNT_PRIMARY).apply {
@@ -401,31 +431,17 @@ abstract class ProjectNox :
         secondaryAuthPrefRef = WeakReference(secondaryAccountPref)
         screen.addPreference(secondaryAccountPref)
 
+        migrateLegacyAdultModeIfNeeded()
+
         val adultSwitchPref = SwitchPreferenceCompat(context).apply {
             key = PREF_ADULT_ENABLED
             applyPreferenceMetadata(this, persistent = true)
             title = "Exibir conteúdo adulto (+18)"
-            summary = "Desativado por padrão. Requer conta Project Schicksal conectada (bloqueado para menores de 18 anos)."
+            summary = "Desativado por padrão (exibe apenas obras normais). Ao ativar, exibe obras normais e adultas (+18) juntas. Requer conta Project Schicksal elegível."
             setDefaultValue(false)
         }
 
-        val catalogModePref = ListPreference(context).apply {
-            key = PREF_CATALOG_MODE
-            applyPreferenceMetadata(this, persistent = true)
-            title = "Modo de catálogo padrão"
-            summary = "%s"
-            entries = arrayOf(
-                "Apenas conteúdo normal",
-                "Apenas conteúdo adulto (+18)",
-                "Todos os conteúdos permitidos",
-            )
-            entryValues = arrayOf("normal", "adult", "all")
-            setDefaultValue("normal")
-        }
-
-        var syncingAdultPrefs = false
         adultSwitchPref.setOnPreferenceChangeListener { _, newValue ->
-            if (syncingAdultPrefs) return@setOnPreferenceChangeListener true
             val enable = newValue == true
             if (enable && !hasConnectedSession()) {
                 Toast.makeText(
@@ -443,56 +459,12 @@ abstract class ProjectNox :
                 ).show()
                 return@setOnPreferenceChangeListener false
             }
-            syncingAdultPrefs = true
-            try {
-                if (!enable) {
-                    if (catalogModePref.value != "normal") {
-                        catalogModePref.value = "normal"
-                    }
-                } else if (catalogModePref.value == "normal" || catalogModePref.value.isNullOrBlank()) {
-                    catalogModePref.value = "all"
-                }
-                clearFeedCaches()
-            } finally {
-                syncingAdultPrefs = false
-            }
-            true
-        }
-
-        catalogModePref.setOnPreferenceChangeListener { _, newValue ->
-            if (syncingAdultPrefs) return@setOnPreferenceChangeListener true
-            val mode = newValue?.toString() ?: "normal"
-            val wantsAdult = mode == "adult" || mode == "all"
-            if (wantsAdult && !hasConnectedSession()) {
-                Toast.makeText(
-                    context,
-                    "Entre na sua conta Project Schicksal para habilitar o conteúdo +18.",
-                    Toast.LENGTH_SHORT,
-                ).show()
-                return@setOnPreferenceChangeListener false
-            }
-            if (wantsAdult && !isAdultAccountEligible()) {
-                Toast.makeText(
-                    context,
-                    "Conteúdo +18 bloqueado para contas menores de 18 anos.",
-                    Toast.LENGTH_SHORT,
-                ).show()
-                return@setOnPreferenceChangeListener false
-            }
-            syncingAdultPrefs = true
-            try {
-                if (adultSwitchPref.isChecked != wantsAdult) {
-                    adultSwitchPref.isChecked = wantsAdult
-                }
-                clearFeedCaches()
-            } finally {
-                syncingAdultPrefs = false
-            }
+            clearFeedCaches()
             true
         }
 
         screen.addPreference(adultSwitchPref)
-        screen.addPreference(catalogModePref)
+        adultSwitchPrefRef = WeakReference(adultSwitchPref)
 
         SwitchPreferenceCompat(context).apply {
             key = PREF_SYNC_PROGRESS
@@ -533,10 +505,12 @@ abstract class ProjectNox :
     }
 
     private fun refreshPreferenceSummariesNow() {
-        val extSession = vault.loadSession()?.takeIf { it.accessToken.isNotBlank() }
+        syncHostEpochIfChanged()
+        val effective = loadEffectiveSession()
         val accountPref = accountPrefRef?.get()
         val secondaryPref = secondaryAuthPrefRef?.get()
         val xpPref = xpPrefRef?.get()
+        val adultSwitch = adultSwitchPrefRef?.get()
 
         fun setIfChanged(pref: Preference?, newTitle: String, newSummary: String) {
             if (pref == null) return
@@ -544,18 +518,22 @@ abstract class ProjectNox :
             if (pref.summary?.toString() != newSummary) pref.summary = newSummary
         }
 
-        if (extSession != null) {
-            val formattedXp = numberFormat.format(extSession.seasonXp.coerceAtLeast(extSession.xp))
-            val rankText = if (extSession.rankPosition > 0) " · #${extSession.rankPosition}" else ""
+        if (effective != null) {
+            val formattedXp = numberFormat.format(effective.seasonXp.coerceAtLeast(effective.xp))
+            val rankText = if (effective.rankPosition > 0) " · #${effective.rankPosition}" else ""
             setIfChanged(
                 accountPref,
-                extSession.displayName.ifBlank { extSession.username },
-                "Nível ${extSession.level} · $formattedXp XP$rankText · Toque para ver perfil",
+                effective.displayName.ifBlank { effective.username },
+                "Nível ${effective.level} · $formattedXp XP$rankText · Toque para ver perfil",
             )
             setIfChanged(
                 secondaryPref,
                 "Sair da conta",
-                "@${extSession.username} · Toque para desconectar imediatamente",
+                if (effective.username.isNotBlank()) {
+                    "@${effective.username} · Toque para desconectar imediatamente"
+                } else {
+                    "Toque para desconectar imediatamente"
+                },
             )
         } else {
             setIfChanged(
@@ -570,6 +548,11 @@ abstract class ProjectNox :
             )
         }
 
+        val adultEnabled = isAdultSettingEnabled() && isAdultAccountEligible()
+        if (adultSwitch != null && adultSwitch.isChecked != adultEnabled) {
+            adultSwitch.isChecked = adultEnabled
+        }
+
         val xpState = resolveXpState()
         val xpSummary = formatXpPreferenceSummary(hasSession = xpState.first, xpEligible = xpState.second)
         if (xpPref != null && xpPref.summary?.toString() != xpSummary) {
@@ -578,14 +561,54 @@ abstract class ProjectNox :
     }
 
     private fun resolveXpState(): Triple<Boolean, Boolean, String> {
-        val extSession = vault.loadSession()?.takeIf { it.accessToken.isNotBlank() }
-        if (extSession != null) {
-            return Triple(true, extSession.xpEligible, extSession.xpReason)
+        val effective = loadEffectiveSession()
+        if (effective != null) {
+            return Triple(true, effective.xpEligible, effective.xpReason)
         }
         return Triple(false, false, "")
     }
 
-    private fun loadEffectiveSession(): NoxStoredSession? = vault.loadSession()?.takeIf { it.accessToken.isNotBlank() }
+    private fun loadEffectiveSession(): NoxStoredSession? {
+        syncHostEpochIfChanged()
+        if (isHostV2Active()) {
+            val username = preferences.getString(PREF_NOX_HOST_USERNAME, "").orEmpty()
+            val displayName = preferences.getString(PREF_NOX_HOST_DISPLAY_NAME, "").orEmpty()
+            val ageStatus = preferences.getString(PREF_NOX_HOST_AGE_STATUS, "UNKNOWN").orEmpty()
+            val xpEligible = preferences.getBoolean(PREF_NOX_HOST_XP_ELIGIBLE, false)
+            val xpReason = preferences.getString(PREF_NOX_HOST_XP_REASON, "").orEmpty()
+            val seasonXp = preferences.getLong(PREF_NOX_HOST_SEASON_XP, 0L)
+            return NoxStoredSession(
+                accessToken = "",
+                authMode = AUTH_MODE_HOST_V2,
+                userId = preferences.getString(PREF_NOX_HOST_USER_ID, "").orEmpty(),
+                username = username,
+                displayName = displayName.ifBlank { username.ifBlank { "Conta Project Schicksal" } },
+                avatarUrl = preferences.getString(PREF_NOX_HOST_AVATAR_URL, "").orEmpty(),
+                avatarCropX = preferences.getFloat(PREF_NOX_HOST_AVATAR_CROP_X, 50f),
+                avatarCropY = preferences.getFloat(PREF_NOX_HOST_AVATAR_CROP_Y, 50f),
+                avatarCropZoom = preferences.getFloat(PREF_NOX_HOST_AVATAR_CROP_ZOOM, 1f),
+                bannerUrl = preferences.getString(PREF_NOX_HOST_BANNER_URL, "").orEmpty(),
+                bannerCropX = preferences.getFloat(PREF_NOX_HOST_BANNER_CROP_X, 50f),
+                bannerCropY = preferences.getFloat(PREF_NOX_HOST_BANNER_CROP_Y, 50f),
+                bannerCropZoom = preferences.getFloat(PREF_NOX_HOST_BANNER_CROP_ZOOM, 1f),
+                frameName = preferences.getString(PREF_NOX_HOST_FRAME_NAME, "").orEmpty(),
+                frameCss = preferences.getString(PREF_NOX_HOST_FRAME_COLOR, "").orEmpty(),
+                titleName = preferences.getString(PREF_NOX_HOST_EQUIPPED_TITLE, "").orEmpty(),
+                level = preferences.getInt(PREF_NOX_HOST_LEVEL, 1),
+                xp = seasonXp,
+                seasonXp = seasonXp,
+                progressPercent = preferences.getInt(PREF_NOX_HOST_PROGRESS_PERCENT, 0),
+                rankPosition = preferences.getInt(PREF_NOX_HOST_RANK, 0),
+                unlockedAchievements = preferences.getInt(PREF_NOX_HOST_UNLOCKED_ACH, 0),
+                totalAchievements = preferences.getInt(PREF_NOX_HOST_TOTAL_ACH, 0),
+                ageStatus = ageStatus,
+                adultEligible = !ageStatus.trim().equals("MINOR", ignoreCase = true),
+                xpEligible = xpEligible,
+                xpReason = xpReason,
+            )
+        }
+        return vault.loadSession()?.takeIf { it.accessToken.isNotBlank() }
+    }
 
     private fun addLinkPreference(
         screen: PreferenceScreen,
@@ -634,9 +657,12 @@ abstract class ProjectNox :
             val code = res.code
             val bodyHint = runCatching { res.body.string() }.getOrDefault("")
             res.close()
+            if (code == 401 && isHostV2Active()) {
+                requestHostLogoutOnce()
+            }
             val adultDenied = shouldReportAdultRestriction(
                 code = code,
-                hasValidToken = vault.getAccessToken() != null,
+                hasValidToken = hasConnectedSession(),
                 bodyHint = bodyHint,
             )
             throw IOException(classifyErrorMessage(code, requiresAdult = adultDenied, action = "carregar catálogo"))
@@ -670,36 +696,110 @@ abstract class ProjectNox :
         feedPageSignatures.clear()
     }
 
-    private fun ensureAuthenticatedToken(): String = vault.getAccessToken()
-        ?: throw IOException(LOGIN_REQUIRED_MESSAGE)
-
-    // Never trust legacy pref_nox_host_session_active from older app builds (e.g. 0.3.7)
-    // unless the extension actually holds a valid bearer token for projectschicksal.org.
-    private fun hasConnectedSession(): Boolean = isSessionConnected(
-        extAccessToken = vault.getAccessToken(),
-        hostSessionActiveFlag = preferences.getBoolean(PREF_NOX_HOST_SESSION_ACTIVE, false),
-    )
-
-    private fun isAdultAccountEligible(): Boolean {
-        val session = vault.loadSession()?.takeIf { it.accessToken.isNotBlank() } ?: return false
-        return !session.ageStatus.trim().equals("MINOR", ignoreCase = true)
+    private fun ensurePrefsListenerRegistered() {
+        if (!prefsListenerRegistered) {
+            runCatching {
+                preferences.registerOnSharedPreferenceChangeListener(hostPrefsListener)
+                prefsListenerRegistered = true
+            }
+        }
     }
 
-    private fun isAdultSettingEnabled(): Boolean = preferences.getBoolean(PREF_ADULT_ENABLED, false)
+    private fun isHostV2Capable(): Boolean = isHostV2Capable(
+        protocolVersion = preferences.getInt(PREF_NOX_HOST_PROTOCOL_VERSION, 0),
+        hostBaseUrl = preferences.getString(PREF_NOX_HOST_BASE_URL, null),
+        expectedBaseUrl = baseUrl,
+    )
 
-    private fun resolveEffectiveCatalogMode(filterOverride: String = "default"): String {
-        if (!isAdultSettingEnabled() || !isAdultAccountEligible()) return "NORMAL"
-        val requested = if (filterOverride == "default") {
-            preferences.getString(PREF_CATALOG_MODE, "normal") ?: "normal"
-        } else {
-            filterOverride
+    private fun isHostV2Active(): Boolean = isHostV2Active(
+        protocolVersion = preferences.getInt(PREF_NOX_HOST_PROTOCOL_VERSION, 0),
+        hostBaseUrl = preferences.getString(PREF_NOX_HOST_BASE_URL, null),
+        expectedBaseUrl = baseUrl,
+        hostSessionActive = preferences.getBoolean(PREF_NOX_HOST_SESSION_ACTIVE, false),
+    )
+
+    private fun syncHostEpochIfChanged() {
+        if (!isHostV2Capable()) return
+        val epoch = preferences.getLong(PREF_NOX_HOST_SESSION_EPOCH, 0L)
+        if (epoch != lastObservedHostEpoch) {
+            lastObservedHostEpoch = epoch
+            // Host session transitioned (login/logout/user switch): drop stale extension caches and token.
+            vault.clearSession()
+            clearFeedCaches()
         }
-        return when (requested.lowercase()) {
-            "adult" -> "ADULT"
-            "all" -> "ALL"
-            "normal" -> if (filterOverride == "default") "ALL" else "NORMAL"
-            else -> "ALL"
+    }
+
+    private fun requestHostLogoutOnce() {
+        if (!isHostV2Active()) return
+        val nextNonce = maxOf(
+            preferences.getLong(PREF_NOX_HOST_LOGOUT_NONCE, 0L) + 1L,
+            System.currentTimeMillis(),
+        )
+        preferences.edit()
+            .putLong(PREF_NOX_HOST_LOGOUT_NONCE, nextNonce)
+            .apply()
+        clearFeedCaches()
+    }
+
+    private fun ensureAuthenticatedSession() {
+        ensurePrefsListenerRegistered()
+        syncHostEpochIfChanged()
+        if (!hasConnectedSession()) {
+            throw IOException(LOGIN_REQUIRED_MESSAGE)
         }
+    }
+
+    // Legacy 0.3.7 builds do NOT set pref_nox_host_protocol_version >= 2, so they NEVER deadlock.
+    // Unified v2 host builds set protocol=2 + matching baseUrl and inject Bearer in NetworkHelper.
+    private fun hasConnectedSession(): Boolean {
+        syncHostEpochIfChanged()
+        return isSessionConnected(
+            extAccessToken = vault.getAccessToken(),
+            hostProtocolVersion = preferences.getInt(PREF_NOX_HOST_PROTOCOL_VERSION, 0),
+            hostBaseUrl = preferences.getString(PREF_NOX_HOST_BASE_URL, null),
+            expectedBaseUrl = baseUrl,
+            hostSessionActiveFlag = preferences.getBoolean(PREF_NOX_HOST_SESSION_ACTIVE, false),
+        )
+    }
+
+    private fun isAdultAccountEligible(): Boolean {
+        syncHostEpochIfChanged()
+        return isAdultEligibleForSession(
+            extSession = vault.loadSession()?.takeIf { it.accessToken.isNotBlank() },
+            hostV2Active = isHostV2Active(),
+            hostAgeStatus = preferences.getString(PREF_NOX_HOST_AGE_STATUS, "UNKNOWN"),
+        )
+    }
+
+    private fun migrateLegacyAdultModeIfNeeded() {
+        if (!preferences.contains(LEGACY_PREF_CATALOG_MODE)) return
+        val legacyValue = preferences.getString(LEGACY_PREF_CATALOG_MODE, null)
+        val migratedEnabled = resolveLegacyAdultToggle(
+            currentEnabled = preferences.getBoolean(PREF_ADULT_ENABLED, false),
+            legacyMode = legacyValue,
+        )
+        val effectiveEnabled = migratedEnabled && isAdultAccountEligible()
+        preferences.edit()
+            .putBoolean(PREF_ADULT_ENABLED, effectiveEnabled)
+            .remove(LEGACY_PREF_CATALOG_MODE)
+            .apply()
+    }
+
+    private fun isAdultSettingEnabled(): Boolean {
+        migrateLegacyAdultModeIfNeeded()
+        return preferences.getBoolean(PREF_ADULT_ENABLED, false)
+    }
+
+    private fun resolveEffectiveCatalogMode(): String {
+        val resolved = resolveEffectiveCatalogMode(
+            adultEnabled = isAdultSettingEnabled(),
+            adultEligible = isAdultAccountEligible(),
+        )
+        if (resolved != lastObservedCatalogMode) {
+            lastObservedCatalogMode = resolved
+            clearFeedCaches()
+        }
+        return resolved
     }
 
     private fun extractWorkSlug(rawUrl: String): String {
@@ -800,8 +900,14 @@ abstract class ProjectNox :
     }
 
     private suspend fun syncAuthenticatedProfile(): Result<NoxStoredSession> = runCatching {
-        val current = vault.loadSession()?.takeIf { it.accessToken.isNotBlank() }
-            ?: throw IOException(LOGIN_REQUIRED_MESSAGE)
+        syncHostEpochIfChanged()
+        val hostMode = isHostV2Active()
+        val current = if (hostMode) {
+            loadEffectiveSession()
+        } else {
+            vault.loadSession()?.takeIf { it.accessToken.isNotBlank() }
+                ?: throw IOException(LOGIN_REQUIRED_MESSAGE)
+        }
         val v1Res = client.get(
             "$baseUrl/api/mihon/v1/me",
             Fetch.XHR,
@@ -857,14 +963,46 @@ abstract class ProjectNox :
                 xpReason = xpReason,
                 lastSyncedEpochMs = System.currentTimeMillis(),
             )
-            vault.saveSession(updated)
+            if (hostMode) {
+                preferences.edit()
+                    .putString(PREF_NOX_HOST_USER_ID, updated.userId)
+                    .putString(PREF_NOX_HOST_AGE_STATUS, normalizedAge)
+                    .putBoolean(PREF_NOX_HOST_XP_ELIGIBLE, xpEligible)
+                    .putString(PREF_NOX_HOST_XP_REASON, xpReason)
+                    .putString(PREF_NOX_HOST_DISPLAY_NAME, updated.displayName)
+                    .putString(PREF_NOX_HOST_USERNAME, updated.username)
+                    .putString(PREF_NOX_HOST_AVATAR_URL, updated.avatarUrl)
+                    .putFloat(PREF_NOX_HOST_AVATAR_CROP_X, updated.avatarCropX)
+                    .putFloat(PREF_NOX_HOST_AVATAR_CROP_Y, updated.avatarCropY)
+                    .putFloat(PREF_NOX_HOST_AVATAR_CROP_ZOOM, updated.avatarCropZoom)
+                    .putString(PREF_NOX_HOST_BANNER_URL, updated.bannerUrl)
+                    .putFloat(PREF_NOX_HOST_BANNER_CROP_X, updated.bannerCropX)
+                    .putFloat(PREF_NOX_HOST_BANNER_CROP_Y, updated.bannerCropY)
+                    .putFloat(PREF_NOX_HOST_BANNER_CROP_ZOOM, updated.bannerCropZoom)
+                    .putString(PREF_NOX_HOST_FRAME_NAME, updated.frameName)
+                    .putString(PREF_NOX_HOST_FRAME_COLOR, updated.frameCss)
+                    .putString(PREF_NOX_HOST_EQUIPPED_TITLE, updated.titleName)
+                    .putInt(PREF_NOX_HOST_LEVEL, updated.level)
+                    .putLong(PREF_NOX_HOST_SEASON_XP, updated.seasonXp.coerceAtLeast(updated.xp))
+                    .putInt(PREF_NOX_HOST_PROGRESS_PERCENT, updated.progressPercent)
+                    .putInt(PREF_NOX_HOST_UNLOCKED_ACH, updated.unlockedAchievements)
+                    .putInt(PREF_NOX_HOST_TOTAL_ACH, updated.totalAchievements)
+                    .putInt(PREF_NOX_HOST_RANK, updated.rankPosition)
+                    .apply()
+            } else {
+                vault.saveSession(updated)
+            }
             return@runCatching updated
         }
 
         val code = v1Res.code
         v1Res.close()
         if (code == 401 || code == 403) {
-            vault.clearSession()
+            if (hostMode) {
+                requestHostLogoutOnce()
+            } else {
+                vault.clearSession()
+            }
             clearFeedCaches()
             throw IOException(LOGIN_REQUIRED_MESSAGE)
         }
@@ -872,7 +1010,7 @@ abstract class ProjectNox :
     }
 
     private suspend fun loadSeasonRanking(): Result<NoxRankingResponseDto> = runCatching {
-        ensureAuthenticatedToken()
+        ensureAuthenticatedSession()
         val res = client.get(
             "$baseUrl/api/mihon/v1/ranking?page=1",
             Fetch.XHR,
@@ -893,6 +1031,13 @@ abstract class ProjectNox :
     }.getOrNull()
 
     private suspend fun revokeAndClearSession() {
+        val hostMode = isHostV2Active()
+        if (hostMode) {
+            requestHostLogoutOnce()
+            vault.clearSession()
+            clearFeedCaches()
+            return
+        }
         runCatching {
             if (vault.getAccessToken() != null) {
                 client.post(
@@ -907,7 +1052,7 @@ abstract class ProjectNox :
         clearFeedCaches()
         preferences.edit()
             .putBoolean(PREF_ADULT_ENABLED, false)
-            .putString(PREF_CATALOG_MODE, "normal")
+            .remove(LEGACY_PREF_CATALOG_MODE)
             .apply()
     }
 
@@ -1056,7 +1201,16 @@ abstract class ProjectNox :
     internal companion object {
         private const val PAGE_SIZE = 24
         internal const val PREF_ADULT_ENABLED = "pref_show_adult_18"
-        internal const val PREF_CATALOG_MODE = "pref_catalog_mode"
+        private const val LEGACY_PREF_CATALOG_MODE = "pref_catalog_mode"
+        private val LEGACY_ADULT_ON_MODES = setOf(
+            "adult",
+            "only_adult",
+            "somente adulto",
+            "apenas +18",
+            "apenas conteúdo adulto (+18)",
+            "all",
+            "todos",
+        )
         internal const val PREF_SYNC_PROGRESS = "pref_sync_progress"
         internal const val PREF_UI_ACCOUNT_PRIMARY = "pref_ui_account_primary"
         internal const val PREF_UI_RANKING = "pref_ui_ranking"
@@ -1065,7 +1219,36 @@ abstract class ProjectNox :
         internal const val PREF_UI_SITE = "pref_ui_site"
         internal const val PREF_UI_PRIVACY = "pref_ui_privacy"
         internal const val PREF_UI_ABOUT = "pref_ui_about"
+        internal const val AUTH_MODE_HOST_V2 = "host_v2"
+        internal const val MIN_HOST_PROTOCOL_VERSION = 2
+        internal const val PREF_NOX_HOST_PROTOCOL_VERSION = "pref_nox_host_protocol_version"
+        internal const val PREF_NOX_HOST_BASE_URL = "pref_nox_host_base_url"
+        internal const val PREF_NOX_HOST_SESSION_EPOCH = "pref_nox_host_session_epoch"
+        internal const val PREF_NOX_HOST_LOGOUT_NONCE = "pref_nox_host_logout_nonce"
         internal const val PREF_NOX_HOST_SESSION_ACTIVE = "pref_nox_host_session_active"
+        internal const val PREF_NOX_HOST_USER_ID = "pref_nox_host_user_id"
+        internal const val PREF_NOX_HOST_AGE_STATUS = "pref_nox_host_age_status"
+        internal const val PREF_NOX_HOST_XP_ELIGIBLE = "pref_nox_host_xp_eligible"
+        internal const val PREF_NOX_HOST_XP_REASON = "pref_nox_host_xp_reason"
+        internal const val PREF_NOX_HOST_DISPLAY_NAME = "pref_nox_host_display_name"
+        internal const val PREF_NOX_HOST_USERNAME = "pref_nox_host_username"
+        internal const val PREF_NOX_HOST_AVATAR_URL = "pref_nox_host_avatar_url"
+        internal const val PREF_NOX_HOST_AVATAR_CROP_X = "pref_nox_host_avatar_crop_x"
+        internal const val PREF_NOX_HOST_AVATAR_CROP_Y = "pref_nox_host_avatar_crop_y"
+        internal const val PREF_NOX_HOST_AVATAR_CROP_ZOOM = "pref_nox_host_avatar_crop_zoom"
+        internal const val PREF_NOX_HOST_BANNER_URL = "pref_nox_host_banner_url"
+        internal const val PREF_NOX_HOST_BANNER_CROP_X = "pref_nox_host_banner_crop_x"
+        internal const val PREF_NOX_HOST_BANNER_CROP_Y = "pref_nox_host_banner_crop_y"
+        internal const val PREF_NOX_HOST_BANNER_CROP_ZOOM = "pref_nox_host_banner_crop_zoom"
+        internal const val PREF_NOX_HOST_FRAME_NAME = "pref_nox_host_frame_name"
+        internal const val PREF_NOX_HOST_FRAME_COLOR = "pref_nox_host_frame_color"
+        internal const val PREF_NOX_HOST_EQUIPPED_TITLE = "pref_nox_host_equipped_title"
+        internal const val PREF_NOX_HOST_LEVEL = "pref_nox_host_level"
+        internal const val PREF_NOX_HOST_SEASON_XP = "pref_nox_host_season_xp"
+        internal const val PREF_NOX_HOST_PROGRESS_PERCENT = "pref_nox_host_progress_percent"
+        internal const val PREF_NOX_HOST_UNLOCKED_ACH = "pref_nox_host_unlocked_ach"
+        internal const val PREF_NOX_HOST_TOTAL_ACH = "pref_nox_host_total_ach"
+        internal const val PREF_NOX_HOST_RANK = "pref_nox_host_rank"
 
         // Single source of truth for all extension preference keys (every row has a unique, explicit key).
         internal val ALL_PREFERENCE_KEYS = listOf(
@@ -1073,7 +1256,6 @@ abstract class ProjectNox :
             PREF_UI_RANKING,
             PREF_UI_ACCOUNT_SECONDARY,
             PREF_ADULT_ENABLED,
-            PREF_CATALOG_MODE,
             PREF_SYNC_PROGRESS,
             PREF_UI_XP,
             PREF_UI_SITE,
@@ -1081,12 +1263,56 @@ abstract class ProjectNox :
             PREF_UI_ABOUT,
         )
 
-        // Legacy host flags (e.g. app 0.3.7) must NEVER count as connected without a real extension Bearer token.
-        internal fun isSessionConnected(extAccessToken: String?, hostSessionActiveFlag: Boolean): Boolean {
-            @Suppress("UNUSED_PARAMETER")
-            val ignoredLegacyFlag = hostSessionActiveFlag
-            return !extAccessToken.isNullOrBlank()
+        internal fun isHostV2Capable(
+            protocolVersion: Int,
+            hostBaseUrl: String?,
+            expectedBaseUrl: String,
+        ): Boolean = protocolVersion >= MIN_HOST_PROTOCOL_VERSION &&
+            hostBaseUrl?.trim()?.trimEnd('/').equals(expectedBaseUrl.trim().trimEnd('/'), ignoreCase = true)
+
+        internal fun isHostV2Active(
+            protocolVersion: Int,
+            hostBaseUrl: String?,
+            expectedBaseUrl: String,
+            hostSessionActive: Boolean,
+        ): Boolean = hostSessionActive && isHostV2Capable(protocolVersion, hostBaseUrl, expectedBaseUrl)
+
+        // Legacy host flags (e.g. app 0.3.7 without protocol v2) must NEVER count as connected without a real extension token.
+        internal fun isSessionConnected(
+            extAccessToken: String?,
+            hostProtocolVersion: Int = 0,
+            hostBaseUrl: String? = null,
+            expectedBaseUrl: String = "https://projectschicksal.org",
+            hostSessionActiveFlag: Boolean = false,
+        ): Boolean = !extAccessToken.isNullOrBlank() ||
+            isHostV2Active(hostProtocolVersion, hostBaseUrl, expectedBaseUrl, hostSessionActiveFlag)
+
+        internal fun isAdultEligibleForSession(
+            extSession: NoxStoredSession?,
+            hostV2Active: Boolean,
+            hostAgeStatus: String?,
+        ): Boolean {
+            if (hostV2Active) {
+                return !hostAgeStatus.orEmpty().trim().equals("MINOR", ignoreCase = true)
+            }
+            if (extSession != null) {
+                return !extSession.ageStatus.trim().equals("MINOR", ignoreCase = true)
+            }
+            return false
         }
+
+        internal fun resolveLegacyAdultToggle(
+            currentEnabled: Boolean,
+            legacyMode: String?,
+        ): Boolean {
+            val normalized = legacyMode?.trim()?.lowercase().orEmpty()
+            return if (normalized in LEGACY_ADULT_ON_MODES) true else currentEnabled
+        }
+
+        internal fun resolveEffectiveCatalogMode(
+            adultEnabled: Boolean,
+            adultEligible: Boolean,
+        ): String = if (adultEnabled && adultEligible) "ALL" else "NORMAL"
 
         // Only report adult (+18) restriction when authenticated AND the server explicitly denied adult access.
         internal fun shouldReportAdultRestriction(

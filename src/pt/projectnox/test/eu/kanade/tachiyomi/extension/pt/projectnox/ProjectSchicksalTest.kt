@@ -210,11 +210,11 @@ class ProjectSchicksalTest {
         assertTrue(ProjectNox.shouldStopPagination(page1, 2, state))
         assertFalse(ProjectNox.shouldStopPagination(setOf("/obra/c", "/obra/d"), 2, state))
 
-        val normalFilters = ProjectNoxFilters.buildFilterList(emptyList(), adultAllowed = false)
-        assertTrue(normalFilters.none { it is CatalogModeFilter })
-
-        val adultFilters = ProjectNoxFilters.buildFilterList(emptyList(), adultAllowed = true)
-        assertTrue(adultFilters.any { it is CatalogModeFilter })
+        val filters = ProjectNoxFilters.buildFilterList(emptyList())
+        assertTrue(filters.any { it is SortFilter })
+        assertTrue(filters.any { it is KindFilter })
+        assertTrue(filters.any { it is StatusFilter })
+        assertTrue(filters.none { it.name.contains("Classificação", ignoreCase = true) })
     }
 
     @Test
@@ -253,12 +253,45 @@ class ProjectSchicksalTest {
 
     @Test
     fun `legacy host session flag without valid extension token never locks login`() {
-        assertFalse(ProjectNox.isSessionConnected(extAccessToken = null, hostSessionActiveFlag = true))
-        assertFalse(ProjectNox.isSessionConnected(extAccessToken = "", hostSessionActiveFlag = true))
-        assertFalse(ProjectNox.isSessionConnected(extAccessToken = "   ", hostSessionActiveFlag = true))
+        // Legacy app 0.3.7 (no protocol v2) with stale flag and no token -> NOT connected
+        assertFalse(ProjectNox.isSessionConnected(extAccessToken = null, hostProtocolVersion = 0, hostBaseUrl = null, hostSessionActiveFlag = true))
+        assertFalse(ProjectNox.isSessionConnected(extAccessToken = "", hostProtocolVersion = 0, hostBaseUrl = "https://projectschicksal.org", hostSessionActiveFlag = true))
+        assertFalse(ProjectNox.isSessionConnected(extAccessToken = "   ", hostProtocolVersion = 1, hostBaseUrl = "https://projectschicksal.org", hostSessionActiveFlag = true))
+        assertFalse(ProjectNox.isSessionConnected(extAccessToken = null, hostProtocolVersion = 2, hostBaseUrl = "https://projectnox.org", hostSessionActiveFlag = true))
+        assertFalse(ProjectNox.isSessionConnected(extAccessToken = null, hostProtocolVersion = 2, hostBaseUrl = "https://projectschicksal.org", hostSessionActiveFlag = false))
         assertFalse(ProjectNox.isSessionConnected(extAccessToken = null, hostSessionActiveFlag = false))
+
+        // Unified Host v2 with matching baseUrl and active session -> CONNECTED (token injected by NetworkHelper)
+        assertTrue(ProjectNox.isSessionConnected(extAccessToken = null, hostProtocolVersion = 2, hostBaseUrl = "https://projectschicksal.org", hostSessionActiveFlag = true))
+        assertTrue(ProjectNox.isSessionConnected(extAccessToken = null, hostProtocolVersion = 2, hostBaseUrl = "https://projectschicksal.org/", hostSessionActiveFlag = true))
+
+        // Pure Mihon / standalone extension token -> CONNECTED
         assertTrue(ProjectNox.isSessionConnected(extAccessToken = "valid-schicksal-jwt", hostSessionActiveFlag = false))
         assertTrue(ProjectNox.isSessionConnected(extAccessToken = "valid-schicksal-jwt", hostSessionActiveFlag = true))
+    }
+
+    @Test
+    fun `host v2 adult eligibility and binary catalog mode resolution stay synchronized`() {
+        assertTrue(ProjectNox.isAdultEligibleForSession(extSession = null, hostV2Active = true, hostAgeStatus = "ADULT"))
+        assertTrue(ProjectNox.isAdultEligibleForSession(extSession = null, hostV2Active = true, hostAgeStatus = "UNKNOWN"))
+        assertFalse(ProjectNox.isAdultEligibleForSession(extSession = null, hostV2Active = true, hostAgeStatus = "MINOR"))
+        assertFalse(ProjectNox.isAdultEligibleForSession(extSession = null, hostV2Active = false, hostAgeStatus = "ADULT"))
+
+        // Binary toggle only: OFF = NORMAL, ON = ALL (normal + adult together)
+        assertEquals("NORMAL", ProjectNox.resolveEffectiveCatalogMode(adultEnabled = false, adultEligible = true))
+        assertEquals("NORMAL", ProjectNox.resolveEffectiveCatalogMode(adultEnabled = true, adultEligible = false))
+        assertEquals("NORMAL", ProjectNox.resolveEffectiveCatalogMode(adultEnabled = false, adultEligible = false))
+        assertEquals("ALL", ProjectNox.resolveEffectiveCatalogMode(adultEnabled = true, adultEligible = true))
+
+        // Legacy migration: any old only_adult / adult / all value migrates cleanly to true (ON = normal + adult)
+        assertTrue(ProjectNox.resolveLegacyAdultToggle(currentEnabled = false, legacyMode = "only_adult"))
+        assertTrue(ProjectNox.resolveLegacyAdultToggle(currentEnabled = false, legacyMode = "adult"))
+        assertTrue(ProjectNox.resolveLegacyAdultToggle(currentEnabled = false, legacyMode = "somente adulto"))
+        assertTrue(ProjectNox.resolveLegacyAdultToggle(currentEnabled = false, legacyMode = "Apenas +18"))
+        assertTrue(ProjectNox.resolveLegacyAdultToggle(currentEnabled = false, legacyMode = "all"))
+        assertFalse(ProjectNox.resolveLegacyAdultToggle(currentEnabled = false, legacyMode = "normal"))
+        assertFalse(ProjectNox.resolveLegacyAdultToggle(currentEnabled = false, legacyMode = null))
+        assertTrue(ProjectNox.resolveLegacyAdultToggle(currentEnabled = true, legacyMode = "normal"))
     }
 
     @Test
@@ -296,7 +329,7 @@ class ProjectSchicksalTest {
     @Test
     fun `all setupPreferenceScreen preferences declare non-empty unique keys without host collisions`() {
         val keys = ProjectNox.ALL_PREFERENCE_KEYS
-        assertEquals("Expected 10 extension preferences", 10, keys.size)
+        assertEquals("Expected 9 extension preferences", 9, keys.size)
         assertTrue("Blank preference key found", keys.all { it.isNotBlank() })
         assertEquals("Duplicate preference keys found: $keys", keys.size, keys.toSet().size)
         assertTrue("Host Solverr key collision detected", keys.none { it.startsWith("solverr_bypass") })
