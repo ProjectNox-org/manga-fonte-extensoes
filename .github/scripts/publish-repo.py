@@ -3,6 +3,7 @@ import hashlib
 import html
 import json
 import math
+import os
 import re
 import sys
 import time
@@ -253,6 +254,15 @@ def main():
     publish_locked_packages = locked_packages - load_override_packages(canonical_remote)
     preserved_orphan_packages = load_preserved_orphan_packages(canonical_remote)
 
+    failed_modules_raw = os.environ.get("FAILED_MODULES_JSON", "[]").strip() or "[]"
+    failed_modules = [str(m) for m in json.loads(failed_modules_raw) if isinstance(m, str) and m]
+    preserved_failed_packages: set[str] = set()
+    for mod in failed_modules:
+        preserved_failed_packages.update(resolve_module_to_packages(mod, canonical_remote))
+    for failed_pkg in sorted(preserved_failed_packages):
+        print(f"PRESERVED_FAILED_MODULE={failed_pkg}")
+    publish_locked_packages |= preserved_failed_packages
+
     artifacts = list(ARTIFACTS_DIR.glob("**/keiyoushi-source-info.json")) if ARTIFACTS_DIR.exists() else []
 
     deleted_packages: set[str] = set()
@@ -263,7 +273,9 @@ def main():
         print(f"LOCKED_DEFERRED_DELETE_BLOCKED={locked_pkg}")
     for orphan_pkg in sorted(deleted_packages & preserved_orphan_packages):
         print(f"PRESERVED_ORPHAN_DELETE_BLOCKED={orphan_pkg}")
-    deleted_packages -= (locked_packages | preserved_orphan_packages)
+    for failed_pkg in sorted(deleted_packages & preserved_failed_packages):
+        print(f"PRESERVED_FAILED_DELETE_BLOCKED={failed_pkg}")
+    deleted_packages -= (locked_packages | preserved_orphan_packages | preserved_failed_packages)
 
     release_assets_path = REPO_DIR / "release-assets.json"
     if release_assets_path.exists():

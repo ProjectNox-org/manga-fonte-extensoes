@@ -184,28 +184,38 @@ jobs:
 
       - name: Build extensions (${{ matrix.chunk.number }})
         id: build
-        continue-on-error: true
         env:
           MODULES: ${{ join(matrix.chunk.modules, ' ') }}
           ALIAS: ${{ secrets.ALIAS }}
           KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          ./gradlew --continue $MODULES
-
-      - name: Report build failures (${{ matrix.chunk.number }})
-        if: always() && steps.build.outcome == 'failure'
-        run: echo "::warning::Chunk ${{ matrix.chunk.number }} had build failures; successful modules will still publish."
+          GRADLE_LOG="$(mktemp)"
+          CHUNK_NUM="${{ matrix.chunk.number }}"
+          FAILED_OUT="failed-modules-${CHUNK_NUM}.json"
+          set +e
+          ./gradlew --continue $MODULES 2>&1 | tee "$GRADLE_LOG"
+          RC="${PIPESTATUS[0]}"
+          set -e
+          set +e
+          python3 .github/scripts/ci_guard.py parse-gradle \
+            --log "$GRADLE_LOG" --chunk "$CHUNK_NUM" --exit-code "$RC" \
+            --modules "$MODULES" --out "$FAILED_OUT"
+          GUARD_RC=$?
+          set -e
+          rm -f "$GRADLE_LOG"
+          exit "$GUARD_RC"
 
       - name: Upload APKs (${{ matrix.chunk.number }})
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: "always() && (github.repository == 'Awerkori/manga-fonte-extensoes' || github.repository == 'ProjectNox-org/manga-fonte-extensoes')"
+        if: "always() && steps.build.outcome == 'success' && (github.repository == 'Awerkori/manga-fonte-extensoes' || github.repository == 'ProjectNox-org/manga-fonte-extensoes')"
         with:
           name: "individual-apks-${{ matrix.chunk.number }}"
           path: |
             **/build/outputs/apk/release/*.apk
             **/build/outputs/jar/release/*.jar
             **/build/keiyoushi-source-info.json
+            failed-modules-*.json
           retention-days: 1
 
       - name: Clean up CI files
@@ -215,6 +225,9 @@ jobs:
   publish:
     name: Publish extension repo
     needs: [prepare, build]
+    permissions:
+      contents: read
+      issues: write
     # Run whenever there is anything to publish (new/changed builds OR deletions)
     if: >-
       always() &&
@@ -316,10 +329,34 @@ jobs:
           path: repo
           persist-credentials: true
 
+      - name: Evaluate CI Guard circuit breaker
+        id: ci_guard
+        env:
+          HAS_BUILD_MODULES: ${{ needs.prepare.outputs.has_build_modules }}
+          MODULE_COUNT: ${{ needs.prepare.outputs.module_count || '0' }}
+          REUSE_RUN_ID: ${{ inputs.reuse_artifact_run_id }}
+        run: |
+          TOTAL_COUNT="$(jq '. | length' repo/index.min.json 2>/dev/null || echo 1)"
+          EXPECTED_BUILT=0
+          if [ "$HAS_BUILD_MODULES" = "true" ] && [ -z "$REUSE_RUN_ID" ]; then
+            EXPECTED_BUILT="$MODULE_COUNT"
+          fi
+          ACTUAL_BUILT="$(find "$HOME/apk-artifacts" -name 'keiyoushi-source-info.json' 2>/dev/null | wc -l | tr -d ' ')"
+          python3 main/.github/scripts/ci_guard.py aggregate-and-check \
+            --reports-dir "$HOME/apk-artifacts" \
+            --pattern "**/failed-modules-*.json" \
+            --total-count "$TOTAL_COUNT" \
+            --expected-built "$EXPECTED_BUILT" \
+            --actual-built "$ACTUAL_BUILT" \
+            --max-abs 5 \
+            --max-pct 5.0 \
+            --out "$RUNNER_TEMP/ci-guard-report.json"
+
       - name: Publish and deploy repo
         env:
           DELETE: ${{ steps.safe-delete.outputs.delete }}
           GH_TOKEN: ${{ secrets.SYNC_PAT }}
+          FAILED_MODULES_JSON: ${{ steps.ci_guard.outputs.failed_modules || '[]' }}
         run: |
           cd repo
           python3 -m venv "$RUNNER_TEMP/nox-publish-venv"
@@ -349,6 +386,18 @@ jobs:
             echo "CATALOG_COMMIT=NONE"
             echo "IDEMPOTENCY_LIVE_CHECK=PASS"
             echo "No changes to commit"
+          fi
+
+      - name: Sync deduplicated CI broken-extension issue
+        if: always() && needs.prepare.result == 'success' && steps.ci_guard.outcome != 'skipped'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f "$RUNNER_TEMP/ci-guard-report.json" ]; then
+            python3 main/.github/scripts/ci_guard.py sync-issue \
+              --report "$RUNNER_TEMP/ci-guard-report.json" \
+              --repo-root main \
+              --shared-paths "lib,lib-multisrc,core"
           fi
 
 # restart 2026-12-10T19:52Z
