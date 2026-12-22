@@ -250,4 +250,119 @@ class ProjectSchicksalTest {
                 .startsWith("Indisponível no Mihon padrão"),
         )
     }
+
+    @Test
+    fun `legacy host session flag without valid extension token never locks login`() {
+        assertFalse(ProjectNox.isSessionConnected(extAccessToken = null, hostSessionActiveFlag = true))
+        assertFalse(ProjectNox.isSessionConnected(extAccessToken = "", hostSessionActiveFlag = true))
+        assertFalse(ProjectNox.isSessionConnected(extAccessToken = "   ", hostSessionActiveFlag = true))
+        assertFalse(ProjectNox.isSessionConnected(extAccessToken = null, hostSessionActiveFlag = false))
+        assertTrue(ProjectNox.isSessionConnected(extAccessToken = "valid-schicksal-jwt", hostSessionActiveFlag = false))
+        assertTrue(ProjectNox.isSessionConnected(extAccessToken = "valid-schicksal-jwt", hostSessionActiveFlag = true))
+    }
+
+    @Test
+    fun `adult restriction error never fires without valid token and explicit server denial`() {
+        val adultDenial = """{"error":"Conteúdo adulto (+18) requer conta maior de idade."}"""
+        val authError = """{"error":"authentication_required"}"""
+
+        // Unauthenticated requests with +18 ON must report login required, never false adult restriction
+        assertFalse(ProjectNox.shouldReportAdultRestriction(401, hasValidToken = false, bodyHint = adultDenial))
+        assertFalse(ProjectNox.shouldReportAdultRestriction(403, hasValidToken = false, bodyHint = adultDenial))
+        assertFalse(ProjectNox.shouldReportAdultRestriction(403, hasValidToken = false, bodyHint = authError))
+        assertEquals(
+            ProjectNox.LOGIN_REQUIRED_MESSAGE,
+            ProjectNox.classifyErrorMessage(
+                403,
+                requiresAdult = ProjectNox.shouldReportAdultRestriction(403, hasValidToken = false, bodyHint = adultDenial),
+                action = "carregar catálogo",
+            ),
+        )
+
+        // Authenticated requests only report adult restriction when server explicitly denies adult access
+        assertFalse(ProjectNox.shouldReportAdultRestriction(403, hasValidToken = true, bodyHint = authError))
+        assertFalse(ProjectNox.shouldReportAdultRestriction(403, hasValidToken = true, bodyHint = ""))
+        assertTrue(ProjectNox.shouldReportAdultRestriction(403, hasValidToken = true, bodyHint = adultDenial))
+        assertEquals(
+            ProjectNox.ADULT_RESTRICTED_MESSAGE,
+            ProjectNox.classifyErrorMessage(
+                403,
+                requiresAdult = ProjectNox.shouldReportAdultRestriction(403, hasValidToken = true, bodyHint = adultDenial),
+                action = "carregar catálogo",
+            ),
+        )
+    }
+
+    @Test
+    fun `all setupPreferenceScreen preferences declare non-empty unique keys without host collisions`() {
+        val keys = ProjectNox.ALL_PREFERENCE_KEYS
+        assertEquals("Expected 10 extension preferences", 10, keys.size)
+        assertTrue("Blank preference key found", keys.all { it.isNotBlank() })
+        assertEquals("Duplicate preference keys found: $keys", keys.size, keys.toSet().size)
+        assertTrue("Host Solverr key collision detected", keys.none { it.startsWith("solverr_bypass") })
+
+        // Verify source file has zero unkeyed createPreference/addLinkPreference calls inside setupPreferenceScreen
+        val ktFile = java.io.File("src/eu/kanade/tachiyomi/extension/pt/projectnox/ProjectNox.kt")
+        assertTrue(ktFile.exists())
+        val content = ktFile.readText()
+        val setupSection = content.substringAfter("override fun setupPreferenceScreen").substringBefore("private fun refreshPreferenceSummaries")
+        assertFalse(
+            "Found keyless createPreference(context) call",
+            Regex("""createPreference\(\s*context\s*\)""").containsMatchIn(setupSection),
+        )
+        assertTrue("Expected explicit persistent = false default", content.contains("persistent: Boolean = false"))
+        assertTrue("Expected setPersistent call", content.contains("setPersistent"))
+        assertFalse(
+            "Do not call setOrder() explicitly (it breaks host-appended Solverr ordering)",
+            content.contains("\"setOrder\""),
+        )
+    }
+
+    @Test
+    fun `avatar and banner crop DTOs parse safely and match CSS cover object-position scale math`() {
+        val meJson = """
+            {
+              "ok": true,
+              "user": {
+                "id": "u1",
+                "username": "yuzumi",
+                "display_name": "Tsukiyora",
+                "avatar_url": "https://projectschicksal.org/media/a1",
+                "avatar_crop": {"x": 28, "y": 0, "zoom": 1.85},
+                "banner_url": "https://projectschicksal.org/media/b1",
+                "banner_crop": {"x": 100, "y": 15, "zoom": 1.2}
+              }
+            }
+        """.trimIndent()
+        val parsed = json.decodeFromString<NoxMeResponseDto>(meJson)
+        val user = parsed.user!!
+        assertEquals(28f, user.avatarCrop!!.normalizedX(), 0.001f)
+        assertEquals(0f, user.avatarCrop!!.normalizedY(), 0.001f)
+        assertEquals(1.85f, user.avatarCrop!!.normalizedZoom(), 0.001f)
+        assertEquals(100f, user.bannerCrop!!.normalizedX(), 0.001f)
+        assertEquals(15f, user.bannerCrop!!.normalizedY(), 0.001f)
+        assertEquals(1.2f, user.bannerCrop!!.normalizedZoom(), 0.001f)
+
+        // Portrait 500x1000 inside 200x200 circle: coverScale=0.4, baseW=200, baseH=400.
+        // At x=50, y=0, zoom=1 => top-aligned so head/face is preserved (translateY == 0).
+        val topCrop = ProjectNoxAuthUi.computeCropTransform(500, 1000, 200, 200, 50f, 0f, 1f)
+        assertEquals(0.4f, topCrop.totalScale, 0.0001f)
+        assertEquals(0f, topCrop.translateX, 0.0001f)
+        assertEquals(0f, topCrop.translateY, 0.0001f)
+
+        // At x=50, y=50, zoom=1 => exact center crop (translateY == -100).
+        val centerCrop = ProjectNoxAuthUi.computeCropTransform(500, 1000, 200, 200, 50f, 50f, 1f)
+        assertEquals(-100f, centerCrop.translateY, 0.0001f)
+
+        // Out-of-bounds clamping (x=-10 -> 0, y=150 -> 100, zoom=9 -> 3).
+        val clamped = ProjectNoxAuthUi.computeCropTransform(500, 1000, 200, 200, -10f, 150f, 9f)
+        assertEquals(1.2f, clamped.totalScale, 0.0001f)
+        assertEquals(200f - 200f * 3f + 200f, clamped.translateX, 0.01f) // center x zoom=3 keeps center fixed at 100
+
+        // Wide banner 1000x1000 inside 600x200: coverScale=0.6, baseH=600.
+        // At y=15, zoom=1 => ty = (200-600)*0.15 = -60 (keeps upper face area visible).
+        val bannerTop = ProjectNoxAuthUi.computeCropTransform(1000, 1000, 600, 200, 50f, 15f, 1f)
+        assertEquals(0.6f, bannerTop.totalScale, 0.0001f)
+        assertEquals(-60f, bannerTop.translateY, 0.0001f)
+    }
 }

@@ -113,6 +113,17 @@ class NoxMeResponseDto(
 )
 
 @Serializable
+class NoxImageCropDto(
+    val x: Double = 50.0,
+    val y: Double = 50.0,
+    val zoom: Double = 1.0,
+) {
+    fun normalizedX(): Float = x.takeIf { it.isFinite() }?.toFloat()?.coerceIn(0f, 100f) ?: 50f
+    fun normalizedY(): Float = y.takeIf { it.isFinite() }?.toFloat()?.coerceIn(0f, 100f) ?: 50f
+    fun normalizedZoom(): Float = zoom.takeIf { it.isFinite() }?.toFloat()?.coerceIn(1f, 3f) ?: 1f
+}
+
+@Serializable
 class NoxUserProfileDto(
     val id: String = "",
     val username: String = "",
@@ -120,7 +131,9 @@ class NoxUserProfileDto(
     val bio: String? = null,
     @SerialName("profile_url") val profileUrl: String? = null,
     @SerialName("avatar_url") val avatarUrl: String? = null,
+    @SerialName("avatar_crop") val avatarCrop: NoxImageCropDto? = null,
     @SerialName("banner_url") val bannerUrl: String? = null,
+    @SerialName("banner_crop") val bannerCrop: NoxImageCropDto? = null,
     @SerialName("banner_name") val bannerName: String? = null,
     @SerialName("avatar_frame") val avatarFrame: NoxAvatarFrameDto? = null,
     @SerialName("name_color") val nameColor: String? = null,

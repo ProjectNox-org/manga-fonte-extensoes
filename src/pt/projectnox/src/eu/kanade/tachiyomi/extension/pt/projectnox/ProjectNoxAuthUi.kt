@@ -8,6 +8,7 @@ import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
@@ -479,7 +480,7 @@ class ProjectNoxAuthUi(
         val statusLabel = createBodyText(context, "Sincronizando perfil...", "#60A5FA", 12f)
 
         val bannerView = ImageView(context).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
+            scaleType = ImageView.ScaleType.MATRIX
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 dp(context, 108),
@@ -494,6 +495,41 @@ class ProjectNoxAuthUi(
             }
             clipToOutline = true
         }
+        var currentBannerBitmap: Bitmap? = null
+        var currentBannerCrop = Triple(current.bannerCropX, current.bannerCropY, current.bannerCropZoom)
+        fun updateBannerMatrix() {
+            val bmp = currentBannerBitmap ?: return
+            val w = bannerView.width
+            val h = bannerView.height
+            if (w <= 0 || h <= 0) {
+                bannerView.post {
+                    val pw = bannerView.width
+                    val ph = bannerView.height
+                    if (pw > 0 && ph > 0) {
+                        bannerView.imageMatrix = buildCropMatrix(
+                            srcW = bmp.width,
+                            srcH = bmp.height,
+                            dstW = pw,
+                            dstH = ph,
+                            xPercent = currentBannerCrop.first,
+                            yPercent = currentBannerCrop.second,
+                            zoom = currentBannerCrop.third,
+                        )
+                    }
+                }
+                return
+            }
+            bannerView.imageMatrix = buildCropMatrix(
+                srcW = bmp.width,
+                srcH = bmp.height,
+                dstW = w,
+                dstH = h,
+                xPercent = currentBannerCrop.first,
+                yPercent = currentBannerCrop.second,
+                zoom = currentBannerCrop.third,
+            )
+        }
+        bannerView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateBannerMatrix() }
 
         val identityRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -587,20 +623,8 @@ class ProjectNoxAuthUi(
         root.addView(actionsRow)
 
         val isHostManaged = current.accessToken.isBlank()
-        if (isHostManaged) {
-            root.addView(
-                createBodyText(
-                    context,
-                    "Sessão gerenciada pelo aplicativo oficial. Para desconectar, use a tela de Perfil.",
-                    "#93C5FD",
-                    12f,
-                ).apply {
-                    setPadding(0, dp(context, 10), 0, 0)
-                },
-            )
-        }
-
-        val closeBtn = createActionButton(context, "Fechar", "#0F1E36", "#93C5FD").apply {
+        val reconnectBtn = createActionButton(context, "Entrar / Reconectar na conta", "#2563EB", "#FFFFFF").apply {
+            visibility = if (isHostManaged) View.VISIBLE else View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -608,23 +632,41 @@ class ProjectNoxAuthUi(
                 topMargin = dp(context, 10)
             }
         }
-        root.addView(closeBtn)
+        root.addView(reconnectBtn)
 
-        val builder = AlertDialog.Builder(context)
-            .setView(wrapScroll(context, root))
-        if (!isHostManaged) {
-            builder.setNeutralButton("Desconectar") { _, _ ->
-                val appContext = context.applicationContext
-                CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
-                    logout()
-                    withContext(Dispatchers.Main) {
-                        onAuthStateChanged()
-                        Toast.makeText(appContext, "Conta Project Schicksal desconectada.", Toast.LENGTH_SHORT).show()
-                    }
-                }
+        val logoutBtn = createActionButton(context, "Sair da conta", "#3B1219", "#FCA5A5").apply {
+            visibility = if (!isHostManaged) View.VISIBLE else View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(context, 8)
             }
         }
-        val dialog = builder.create()
+        root.addView(logoutBtn)
+
+        val closeBtn = createActionButton(context, "Fechar", "#0F1E36", "#93C5FD").apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(context, 8)
+            }
+        }
+        root.addView(closeBtn)
+
+        val dialog = AlertDialog.Builder(context)
+            .setView(wrapScroll(context, root))
+            .create()
+        reconnectBtn.setOnClickListener {
+            dialog.dismiss()
+            showDirectLoginDialog(context)
+        }
+        logoutBtn.setOnClickListener {
+            showLogoutConfirmDialog(context) {
+                dialog.dismiss()
+            }
+        }
         closeBtn.setOnClickListener { dialog.dismiss() }
 
         openProfileBtn.setOnClickListener {
@@ -669,7 +711,14 @@ class ProjectNoxAuthUi(
                 if (fresh.avatarUrl.isNotBlank()) {
                     launch {
                         val circled = withContext(Dispatchers.IO) {
-                            fetchImageBytes(fresh.avatarUrl)?.let { decodeCircleBitmap(it) }
+                            fetchImageBytes(fresh.avatarUrl)?.let {
+                                decodeCircleBitmap(
+                                    bytes = it,
+                                    cropX = fresh.avatarCropX,
+                                    cropY = fresh.avatarCropY,
+                                    cropZoom = fresh.avatarCropZoom,
+                                )
+                            }
                         }
                         if (isActive && circled != null) {
                             avatarView.setImageBitmap(circled)
@@ -677,18 +726,27 @@ class ProjectNoxAuthUi(
                     }
                 }
                 if (fresh.bannerUrl.isNotBlank()) {
+                    currentBannerCrop = Triple(fresh.bannerCropX, fresh.bannerCropY, fresh.bannerCropZoom)
                     launch {
                         val bannerBmp = withContext(Dispatchers.IO) {
                             fetchImageBytes(fresh.bannerUrl)?.let { decodeSampledBitmap(it, 1080, 420) }
                         }
                         if (isActive && bannerBmp != null) {
+                            currentBannerBitmap = bannerBmp
                             bannerView.setImageBitmap(bannerBmp)
+                            updateBannerMatrix()
                         }
                     }
                 }
             }.onFailure { err ->
                 statusLabel.text = err.message ?: "Usando dados em cache local."
                 statusLabel.setTextColor(Color.parseColor("#FCA5A5"))
+                val hasTokenNow = !loadSession()?.accessToken.isNullOrBlank()
+                if (!hasTokenNow || (err.message?.contains("Login obrigatório", ignoreCase = true) == true)) {
+                    reconnectBtn.visibility = View.VISIBLE
+                    logoutBtn.visibility = View.GONE
+                    onAuthStateChanged()
+                }
             }
         }
     }
@@ -845,21 +903,102 @@ class ProjectNoxAuthUi(
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
     }
 
-    private fun decodeCircleBitmap(bytes: ByteArray): Bitmap? {
-        val source = decodeSampledBitmap(bytes, 512, 512) ?: return null
-        val size = minOf(source.width, source.height).coerceAtLeast(1)
-        val xOffset = (source.width - size) / 2
-        val yOffset = (source.height - size) / 2
-        val squared = Bitmap.createBitmap(source, xOffset, yOffset, size, size)
-        if (squared != source) source.recycle()
-        val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(output)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = BitmapShader(squared, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    fun showLogoutConfirmDialog(context: Context, onConfirmed: (() -> Unit)? = null) {
+        val root = createDarkContainer(context)
+        root.addView(createSectionHeader(context, "SAIR DA CONTA", "#FCA5A5"))
+        root.addView(
+            createBodyText(
+                context,
+                "Deseja realmente sair da sua conta Project Schicksal neste dispositivo? O token será revogado e o acesso ao catálogo exigirá novo login.",
+                "#D1D5DB",
+                13f,
+            ),
+        )
+        val confirmBtn = createActionButton(context, "Sair da conta", "#DC2626", "#FFFFFF").apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(context, 14)
+            }
         }
-        canvas.drawOval(RectF(0f, 0f, size.toFloat(), size.toFloat()), paint)
-        squared.recycle()
+        val cancelBtn = createActionButton(context, "Cancelar", "#0F1E36", "#93C5FD").apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(context, 8)
+            }
+        }
+        root.addView(confirmBtn)
+        root.addView(cancelBtn)
+
+        val confirmDialog = AlertDialog.Builder(context)
+            .setView(wrapScroll(context, root))
+            .create()
+        cancelBtn.setOnClickListener { confirmDialog.dismiss() }
+        confirmBtn.setOnClickListener {
+            confirmBtn.isEnabled = false
+            cancelBtn.isEnabled = false
+            confirmBtn.text = "Saindo..."
+            val appContext = context.applicationContext
+            CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+                logout()
+                withContext(Dispatchers.Main) {
+                    confirmDialog.dismiss()
+                    onConfirmed?.invoke()
+                    onAuthStateChanged()
+                    Toast.makeText(appContext, "Conta Project Schicksal desconectada.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        confirmDialog.show()
+        applyRoundedDarkWindow(confirmDialog)
+    }
+
+    private fun decodeCircleBitmap(
+        bytes: ByteArray,
+        cropX: Float = 50f,
+        cropY: Float = 50f,
+        cropZoom: Float = 1f,
+    ): Bitmap? {
+        val source = decodeSampledBitmap(bytes, 512, 512) ?: return null
+        val targetSize = minOf(maxOf(source.width, source.height), 512).coerceAtLeast(128)
+        val output = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val matrix = buildCropMatrix(
+            srcW = source.width,
+            srcH = source.height,
+            dstW = targetSize,
+            dstH = targetSize,
+            xPercent = cropX,
+            yPercent = cropY,
+            zoom = cropZoom,
+        )
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            shader = BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                setLocalMatrix(matrix)
+            }
+        }
+        canvas.drawOval(RectF(0f, 0f, targetSize.toFloat(), targetSize.toFloat()), paint)
+        source.recycle()
         return output
+    }
+
+    private fun buildCropMatrix(
+        srcW: Int,
+        srcH: Int,
+        dstW: Int,
+        dstH: Int,
+        xPercent: Float,
+        yPercent: Float,
+        zoom: Float,
+    ): Matrix {
+        val t = computeCropTransform(srcW, srcH, dstW, dstH, xPercent, yPercent, zoom)
+        return Matrix().apply {
+            setScale(t.totalScale, t.totalScale)
+            postTranslate(t.translateX, t.translateY)
+        }
     }
 
     private fun createInitialAvatarBitmap(label: String, pxSize: Int): Bitmap {
@@ -940,4 +1079,47 @@ class ProjectNoxAuthUi(
         value.toFloat(),
         context.resources.displayMetrics,
     ).toInt()
+
+    internal data class CropTransform(
+        val totalScale: Float,
+        val translateX: Float,
+        val translateY: Float,
+    )
+
+    internal companion object {
+        /**
+         * Matches CSS rendering on projectschicksal.org exactly:
+         * `object-fit: cover; object-position: x% y%; transform: scale(zoom); transform-origin: center center;`
+         */
+        internal fun computeCropTransform(
+            srcW: Int,
+            srcH: Int,
+            dstW: Int,
+            dstH: Int,
+            xPercent: Float,
+            yPercent: Float,
+            zoom: Float,
+        ): CropTransform {
+            if (srcW <= 0 || srcH <= 0 || dstW <= 0 || dstH <= 0) {
+                return CropTransform(1f, 0f, 0f)
+            }
+            val safeX = if (xPercent.isFinite()) xPercent.coerceIn(0f, 100f) else 50f
+            val safeY = if (yPercent.isFinite()) yPercent.coerceIn(0f, 100f) else 50f
+            val safeZoom = if (zoom.isFinite()) zoom.coerceIn(1f, 3f) else 1f
+
+            val coverScale = maxOf(dstW.toFloat() / srcW.toFloat(), dstH.toFloat() / srcH.toFloat())
+            val baseW = srcW * coverScale
+            val baseH = srcH * coverScale
+            val tx0 = (dstW - baseW) * (safeX / 100f)
+            val ty0 = (dstH - baseH) * (safeY / 100f)
+
+            val cx = dstW / 2f
+            val cy = dstH / 2f
+            return CropTransform(
+                totalScale = coverScale * safeZoom,
+                translateX = (tx0 - cx) * safeZoom + cx,
+                translateY = (ty0 - cy) * safeZoom + cy,
+            )
+        }
+    }
 }
