@@ -1,0 +1,14 @@
+{
+  "cause": "Build infrastructure validation failed (core):  more help at https://help.gradle.org.\n==============================================================================\n\n2: Task failed with an exception.\n-----------\n* What went wrong:\nExecution failed for task ':core:compileDebugKotlin' (registered by plugin 'com.android.internal.library').\n> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.btapi.BuildToolsApiCompilationWork\n   > Compilation error. See log for more details\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights from a Build Scan (powered by Develocity).\n> Get more help at https://help.gradle.org.\n==============================================================================\n\nBUILD FAILED in 3m 3s\n",
+  "code_sha": "f58a8b6e68558b2c0d40e8e71e6e1f719cd2089d",
+  "error_signature": "8741ba8e3f177949f6346b3080578a0bd973164408932358ee0aa226c2dea157",
+  "failed_units": [
+    "core"
+  ],
+  "last_signature": "41fcf8a7cea6847d157c3fcb881684614621d070556047dcd142766c5f798658",
+  "local_head": "f58a8b6e68558b2c0d40e8e71e6e1f719cd2089d",
+  "recorded_at": "2026-12-22T07:12:22.856791+00:00",
+  "skip_count": 0,
+  "state": "BLOCKED_STRUCTURAL",
+  "upstream_head": "0a06b5f3d105b4ccc0f78d8d2b15b42fc4290629"
+}
