@@ -175,7 +175,7 @@ abstract class Cubari : KeiSource() {
         val chapterList = series.chapters.entries.flatMap { chapterEntry ->
             val chapterNum = chapterEntry.key
             val chapterObj = chapterEntry.value
-            val volume = chapterObj.volume.content.let {
+            val volumeText = chapterObj.volume.content.let {
                 if (volumeNotSpecifiedTerms.contains(it)) null else it
             }
             val title = chapterObj.title.orEmpty()
@@ -185,7 +185,7 @@ abstract class Cubari : KeiSource() {
                 val releaseDate = chapterObj.releaseDate?.get(groupNum)
 
                 SChapter.create().apply {
-                    scanlator = series.groups[groupNum]?.ifEmpty { null }
+                    scanlators = listOfNotNull(series.groups[groupNum]?.ifEmpty { null })
                     chapterNumber = chapterNum.toFloatOrNull() ?: -1f
 
                     dateUpload = if (releaseDate != null) {
@@ -195,7 +195,7 @@ abstract class Cubari : KeiSource() {
                     }
 
                     name = buildString {
-                        if (!volume.isNullOrBlank()) append("Vol.$volume ")
+                        if (!volumeText.isNullOrBlank()) append("Vol.$volumeText ")
                         append("Ch.$chapterNum")
                         if (title.isNotBlank()) append(" - $title")
                     }

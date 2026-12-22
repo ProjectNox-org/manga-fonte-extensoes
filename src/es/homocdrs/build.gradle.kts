@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "HOMOcdrs"
-    versionCode = 22
+    versionCode = 23
     contentWarning = ContentWarning.MIXED
 
     source {

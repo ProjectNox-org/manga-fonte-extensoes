@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Mantraz Scan"
-    versionCode = 61
+    versionCode = 62
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
 
     source {
         lang = "es"

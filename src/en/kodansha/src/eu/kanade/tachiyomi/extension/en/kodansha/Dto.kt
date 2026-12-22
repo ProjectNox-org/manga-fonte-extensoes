@@ -38,13 +38,13 @@ class SeriesDto(
 
     fun toSMangaDetails() = toSManga().apply {
         author = creators?.joinToString { it.name }
-        genre = tags?.joinToString()
+        genres = tags.orEmpty()
         description = buildString {
             shortDescription?.let { append(it) }
             if (!credits.isNullOrBlank()) append("\n\n", credits)
-            if (!altTitles.isNullOrEmpty()) {
+            if (!this@SeriesDto.altTitles.isNullOrEmpty()) {
                 append("\n\nAlternative Titles:")
-                altTitles.forEach { append("\n", it.name) }
+                this@SeriesDto.altTitles.forEach { append("\n", it.name) }
             }
         }.trim()
         status = if (isComplete == true) SManga.Status.COMPLETED else SManga.Status.ONGOING
@@ -93,11 +93,11 @@ class ChapterDto(
         return start in 1..now && (end == 0L || end > now)
     }
 
-    fun toSChapter(seriesSlug: String, volume: String?) = SChapter.create().apply {
+    fun toSChapter(seriesSlug: String, volumeText: String?) = SChapter.create().apply {
         url = uuid
         name = buildString {
             if (!isFree()) append("🔒 ")
-            if (volume != null) append("Vol. ", volume, " ")
+            if (volumeText != null) append("Vol. ", volumeText, " ")
             append("Ch. ", label)
             if (!title.isNullOrBlank()) append(" - ", title)
             if (isUpcoming == true) append(" [Upcoming]")
@@ -107,7 +107,7 @@ class ChapterDto(
         memo = buildJsonObject {
             put("slug", seriesSlug)
             put("label", label)
-            volume?.let { put("volume", it) }
+            volumeText?.let { put("volume", it) }
         }
     }
 }

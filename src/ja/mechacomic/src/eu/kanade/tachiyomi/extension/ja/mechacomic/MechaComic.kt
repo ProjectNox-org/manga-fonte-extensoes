@@ -120,7 +120,7 @@ abstract class MechaComic :
         val details = SManga.create().apply {
             title = document.selectFirst(".p-bookInfo_title h1")!!.text()
             author = document.select("#js-anchor-defList dt:contains(作家) + dd .p-sepList_item").joinToString { it.text() }
-            genre = document.select("#js-anchor-defList dt:contains(ジャンル) + dd a, #js-anchor-defList dt:contains(タグ) + dd a").joinToString { it.text() }
+            genres = document.select("#js-anchor-defList dt:contains(ジャンル) + dd a, #js-anchor-defList dt:contains(タグ) + dd a").map { it.text() }
             description = document.selectFirst(".p-bookInfo_summary p")?.textOrNull()
             status = if (document.selectFirst(".p-bookInfo .c-tag-completed") != null) SManga.Status.COMPLETED else SManga.Status.ONGOING
             thumbnailUrl = document.selectFirst(".p-bookInfo_jacket img")?.absUrl("src")
@@ -168,12 +168,12 @@ abstract class MechaComic :
         val isReadable = downloadPath != null || it.selectFirst("a.p-btn-chapter[class*=c-btn-read]") != null
         if (hideLocked && !isReadable) return@mapNotNull null
 
-        val number = it.selectFirst("dt.p-chapterList_no")?.ownTextOrNull()
+        val numberText = it.selectFirst("dt.p-chapterList_no")?.ownTextOrNull()
         SChapter.create().apply {
             val lock = if (isReadable) "" else "🔒 "
             url = it.selectFirst("input[name=\"chapter_ids[]\"]")!!.attr("value")
             name = lock + it.selectFirst("dd.p-chapterList_name")!!.text()
-            chapterNumber = number?.removeSuffix("話")?.toFloatOrNull() ?: -1f
+            number = numberText?.removeSuffix("話")?.toDoubleOrNull() ?: Double.NaN
             if (downloadPath != null) {
                 memo = buildJsonObject {
                     put("download", downloadPath)

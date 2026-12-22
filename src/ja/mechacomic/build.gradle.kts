@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Mecha Comic"
-    versionCode = 6
+    versionCode = 7
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
 
     source {
         baseUrl = "https://mechacomic.jp"

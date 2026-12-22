@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "War For Rayuba"
-    versionCode = 6
+    versionCode = 7
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
 
     source {
         lang = "en"

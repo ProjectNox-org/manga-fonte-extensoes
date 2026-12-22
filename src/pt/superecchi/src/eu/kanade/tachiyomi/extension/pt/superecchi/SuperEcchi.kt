@@ -118,7 +118,7 @@ abstract class SuperEcchi : KeiSource() {
         description = MarkdownDescription.Builder()
             .description(document.selectFirst(".sinopse-completa")?.clone()?.apply { select("h3").remove() })
             .build()
-        genre = document.tags()
+        genres = document.tags()
         thumbnailUrl = document.selectFirst(".dj-img1 img")?.attrOrNull("abs:src")
         status = if (document.detailField("Tipo")?.contains("one-shot", ignoreCase = true) == true) {
             SManga.Status.COMPLETED
@@ -137,11 +137,11 @@ abstract class SuperEcchi : KeiSource() {
             .distinct()
             .mapNotNull { href ->
                 val slug = href.substringAfter("t=")
-                val number = slug.substringAfterLast("-").toFloatOrNull() ?: return@mapNotNull null
+                val chapterNo = slug.substringAfterLast("-").toDoubleOrNull() ?: return@mapNotNull null
                 SChapter.create().apply {
                     url = href
-                    name = "Capítulo ${number.toInt()}"
-                    chapterNumber = number
+                    name = "Capítulo ${chapterNo.toInt()}"
+                    number = chapterNo
                     dateUpload = date
                 }
             }
@@ -160,7 +160,7 @@ abstract class SuperEcchi : KeiSource() {
         title = rawTitle
         thumbnailUrl = element.selectFirst(".dj-img1 img")?.attrOrNull("abs:src")
         author = element.detailField("Autor")
-        genre = element.tags()
+        genres = element.tags()
     }
 
     private fun Element.detailField(label: String): String? = select("table.dj-desc tr")
@@ -168,10 +168,8 @@ abstract class SuperEcchi : KeiSource() {
         ?.select("td")?.getOrNull(1)
         ?.textOrNull()
 
-    private fun Element.tags(): String? = select("td.relatedtags a[href^=tag.php]").eachText()
+    private fun Element.tags(): List<String> = select("td.relatedtags a[href^=tag.php]").eachText()
         .distinct()
-        .joinToString()
-        .ifEmpty { null }
 
     private fun nomeSeo(name: String): String = name.replace("-", "*").replace(" ", "-")
 
