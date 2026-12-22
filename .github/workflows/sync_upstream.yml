@@ -103,6 +103,7 @@ jobs:
             if [ -n "$RECORDED_UPSTREAM" ] && [ "$RECORDED_UPSTREAM" = "$REMOTE_SHA" ]; then
               echo "should_sync=false" >> "$GITHUB_OUTPUT"
               echo "reason=dedup_blocked_same_upstream" >> "$GITHUB_OUTPUT"
+              echo "::warning::Sync blocked waiting for upstream/fix past $REMOTE_SHA (see .github/sync-failure-signatures.json and ci-sync-broken issue)."
               echo "EARLY_EXIT: deterministic block recorded for upstream=$REMOTE_SHA"
               {
                 echo "### Check: waiting for upstream to move past blocked commit"
@@ -134,6 +135,7 @@ jobs:
     permissions:
       contents: write
       actions: write
+      issues: write
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -354,3 +356,24 @@ jobs:
             echo "- Sync needed: \`${{ steps.upstream_check.outputs.should_sync || 'false' }}\`"
             echo "- Sync conclusion: \`${{ steps.sync.conclusion || 'skipped' }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Sync deduplicated ci-sync-broken issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SYNC_JOB_STATUS: ${{ job.status }}
+          SYNC_CONCLUSION: ${{ steps.sync.conclusion || 'skipped' }}
+          UPSTREAM_SHA: ${{ needs.check.outputs.upstream_sha }}
+          CHECK_REASON: ${{ needs.check.outputs.reason }}
+        run: |
+          if [ "$SYNC_JOB_STATUS" = "success" ] && { [ "$SYNC_CONCLUSION" = "success" ] || [ "$SYNC_CONCLUSION" = "skipped" ]; }; then
+            python3 .github/scripts/ci_guard.py sync-alert-issue \
+              --status success \
+              --upstream-sha "$UPSTREAM_SHA" \
+              --reason "$CHECK_REASON"
+          else
+            python3 .github/scripts/ci_guard.py sync-alert-issue \
+              --status failure \
+              --upstream-sha "$UPSTREAM_SHA" \
+              --reason "job_status=${SYNC_JOB_STATUS}, sync_conclusion=${SYNC_CONCLUSION}, check_reason=${CHECK_REASON}"
+          fi

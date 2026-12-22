@@ -315,22 +315,48 @@ def build_issue_body(
     failures = report.get("failures", [])
     total = report.get("total_catalog_count", 0)
     pct = report.get("failed_pct", 0.0)
-    lines = [
-        f"O CI de `{repo_name}` isolou **{len(failures)}** extensão(ões) com falha de build ({pct}% de {total}) e **manteve a última versão válida no catálogo** para não congelar as demais.",
-        "",
-        f"- **Run do Actions:** {run_url}",
-        f"- **Circuit Breaker:** `max_failed_abs={report.get('max_failed_abs')}`, `max_failed_pct={report.get('max_failed_pct')}%`",
-        "",
-        "### Extensões afetadas",
-        "",
-        "| Extensão | Chunk / Task | Resumo do erro |",
-        "|---|---|---|",
-    ]
-    for f in failures:
-        mod = str(f.get("unit") or f.get("module") or "?")
-        chunk_task = f"chunk `{f.get('chunk', '?')}` · `{f.get('task', '?')}`"
-        err = str(f.get("error_summary", "")).replace("|", "\\|").replace("\n", " ")
-        lines.append(f"| `{mod}` | {chunk_task} | {err[:280]} |")
+    allow_publish = bool(report.get("allow_publish", True))
+    breaker_reasons = [str(r) for r in report.get("breaker_reasons", []) if r]
+    fatal_reasons = [str(r) for r in report.get("fatal_reasons", []) if r]
+
+    if not allow_publish:
+        lines = [
+            f"O circuit breaker do CI de `{repo_name}` **bloqueou a publicação** neste run.",
+            "",
+            f"- **Run do Actions:** {run_url}",
+            f"- **Artefatos gerados:** `{report.get('actual_built_count', 0)}` (esperados: `{report.get('expected_built_count', 0)}`)",
+            f"- **Falhas isoladas:** `{len(failures)}` ({pct}% de {total})",
+            f"- **Circuit Breaker:** `max_failed_abs={report.get('max_failed_abs')}`, `max_failed_pct={report.get('max_failed_pct')}%`",
+        ]
+        if breaker_reasons:
+            lines.extend(["", "### Motivos do bloqueio"])
+            for r in breaker_reasons:
+                lines.append(f"- `{r}`")
+        if fatal_reasons:
+            lines.extend(["", "### Falhas fatais de infraestrutura"])
+            for r in fatal_reasons:
+                lines.append(f"- `{r}`")
+    else:
+        lines = [
+            f"O CI de `{repo_name}` isolou **{len(failures)}** extensão(ões) com falha de build ({pct}% de {total}) e **manteve a última versão válida no catálogo** para não congelar as demais.",
+            "",
+            f"- **Run do Actions:** {run_url}",
+            f"- **Circuit Breaker:** `max_failed_abs={report.get('max_failed_abs')}`, `max_failed_pct={report.get('max_failed_pct')}%`",
+        ]
+
+    if failures:
+        lines.extend([
+            "",
+            "### Extensões afetadas",
+            "",
+            "| Extensão | Chunk / Task | Resumo do erro |",
+            "|---|---|---|",
+        ])
+        for f in failures:
+            mod = str(f.get("unit") or f.get("module") or "?")
+            chunk_task = f"chunk `{f.get('chunk', '?')}` · `{f.get('task', '?')}`"
+            err = str(f.get("error_summary", "")).replace("|", "\\|").replace("\n", " ")
+            lines.append(f"| `{mod}` | {chunk_task} | {err[:280]} |")
 
     if shared_commits:
         lines.extend(["", "### Commits recentes em libs compartilhadas (possível causa)"])
@@ -339,7 +365,7 @@ def build_issue_body(
 
     lines.extend([
         "",
-        "_Esta issue é atualizada automaticamente em um único lugar e será fechada assim que um run voltar a ter `failed_count == 0`._",
+        "_Esta issue é atualizada automaticamente em um único lugar e será fechada assim que um run voltar a concluir sem bloqueio e com `failed_count == 0`._",
     ])
     return "\n".join(lines)
 
@@ -385,8 +411,9 @@ def sync_issue(
 
     open_issue = next((i for i in issues if "pull_request" not in i), None)
     failed_count = int(report.get("failed_count", 0))
+    allow_publish = bool(report.get("allow_publish", True))
 
-    if failed_count == 0:
+    if failed_count == 0 and allow_publish:
         if open_issue is None:
             print("ISSUE_SYNC=NO_OPEN_ISSUE")
             return "noop"
@@ -395,7 +422,7 @@ def sync_issue(
             "POST",
             f"{api_base}/issues/{num}/comments",
             token,
-            {"body": f"Todas as extensões voltaram a compilar sem falhas (`failed_count = 0`) no run {run_url}. Fechando automaticamente."},
+            {"body": f"Todas as extensões voltaram a compilar e publicar sem falhas (`failed_count = 0`, `allow_publish = true`) no run {run_url}. Fechando automaticamente."},
         )
         c_status, c_body = _gh_request(
             "PATCH",
@@ -659,6 +686,122 @@ def cmd_aggregate(args: argparse.Namespace) -> int:
     return 0
 
 
+def sync_alert_issue(
+    status_state: str,
+    repo_name: str,
+    run_url: str,
+    token: str,
+    reason: str = "",
+    upstream_sha: str = "",
+    label: str = "ci-sync-broken",
+) -> str:
+    """Create/update one deduplicated issue on sync failure/block, or close it on success."""
+    api_base = f"https://api.github.com/repos/{repo_name}"
+    label_q = urllib.parse.quote(label, safe="")
+    status, issues = _gh_request("GET", f"{api_base}/issues?state=open&labels={label_q}&per_page=20", token)
+    if status != 200 or not isinstance(issues, list):
+        print(f"::warning::Failed to query sync alert issues (HTTP {status}): {str(issues)[:200]}")
+        return "error_query"
+
+    open_issue = next((i for i in issues if "pull_request" not in i), None)
+    if status_state == "success":
+        if open_issue is None:
+            print("SYNC_ALERT_ISSUE=NO_OPEN_ISSUE")
+            return "noop"
+        num = open_issue["number"]
+        _gh_request(
+            "POST",
+            f"{api_base}/issues/{num}/comments",
+            token,
+            {"body": f"Sync Upstream voltou a concluir com sucesso no run {run_url}. Fechando automaticamente."},
+        )
+        c_status, c_body = _gh_request(
+            "PATCH",
+            f"{api_base}/issues/{num}",
+            token,
+            {"state": "closed", "state_reason": "completed"},
+        )
+        if c_status == 200:
+            print(f"SYNC_ALERT_ISSUE=CLOSED #{num}")
+            return f"closed:#{num}"
+        print(f"::warning::Failed to close sync alert issue #{num} (HTTP {c_status}): {str(c_body)[:200]}")
+        return "error_close"
+
+    _gh_request(
+        "POST",
+        f"{api_base}/labels",
+        token,
+        {
+            "name": label,
+            "color": "b60205",
+            "description": "Falha ou bloqueio no workflow Sync Upstream",
+        },
+    )
+    title = "[CI] Falha ou bloqueio no Sync Upstream"
+    body_lines = [
+        f"O workflow de **Sync Upstream** em `{repo_name}` falhou ou está bloqueado (`status={status_state}`).",
+        "",
+        f"- **Run do Actions:** {run_url}",
+    ]
+    if upstream_sha:
+        body_lines.append(f"- **Upstream HEAD:** `{upstream_sha}`")
+    if reason:
+        body_lines.append(f"- **Motivo:** {reason}")
+    body_lines.extend([
+        "",
+        "_Esta issue é deduplicada automaticamente e será fechada assim que o Sync Upstream voltar a concluir com `success`._",
+    ])
+    body = "\n".join(body_lines)
+
+    if open_issue is not None:
+        num = open_issue["number"]
+        u_status, u_body = _gh_request(
+            "PATCH",
+            f"{api_base}/issues/{num}",
+            token,
+            {"title": title, "body": body, "labels": [label]},
+        )
+        if u_status == 200:
+            print(f"SYNC_ALERT_ISSUE=UPDATED #{num}")
+            return f"updated:#{num}"
+        print(f"::warning::Failed to update sync alert issue #{num} (HTTP {u_status}): {str(u_body)[:200]}")
+        return "error_update"
+
+    c_status, c_body = _gh_request(
+        "POST",
+        f"{api_base}/issues",
+        token,
+        {"title": title, "body": body, "labels": [label]},
+    )
+    if c_status in (200, 201) and isinstance(c_body, dict):
+        num = c_body.get("number")
+        print(f"SYNC_ALERT_ISSUE=CREATED #{num}")
+        return f"created:#{num}"
+    print(f"::warning::Failed to create sync alert issue (HTTP {c_status}): {str(c_body)[:200]}")
+    return "error_create"
+
+
+def cmd_sync_alert_issue(args: argparse.Namespace) -> int:
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
+    repo_name = os.environ.get("GITHUB_REPOSITORY") or args.repo
+    if not token or not repo_name:
+        print("::warning::[CI Guard] Missing GH_TOKEN or GITHUB_REPOSITORY; skipping sync alert issue.")
+        return 0
+    server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
+    run_id = os.environ.get("GITHUB_RUN_ID", "")
+    run_url = f"{server}/{repo_name}/actions/runs/{run_id}" if run_id else f"{server}/{repo_name}/actions"
+    sync_alert_issue(
+        status_state=args.status,
+        repo_name=repo_name,
+        run_url=run_url,
+        token=token,
+        reason=args.reason,
+        upstream_sha=args.upstream_sha,
+        label=args.label,
+    )
+    return 0
+
+
 def cmd_sync_issue(args: argparse.Namespace) -> int:
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
     repo_name = os.environ.get("GITHUB_REPOSITORY") or args.repo
@@ -712,6 +855,14 @@ def main() -> int:
     p_issue.add_argument("--repo-root", default=".")
     p_issue.add_argument("--shared-paths", default="lib,lib-multisrc,core")
     p_issue.set_defaults(func=cmd_sync_issue)
+
+    p_sync_alert = sub.add_parser("sync-alert-issue")
+    p_sync_alert.add_argument("--status", choices=("success", "failure", "blocked"), required=True)
+    p_sync_alert.add_argument("--reason", default="")
+    p_sync_alert.add_argument("--upstream-sha", default="")
+    p_sync_alert.add_argument("--label", default="ci-sync-broken")
+    p_sync_alert.add_argument("--repo", default="")
+    p_sync_alert.set_defaults(func=cmd_sync_alert_issue)
 
     args = parser.parse_args()
     return args.func(args)

@@ -1661,6 +1661,10 @@ CORE_UPSTREAM_PREFIXES = (
     "core/src/main/kotlin/keiyoushi/source/",
     "core/src/main/kotlin/keiyoushi/network/",
 )
+# Specific upstream utility files coupled to core/src/main/kotlin/keiyoushi/source/model/
+CORE_UPSTREAM_EXACT = {
+    "core/src/main/kotlin/keiyoushi/utils/Markdown.kt",
+}
 # Files Nox patches itself; everything else upstream owns.
 NOX_OWNED_CORE_FILES = {
     "core/src/main/kotlin/keiyoushi/source/MirrorPreferences.kt",
@@ -1675,6 +1679,8 @@ NOX_OWNED_CORE_FILES = {
 def _follows_upstream(path: str) -> bool:
     if path in NOX_OWNED_CORE_FILES:
         return False
+    if path in CORE_UPSTREAM_EXACT:
+        return True
     return path.startswith(CORE_UPSTREAM_PREFIXES + ("compiler/", "common/"))
 
 
@@ -1714,7 +1720,7 @@ def preserve_infra_paths(base: str, upstream_ref: str) -> list[str]:
             if merge_infra_file(base, path, upstream_ref):
                 print(f"INFRA_MERGED: {path}")
                 continue
-            print(f"INFRA_MERGE_CONFLICT: {path}")
+            print(f"::warning::INFRA_MERGE_CONFLICT: {path} (kept HEAD; verify core API compatibility)")
         restore_paths.append(path)
     if restore_paths:
         git("restore", "--source=HEAD", "--staged", "--worktree", "--", *restore_paths)
