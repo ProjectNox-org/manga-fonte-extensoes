@@ -72,10 +72,10 @@ class ChapterDto(
     private val releaseAt: String? = null,
 ) {
     fun toSChapter(mangaSlug: String) = SChapter.create().apply {
-        val label = number.toString().removeSuffix(".0")
+        val label = this@ChapterDto.number.toString().removeSuffix(".0")
         url = id
         name = title?.takeIf(String::isNotBlank) ?: "Capítulo $label"
-        chapterNumber = number.toFloat()
+        chapterNumber = this@ChapterDto.number.toFloat()
         dateUpload = Instant.tryParse(releaseAt).takeIf { it != 0L } ?: DATE_FORMAT.tryParseDate(releaseDate)
         memo = buildJsonObject {
             put("slug", mangaSlug)

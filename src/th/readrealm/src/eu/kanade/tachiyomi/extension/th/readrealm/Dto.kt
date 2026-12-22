@@ -34,14 +34,14 @@ class Book(
         thumbnailUrl = cover?.let { "${ReadRealm.IMAGE_URL}/${it.fileName}" }
         author = writer?.profileName
         status = if (ended) SManga.Status.COMPLETED else SManga.Status.ONGOING
-        genre = buildList {
+        genres = buildList {
             listOfNotNull(category?.main, category?.secondary)
                 .mapNotNullTo(this) { it.toIntOrNull()?.let(CATEGORIES::getOrNull)?.first }
             (tags + listTags).mapTo(this) { it.removePrefix("#") }
-        }.distinct().joinToString().ifEmpty { null }
+        }.distinct()
         val detailsHtml = details?.let { Jsoup.parseBodyFragment(it).body() }
         description = MarkdownDescription.Builder()
-            .info(RATINGS[rating])
+            .info(RATINGS[this@Book.rating])
             .description(synopsis?.takeIf { detailsHtml?.text()?.contains(it.trim()) != true })
             .description(detailsHtml)
             .build()

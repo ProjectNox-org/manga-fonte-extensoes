@@ -142,10 +142,8 @@ private fun SManga.setFanfic(
     thumbnailUrl = thumbnailUrl(fanficSlug, version)
     author = credits.filter { "AUTHOR" in it.roles }.joinToString { it.nickname }.ifEmpty { null }
     artist = credits.filter { "ARTIST" in it.roles }.joinToString { it.nickname }.ifEmpty { null }
-    genre = (tags.map { it.name.trim() } + listOfNotNull("AI-generated".takeIf { containsAi }))
+    genres = (tags.map { it.name.trim() } + listOfNotNull("AI-generated".takeIf { containsAi }))
         .distinctBy { it.lowercase() }
-        .joinToString()
-        .ifEmpty { null }
 }
 
 @Serializable
@@ -168,14 +166,14 @@ class EpisodeDto(
 ) {
     fun toSChapter(fanficSlug: String) = SChapter.create().apply {
         url = "/fanfics/$fanficSlug/episodes/${this@EpisodeDto.name}"
-        val label = "Episode $number"
+        val label = "Episode ${this@EpisodeDto.number}"
         val title = title?.trim().orEmpty()
         name = when {
             title.startsWith(label, ignoreCase = true) && title.getOrNull(label.length)?.isDigit() != true -> title
             title.isEmpty() -> label
             else -> "$label: $title"
         }
-        chapterNumber = number.toFloat()
+        chapterNumber = this@EpisodeDto.number.toFloat()
         dateUpload = lastReleasedAt?.toLong() ?: 0L
     }
 }

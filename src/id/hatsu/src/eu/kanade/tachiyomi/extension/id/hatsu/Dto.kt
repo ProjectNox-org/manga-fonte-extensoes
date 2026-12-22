@@ -58,7 +58,7 @@ class MangaDetailDto(
         thumbnailUrl = featuredImage
         author = metadata?.author?.joinToString { it.name }
         artist = metadata?.artist?.joinToString { it.name }
-        genre = metadata?.genre?.joinToString { it.name }
+        genres = metadata?.genre?.map { it.name }.orEmpty()
         status = when (this@MangaDetailDto.status) {
             "ONGOING" -> SManga.Status.ONGOING
             "COMPLETED" -> SManga.Status.COMPLETED
@@ -102,10 +102,10 @@ class ChapterDto(
 ) {
     // the site's chapter titles repeat the manga title in mixed casing, so the name is built from the number
     fun toSChapter(mangaSlug: String) = SChapter.create().apply {
-        val chapterNumber = number.toString().removeSuffix(".0")
+        val chapterNumber = this@ChapterDto.number.toString().removeSuffix(".0")
         url = "/manga/$mangaSlug/chapter-$chapterNumber"
         name = "Chapter $chapterNumber"
-        this.chapterNumber = number
+        this.chapterNumber = this@ChapterDto.number
         dateUpload = Instant.tryParse(createdAt)
     }
 }

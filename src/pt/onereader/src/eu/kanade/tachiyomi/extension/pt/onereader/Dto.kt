@@ -215,7 +215,7 @@ internal class ChapterDto(
             put("number", numberString)
         }
         name = title?.takeIf(String::isNotBlank) ?: "Capítulo $numberString"
-        chapterNumber = number.toFloat()
+        chapterNumber = this@ChapterDto.number.toFloat()
         dateUpload = postedAt?.let(chapterDateFormat::tryParse) ?: 0L
     }
 }

@@ -84,7 +84,7 @@ class ChapterDto(
             append(numberLabel?.let { "Capítulo $it" } ?: label!!)
             this@ChapterDto.title?.takeIf(String::isNotBlank)?.let { append(" - $it") }
         }
-        number?.let { chapterNumber = it }
+        this@ChapterDto.number?.let { chapterNumber = it }
         dateUpload = Instant.tryParse(publishedAt)
     }
 }

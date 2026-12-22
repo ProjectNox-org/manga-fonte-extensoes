@@ -77,10 +77,10 @@ class ChapterDto(
     @SerialName("created_at") private val createdAt: String? = null,
 ) {
     fun toSChapter(mangaSlug: String) = SChapter.create().apply {
-        val numberText = number.toString().removeSuffix(".0")
+        val numberText = this@ChapterDto.number.toString().removeSuffix(".0")
         url = "/biblioteca/$mangaSlug/$numberText/read?chapter=$id"
         name = title?.takeIf { it.isNotBlank() } ?: "Capítulo $numberText"
-        chapterNumber = number.toFloat()
+        chapterNumber = this@ChapterDto.number.toFloat()
         dateUpload = dateFormat.tryParseDateTime(createdAt, ZoneOffset.UTC)
     }
 }

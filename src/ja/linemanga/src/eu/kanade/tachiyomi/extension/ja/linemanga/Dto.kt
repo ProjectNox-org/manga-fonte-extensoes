@@ -93,7 +93,7 @@ class Product(
                 append("\n\n18+")
             }
         }
-        genre = genreName
+        genres = listOfNotNull(genreName)
         status = when (conclusion) {
             true -> SManga.Status.COMPLETED
             false -> SManga.Status.ONGOING
@@ -131,7 +131,7 @@ class Rows(
         url = id
         name = lock + chapterName
         // The site counts volumes from zero.
-        chapterNumber = volume + 1f
+        chapterNumber = this@Rows.volume + 1f
         dateUpload = dateFormat.tryParseDate(permitStart, JST)
     }
 }

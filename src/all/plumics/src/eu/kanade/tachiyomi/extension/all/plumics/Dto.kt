@@ -61,13 +61,12 @@ class ProjectDetailsDto(
         thumbnailUrl = cover?.let { "$baseUrl/storage/$it" }
         author = creator
         description = MarkdownDescription.Builder()
-            .rating(rating?.takeIf { (reviewsCount ?: 0) > 0 }, max = 5, votes = reviewsCount)
+            .rating(this@ProjectDetailsDto.rating?.takeIf { (reviewsCount ?: 0) > 0 }, max = 5, votes = reviewsCount)
             .description(this@ProjectDetailsDto.description)
             .field("Publisher", user?.name?.takeIf { it != creator })
             .build()
-        genre = (listOf(CATEGORIES[category] ?: category) + this@ProjectDetailsDto.genre.orEmpty().split(","))
+        genres = (listOf(CATEGORIES[category] ?: category) + this@ProjectDetailsDto.genre.orEmpty().split(","))
             .filter { it.isNotBlank() }
-            .joinToString()
         status = when (this@ProjectDetailsDto.status) {
             "ongoing" -> SManga.Status.ONGOING
             "completed" -> SManga.Status.COMPLETED
@@ -111,10 +110,10 @@ class ChapterDto(
         name = buildString {
             // Paid chapters have no pages until they are unlocked with coins.
             if (coins > 0) append("🔒 ")
-            append("Chapter ", number.toString().removeSuffix(".0"))
+            append("Chapter ", this@ChapterDto.number.toString().removeSuffix(".0"))
             if (!title.isNullOrBlank()) append(": ", title.trim())
         }
-        chapterNumber = number
+        chapterNumber = this@ChapterDto.number
         dateUpload = Instant.tryParse(publishedAt)
     }
 }

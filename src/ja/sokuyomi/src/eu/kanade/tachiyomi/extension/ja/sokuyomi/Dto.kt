@@ -136,10 +136,10 @@ class GetTitle(
                 append("\n\n18+")
             }
         }
-        genre = buildList {
+        genres = buildList {
             this@GetTitle.genre?.name?.let { add(it) }
             tags?.mapTo(this) { it.name }
-        }.joinToString()
+        }
         status = if (isFinished == true) SManga.Status.COMPLETED else SManga.Status.ONGOING
         thumbnailUrl = "$cdnUrl/${titleCover?.originKey}"
     }
@@ -182,7 +182,7 @@ class ChapterEdge(
 
 @Serializable
 class ChapterNode(
-    @JsonNames("volume_number", "chapterNumber") private val number: Float?,
+    @JsonNames("volume_number", "chapter_number") private val number: Float?,
     private val name: String,
     @SerialName("consumption_coin") private val consumptionCoin: Int?,
     @SerialName("opend_at") private val opendAt: String?,
@@ -199,7 +199,7 @@ class ChapterNode(
         url = slug
         name = lock + this@ChapterNode.name
         dateUpload = Instant.tryParse(opendAt)
-        chapterNumber = number ?: -1f
+        chapterNumber = this@ChapterNode.number ?: -1f
         memo = buildJsonObject {
             put("type", type)
         }

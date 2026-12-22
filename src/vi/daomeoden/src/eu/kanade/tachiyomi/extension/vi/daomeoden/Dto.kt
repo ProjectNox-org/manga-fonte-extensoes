@@ -87,7 +87,7 @@ class MangaDetailDto(
         thumbnailUrl = images.coverUrl
         status = parseStatus(this@MangaDetailDto.status?.name)
         author = this@MangaDetailDto.author?.takeIf { it.isNotBlank() && it != "Đang cập nhật" }
-        genre = (categories + tags).map { it.name }.distinct().joinToString().ifEmpty { null }
+        genres = (categories + tags).map { it.name }.distinct()
         description = this@MangaDetailDto.description
             ?.let { Jsoup.parseBodyFragment(it).text() }
     }
@@ -109,8 +109,8 @@ class ChapterDto(
 ) {
     fun toSChapter(): SChapter = SChapter.create().apply {
         url = this@ChapterDto.url
-        name = title.ifEmpty { "Chapter $number" }
-        chapterNumber = number
+        name = title.ifEmpty { "Chapter ${this@ChapterDto.number}" }
+        chapterNumber = this@ChapterDto.number
         dateUpload = chapterDateFormat.tryParseDateTime(updatedAt, chapterDateZone)
     }
 }

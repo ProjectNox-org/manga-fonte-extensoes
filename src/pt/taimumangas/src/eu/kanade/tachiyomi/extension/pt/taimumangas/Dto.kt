@@ -148,7 +148,7 @@ internal fun SeriesDetail.toSManga(): SManga = SManga.create().apply {
 }
 
 internal fun ChapterSummary.toSChapter(): SChapter = SChapter.create().apply {
-    val chapterNumber = number.jsonPrimitive.floatOrNull ?: -1f
+    val chapterNumber = this@toSChapter.number.jsonPrimitive.floatOrNull ?: -1f
 
     url = identifier
     this.chapterNumber = chapterNumber

@@ -61,7 +61,7 @@ class ChapterDto(
 
     fun toSChapter() = SChapter.create().apply {
         url = id
-        name = title.ifBlank { "Capítulo ${number.removeSuffix(".0")}" }
+        name = title.ifBlank { "Capítulo ${this@ChapterDto.number.removeSuffix(".0")}" }
         this.chapterNumber = chapterNumber
         dateUpload = timestamp
     }

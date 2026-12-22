@@ -221,7 +221,7 @@ class ChapterDto(
             }
         }
 
-        chapterNumber = num?.takeIf(String::isNotBlank)?.toFloatOrNull() ?: number.toFloatOrNull() ?: -1f
+        chapterNumber = num?.takeIf(String::isNotBlank)?.toFloatOrNull() ?: this@ChapterDto.number.toFloatOrNull() ?: -1f
 
         dateUpload = date?.takeIf(String::isNotBlank)?.let {
             if (it.endsWith("Z")) {

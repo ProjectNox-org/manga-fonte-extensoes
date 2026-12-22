@@ -78,8 +78,10 @@ class SeriesDto(
         thumbnailUrl = source.toImage(coverUrl)
         description = this@SeriesDto.description
         status = this@SeriesDto.status.toStatus()
-        genre = ((this@SeriesDto.genres ?: emptyList()).map { it.name } + type)
-            .filter { it.isNotBlank() }.joinToString().replace("\u060c", ",") // Arabic comma
+        genres = ((this@SeriesDto.genres ?: emptyList()).map { it.name } + type)
+            .flatMap { it.split("\u060c", ",") } // Arabic comma
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
     }
 
     private fun String?.toStatus() = when (this?.lowercase()) {
@@ -110,14 +112,14 @@ class Chapter(
     private val publishedAt: String? = null,
 ) {
     fun toSChapter(mangaUrl: String): SChapter = SChapter.create().apply {
-        url = "$mangaUrl/chapter/$number"
+        url = "$mangaUrl/chapter/${this@Chapter.number}"
         name = if (title.isNullOrBlank()) {
-            "Chapter $number"
+            "Chapter ${this@Chapter.number}"
         } else {
             buildString {
-                if (!title.contains(number.content)) {
+                if (!title.contains(this@Chapter.number.content)) {
                     append("Chapter ")
-                    append(number)
+                    append(this@Chapter.number)
                     append(" - ")
                 }
                 append(title)

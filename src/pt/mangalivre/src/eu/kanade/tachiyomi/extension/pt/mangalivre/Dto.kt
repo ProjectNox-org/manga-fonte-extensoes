@@ -179,10 +179,10 @@ class ChapterDto(
         createChapter: () -> SChapter = SChapter::create,
     ) = createChapter().apply {
         val cleanTitle = title?.trim()?.takeIf(String::isNotEmpty)
-        name = if (cleanTitle != null) "Capítulo $number - $cleanTitle" else "Capítulo $number"
-        chapterNumber = number.toFloatOrNull() ?: -1f
+        name = if (cleanTitle != null) "Capítulo ${this@ChapterDto.number} - $cleanTitle" else "Capítulo ${this@ChapterDto.number}"
+        chapterNumber = this@ChapterDto.number.toFloatOrNull() ?: -1f
         dateUpload = timestamp
-        url = "/$slug/$number"
+        url = "/$slug/${this@ChapterDto.number}"
         memo = buildJsonObject {
             put("mangaId", mangaId)
             put("chapterId", id)

@@ -67,7 +67,7 @@ class ChapterDto(
             ?.takeIf { it.isNotBlank() && !it.equals("Capítulo $chapterNumber", ignoreCase = true) }
             ?.let { "Capítulo $chapterNumber - $it" }
             ?: "Capítulo $chapterNumber"
-        this.chapterNumber = number.toFloat()
+        this.chapterNumber = this@ChapterDto.number.toFloat()
         dateUpload = releasedAt?.let(::parseChapterDate) ?: 0L
     }
 }

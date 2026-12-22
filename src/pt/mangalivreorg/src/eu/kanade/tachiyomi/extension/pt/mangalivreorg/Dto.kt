@@ -181,14 +181,14 @@ class ChapterDto(
     private val scan: ScanDto? = null,
 ) {
     fun toSChapter(mangaSlug: String) = SChapter.create().apply {
-        val formattedNumber = number.formatted()
+        val formattedNumber = this@ChapterDto.number.formatted()
         url = id
         name = buildString {
             append("Capítulo ", formattedNumber)
             title.takeIf { it.isNotBlank() && it != formattedNumber && !it.equals("Capítulo $formattedNumber", ignoreCase = true) }
                 ?.let { append(": ", it) }
         }
-        chapterNumber = number
+        chapterNumber = this@ChapterDto.number
         dateUpload = publishedAt?.let(Instant::parseOrNull)?.toEpochMilliseconds() ?: 0L
         scanlators = listOfNotNull(scan?.name?.takeIf(String::isNotBlank))
         url = id

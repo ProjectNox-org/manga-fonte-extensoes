@@ -83,12 +83,12 @@ class ChapterDto(
     fun toSChapter(mangaSlug: String) = SChapter.create().apply {
         url = id
         name = buildString {
-            append("Capítulo ", number.formatted())
+            append("Capítulo ", this@ChapterDto.number.formatted())
             title?.trim()
-                ?.takeIf { it.isNotEmpty() && it != number.formatted() && !it.startsWith("Capítulo", ignoreCase = true) }
+                ?.takeIf { it.isNotEmpty() && it != this@ChapterDto.number.formatted() && !it.startsWith("Capítulo", ignoreCase = true) }
                 ?.let { append(" - ", it) }
         }
-        chapterNumber = number
+        chapterNumber = this@ChapterDto.number
         dateUpload = Instant.tryParse(publishedAt)
         memo = buildJsonObject {
             put("mangaSlug", mangaSlug)

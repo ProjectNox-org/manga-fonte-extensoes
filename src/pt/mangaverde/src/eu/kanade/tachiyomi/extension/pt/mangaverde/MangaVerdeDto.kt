@@ -122,8 +122,8 @@ fun MangaVerdeMangaDto.toMangaDetails(): SManga = SManga.create().apply {
         if (isUncensored) {
             extraInfo.add("Censura: Sem censura")
         }
-        if (rating != null && rating > 0.0) {
-            extraInfo.add("Avaliação: ★ $rating")
+        if (this@toMangaDetails.rating != null && this@toMangaDetails.rating > 0.0) {
+            extraInfo.add("Avaliação: ★ ${this@toMangaDetails.rating}")
         }
         if (!alternativeTitles.isNullOrBlank()) {
             extraInfo.add("Títulos alternativos: $alternativeTitles")

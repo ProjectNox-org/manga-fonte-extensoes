@@ -50,7 +50,7 @@ class MangaDto(
     val isNovel get() = type.orEmpty().contains("novel")
 
     // Site's adult rule: the nsfw flag, else an adult type, genre or tag
-    val isNsfw get() = nsfw ?: (listOfNotNull(type) + this@MangaDto.genres.orEmpty() + tags.orEmpty())
+    val isNsfw get() = nsfw ?: (listOfNotNull(type) + genres.orEmpty() + tags.orEmpty())
         .map { it.lowercase().replace('_', ' ').replace('-', ' ') }
         .any { it == "cg" || "cg collection" in it || ADULT_WORDS.any(it::contains) }
 
@@ -60,10 +60,8 @@ class MangaDto(
         thumbnailUrl = cover?.takeIf { it.isNotEmpty() } ?: img?.takeIf { it.isNotEmpty() }
         author = this@MangaDto.author?.takeIf { it.isNotEmpty() }
         artist = this@MangaDto.artist?.takeIf { it.isNotEmpty() }
-        genre = (listOfNotNull(type?.toTypeName()) + demographic.orEmpty() + this@MangaDto.genres.orEmpty() + tags.orEmpty() + femaleTags.orEmpty() + maleTags.orEmpty())
+        genres = (listOfNotNull(type?.toTypeName()) + demographic.orEmpty() + this@MangaDto.genres.orEmpty() + tags.orEmpty() + femaleTags.orEmpty() + maleTags.orEmpty())
             .distinctBy { it.lowercase() }
-            .joinToString()
-            .takeIf { it.isNotEmpty() }
         status = when (this@MangaDto.status) {
             "ongoing" -> SManga.Status.ONGOING
             "completed" -> SManga.Status.COMPLETED
@@ -72,7 +70,7 @@ class MangaDto(
             else -> SManga.Status.UNKNOWN
         }
         description = MarkdownDescription.Builder()
-            .rating(rating?.takeIf { it > 0 })
+            .rating(this@MangaDto.rating?.takeIf { it > 0 })
             .info(type?.toTypeName(), publication)
             .description(desc?.let { Jsoup.parseBodyFragment(it).body() })
             .field("Serialization", serialization)

@@ -49,7 +49,7 @@ import kotlinx.serialization.Serializable
     fun toSChapter() = SChapter.create().apply {
         url = "/chapter/${sourceUrl?.takeIf { it.isNotEmpty() } ?: id}"
         name = this@ChapterDto.name
-        chapterNumber = number
+        chapterNumber = this@ChapterDto.number
         dateUpload = this@ChapterDto.dateUpload?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrDefault(0L) } ?: 0L
         this.scanlators = listOfNotNull(this@ChapterDto.scanlator)
     }

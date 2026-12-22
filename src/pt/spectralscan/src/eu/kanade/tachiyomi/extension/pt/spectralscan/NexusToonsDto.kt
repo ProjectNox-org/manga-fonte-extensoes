@@ -90,15 +90,15 @@ fun MangaDetailsDto.toSManga() = SManga.create().apply {
     author = this@toSManga.author
     artist = this@toSManga.artist
     status = this@toSManga.status.parseStatus()
-    genre = categories?.joinToString { it.name }
+    genres = categories?.map { it.name }.orEmpty()
 }
 
 fun ChapterDto.toSChapter(mangaSlug: String) = SChapter.create().apply {
     url = "/read/$id/$mangaSlug"
     name = if (!title.isNullOrBlank()) {
-        "$title $number"
+        "$title ${this@toSChapter.number}"
     } else {
-        "Capítulo ${number.removeSuffix(".0")}"
+        "Capítulo ${this@toSChapter.number.removeSuffix(".0")}"
     }
     dateUpload = Instant.tryParse(createdAt)
 }

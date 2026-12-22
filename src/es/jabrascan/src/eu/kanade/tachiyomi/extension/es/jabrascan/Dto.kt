@@ -35,7 +35,7 @@ class WorkDto(
         title = name
         thumbnailUrl = images.firstOrNull()?.let { "$IMAGE_URL/${it.substringBeforeLast('.')}-900w.webp" }
         author = this@WorkDto.author
-        genre = categories.orEmpty().flatMap { it.split(",") }.map { it.trim() }.filter { it.isNotEmpty() }.joinToString().ifEmpty { null }
+        genres = categories.orEmpty().flatMap { it.split(",") }.map { it.trim() }.filter { it.isNotEmpty() }
         description = MarkdownDescription.Builder()
             .description(synopsisText())
             .field("Tipo", type)
@@ -70,9 +70,9 @@ class ChapterDto(
     val isPdf get() = file.endsWith(".pdf", ignoreCase = true)
 
     fun toSChapter(workId: String) = SChapter.create().apply {
-        url = "$workId/$number/$file"
-        name = "$number: ${this@ChapterDto.name}"
-        number.toFloatOrNull()?.let { chapterNumber = it }
+        url = "$workId/${this@ChapterDto.number}/$file"
+        name = "${this@ChapterDto.number}: ${this@ChapterDto.name}"
+        this@ChapterDto.number.toFloatOrNull()?.let { chapterNumber = it }
         dateUpload = uploadDate
     }
 }

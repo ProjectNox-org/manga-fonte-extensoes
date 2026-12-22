@@ -82,13 +82,13 @@ internal class ChapterDto(
 ) {
     fun toSChapter(slug: String, seriesId: String? = null) = SChapter.create().apply {
         url = "$slug/$id"
-        name = title?.takeIf(String::isNotBlank) ?: "Capítulo ${number.display()}"
-        chapterNumber = number.toFloat()
+        name = title?.takeIf(String::isNotBlank) ?: "Capítulo ${this@ChapterDto.number.display()}"
+        chapterNumber = this@ChapterDto.number.toFloat()
         dateUpload = publishedAt?.let(::parseDate) ?: 0L
         memo = buildJsonObject {
             put("id", id)
             put("slug", slug)
-            put("number", number.display())
+            put("number", this@ChapterDto.number.display())
             seriesId?.takeIf(String::isNotBlank)?.let { put("seriesId", it) }
         }
     }

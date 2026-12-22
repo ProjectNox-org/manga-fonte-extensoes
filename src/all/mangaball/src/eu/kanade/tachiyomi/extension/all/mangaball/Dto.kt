@@ -70,7 +70,7 @@ class TitleDto(
         url = slug
         title = name
         thumbnailUrl = image?.url
-        genre = tags.joinToString { it.name }
+        genres = tags.map { it.name }
         author = this@TitleDto.author.joinToString { it.name }
         description = MarkdownDescription.Builder()
             .rating(ratings?.takeIf { it.count > 0 }?.average, votes = ratings?.count)
@@ -159,10 +159,10 @@ class ChapterDto(
         return SChapter.create().apply {
             url = id
             name = buildString {
-                if (volume > 0) {
-                    append("Vol. ", volume.toString().removeSuffix(".0"), " ")
+                if (this@ChapterDto.volume > 0) {
+                    append("Vol. ", this@ChapterDto.volume.toString().removeSuffix(".0"), " ")
                 }
-                val numberStr = number.toString().removeSuffix(".0")
+                val numberStr = this@ChapterDto.number.toString().removeSuffix(".0")
                 if (chapterName.contains(numberStr)) {
                     append(chapterName)
                 } else {
@@ -172,11 +172,11 @@ class ChapterDto(
                     }
                 }
             }
-            if (number != null) {
-                chapterNumber = number
+            if (this@ChapterDto.number != null) {
+                chapterNumber = this@ChapterDto.number
             }
             dateUpload = dateFormat.tryParseDateTime(createdAt, ZoneOffset.UTC)
-            scanlator = group?.name
+            scanlators = listOfNotNull(group?.name)
         }
     }
 }

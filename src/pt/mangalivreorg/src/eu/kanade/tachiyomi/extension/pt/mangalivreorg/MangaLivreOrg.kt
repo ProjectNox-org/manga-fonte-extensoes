@@ -184,17 +184,17 @@ abstract class MangaLivreOrg : KeiSource() {
 
     private fun LegacyChapterDto.toSChapter(slug: String) = SChapter.create().apply {
         val release = releases.values.firstOrNull { it.link != null }
-        url = release?.link ?: "/ler/$slug/online/${release?.idRelease ?: idChapter}/$number"
-        name = "Capítulo ${number.formatNumber()}"
-        chapterNumber = number
+        url = release?.link ?: "/ler/$slug/online/${release?.idRelease ?: idChapter}/${this@toSChapter.number}"
+        name = "Capítulo ${this@toSChapter.number.formatNumber()}"
+        chapterNumber = this@toSChapter.number
         scanlators = listOfNotNull(release?.scanlators?.firstOrNull()?.name ?: scanName)
         dateUpload = date?.let { runCatching { SimpleDateFormat("dd/MM/yyyy", Locale.ROOT).parse(it)?.time }.getOrNull() } ?: 0L
     }
 
     private fun HomeReleaseChapterDto.toSChapter() = SChapter.create().apply {
         url = this@toSChapter.url
-        name = "Capítulo ${number.formatNumber()}"
-        chapterNumber = number
+        name = "Capítulo ${this@toSChapter.number.formatNumber()}"
+        chapterNumber = this@toSChapter.number
     }
 
     private fun Float.formatNumber() = if (this % 1 == 0f) toInt().toString() else toString()
