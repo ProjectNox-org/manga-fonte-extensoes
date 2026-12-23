@@ -193,18 +193,32 @@ jobs:
           GRADLE_LOG="$(mktemp)"
           CHUNK_NUM="${{ matrix.chunk.number }}"
           FAILED_OUT="failed-modules-${CHUNK_NUM}.json"
-          set +e
-          ./gradlew --continue $MODULES 2>&1 | tee "$GRADLE_LOG"
-          RC="${PIPESTATUS[0]}"
-          set -e
-          set +e
-          python3 .github/scripts/ci_guard.py parse-gradle \
-            --log "$GRADLE_LOG" --chunk "$CHUNK_NUM" --exit-code "$RC" \
-            --modules "$MODULES" --out "$FAILED_OUT"
-          GUARD_RC=$?
-          set -e
-          rm -f "$GRADLE_LOG"
-          exit "$GUARD_RC"
+          for attempt in 1 2; do
+            set +e
+            ./gradlew --continue $MODULES 2>&1 | tee "$GRADLE_LOG"
+            RC="${PIPESTATUS[0]}"
+            set -e
+            if [ "$RC" -eq 0 ]; then
+              python3 .github/scripts/ci_guard.py parse-gradle \
+                --log "$GRADLE_LOG" --chunk "$CHUNK_NUM" --exit-code 0 \
+                --modules "$MODULES" --out "$FAILED_OUT"
+              rm -f "$GRADLE_LOG"
+              exit 0
+            fi
+            if [ "$attempt" -eq 1 ] && grep -q -E "Received status code (429|500|502|503|504)|Too Many Requests|Connection reset|Read timed out|Could not HEAD 'https?://|Could not get resource 'https?://" "$GRADLE_LOG"; then
+              echo "::warning::Transient dependency download error detected; retrying once after 15s..."
+              sleep 15
+            else
+              set +e
+              python3 .github/scripts/ci_guard.py parse-gradle \
+                --log "$GRADLE_LOG" --chunk "$CHUNK_NUM" --exit-code "$RC" \
+                --modules "$MODULES" --out "$FAILED_OUT"
+              GUARD_RC=$?
+              set -e
+              rm -f "$GRADLE_LOG"
+              exit "$GUARD_RC"
+            fi
+          done
 
       - name: Upload APKs (${{ matrix.chunk.number }})
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -216,6 +230,15 @@ jobs:
             **/build/outputs/jar/release/*.jar
             **/build/keiyoushi-source-info.json
             failed-modules-*.json
+          retention-days: 1
+
+      - name: Upload failure report (${{ matrix.chunk.number }})
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: "always() && steps.build.outcome == 'failure' && (github.repository == 'Awerkori/manga-fonte-extensoes' || github.repository == 'ProjectNox-org/manga-fonte-extensoes')"
+        with:
+          name: "failed-report-${{ matrix.chunk.number }}"
+          path: failed-modules-*.json
+          if-no-files-found: ignore
           retention-days: 1
 
       - name: Clean up CI files
@@ -398,6 +421,50 @@ jobs:
               --report "$RUNNER_TEMP/ci-guard-report.json" \
               --repo-root main \
               --shared-paths "lib,lib-multisrc,core"
+          fi
+
+  alert_on_build_failure:
+    name: Report fatal build failure
+    needs: [prepare, build]
+    permissions:
+      contents: read
+      issues: write
+    if: always() && needs.build.result == 'failure' && (github.repository == 'Awerkori/manga-fonte-extensoes' || github.repository == 'ProjectNox-org/manga-fonte-extensoes')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout main branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download failure reports
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          path: ~/ci-failure-reports
+
+      - name: Sync deduplicated ci-broken-extension issue for fatal build failure
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODULE_COUNT: ${{ needs.prepare.outputs.module_count || '0' }}
+        run: |
+          set +e
+          python3 .github/scripts/ci_guard.py aggregate-and-check \
+            --reports-dir "$HOME/ci-failure-reports" \
+            --pattern "**/failed-modules-*.json" \
+            --total-count "${MODULE_COUNT:-1}" \
+            --expected-built "${MODULE_COUNT:-0}" \
+            --actual-built 0 \
+            --max-abs 10 \
+            --max-pct 5.0 \
+            --out "$RUNNER_TEMP/ci-guard-fatal-report.json"
+          set -e
+          if [ -f "$RUNNER_TEMP/ci-guard-fatal-report.json" ]; then
+            python3 .github/scripts/ci_guard.py sync-issue \
+              --report "$RUNNER_TEMP/ci-guard-fatal-report.json" \
+              --repo-root . \
+              --shared-paths "lib,lib-multisrc,core,gradle"
           fi
 
 # restart 2026-12-10T19:52Z

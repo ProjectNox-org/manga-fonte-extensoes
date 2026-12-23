@@ -3442,3 +3442,76 @@ class VersionCatalogReconcileTest(unittest.TestCase):
                 libs_out = libs.read_text(encoding="utf-8")
                 self.assertIn('agp = "8.13.0"', libs_out)
                 self.assertNotIn('agp = "9.0.0"', libs_out)
+
+
+class RenameDedupTest(unittest.TestCase):
+    def test_removes_unprotected_obsolete_renamed_module(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            old_dir = root / "src" / "es" / "capibaratraductor"
+            new_dir = root / "src" / "all" / "capibaratraductor"
+            old_dir.mkdir(parents=True)
+            new_dir.mkdir(parents=True)
+            (old_dir / "build.gradle.kts").write_text('keiyoushi { name = "Capibara" }\n', encoding="utf-8")
+            (new_dir / "build.gradle.kts").write_text(
+                'keiyoushi {\n    name = "Capibara"\n    pkgName = "es.capibaratraductor"\n}\n',
+                encoding="utf-8",
+            )
+            old_cwd = Path.cwd()
+            git_calls = []
+            try:
+                os.chdir(root)
+                with patch.object(
+                    sync_upstream,
+                    "path_exists",
+                    side_effect=lambda ref, p: p == "src/all/capibaratraductor",
+                ), patch.object(
+                    sync_upstream,
+                    "git",
+                    side_effect=lambda *args, **kwargs: git_calls.append(args) or "",
+                ):
+                    removed, collisions = sync_upstream.deduplicate_renamed_modules(
+                        "upstream/main", protected_units=set(), apply=True
+                    )
+            finally:
+                os.chdir(old_cwd)
+            self.assertEqual(removed, ["src/es/capibaratraductor"])
+            self.assertEqual(collisions, {})
+            self.assertEqual(len(git_calls), 1)
+            self.assertIn("rm", git_calls[0])
+            self.assertIn("src/es/capibaratraductor", git_calls[0])
+
+    def test_never_deletes_protected_module_on_duplicate_pkgname(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            old_dir = root / "src" / "pt" / "oldprotected"
+            new_dir = root / "src" / "all" / "newupstream"
+            old_dir.mkdir(parents=True)
+            new_dir.mkdir(parents=True)
+            (old_dir / "build.gradle.kts").write_text('keiyoushi { name = "Old" }\n', encoding="utf-8")
+            (new_dir / "build.gradle.kts").write_text(
+                'keiyoushi {\n    name = "New"\n    pkgName = "pt.oldprotected"\n}\n',
+                encoding="utf-8",
+            )
+            old_cwd = Path.cwd()
+            git_calls = []
+            try:
+                os.chdir(root)
+                with patch.object(
+                    sync_upstream,
+                    "path_exists",
+                    side_effect=lambda ref, p: p == "src/all/newupstream",
+                ), patch.object(
+                    sync_upstream,
+                    "git",
+                    side_effect=lambda *args, **kwargs: git_calls.append(args) or "",
+                ):
+                    removed, collisions = sync_upstream.deduplicate_renamed_modules(
+                        "upstream/main", protected_units={"src/pt/oldprotected"}, apply=True
+                    )
+            finally:
+                os.chdir(old_cwd)
+            self.assertEqual(removed, [])
+            self.assertIn("pt.oldprotected", collisions)
+            self.assertEqual(git_calls, [])
+

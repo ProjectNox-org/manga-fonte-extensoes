@@ -1890,6 +1890,18 @@ def reconcile_version_catalog(
     local_agp = local_versions.get("android-gradle") if isinstance(local_versions, dict) else None
     upstream_agp = upstream_versions.get("android-gradle") if isinstance(upstream_versions, dict) else None
 
+    if (
+        isinstance(local_versions, dict)
+        and isinstance(upstream_versions, dict)
+        and "keiyoushi-runtime" in local_versions
+        and "keiyoushi-runtime" in upstream_versions
+        and str(local_versions["keiyoushi-runtime"]) != str(upstream_versions["keiyoushi-runtime"])
+    ):
+        print(
+            f"::warning::RUNTIME_PIN_DRIFT: local keiyoushi-runtime={local_versions['keiyoushi-runtime']} "
+            f"!= upstream {upstream_versions['keiyoushi-runtime']} (review gradle/libs.versions.toml if lib/* fails)"
+        )
+
     for key, val in upstream_versions.items():
         if key not in local_versions:
             if key == "lint":
@@ -1948,6 +1960,71 @@ def reconcile_version_catalog(
         target_file.write_text(updated_text, encoding="utf-8")
         print(f"Reconciled missing entries in {target_file.as_posix()} from upstream while preserving Nox pins")
     return True
+
+
+_PKG_NAME_RE = re.compile(r"""pkgName\s*=\s*["']([^"']+)["']""")
+
+
+def deduplicate_renamed_modules(
+    upstream_ref: str,
+    protected_units: set[str],
+    apply: bool = True,
+) -> tuple[list[str], dict[str, list[str]]]:
+    """Detect duplicate pkgName across src/*/* caused by upstream directory renames.
+
+    - If an obsolete module is NOT in upstream_ref AND NOT protected AND another
+      module with the same pkgName IS in upstream_ref, remove the obsolete dir.
+    - If ANY module in the collision group is protected, NEVER delete either;
+      emit a warning and return it in protected_collisions for visibility.
+    """
+    by_pkg: dict[str, list[str]] = {}
+    src_root = Path("src")
+    if not src_root.is_dir():
+        return [], {}
+
+    for gradle_file in sorted(src_root.glob("*/*/build.gradle.kts")):
+        parts = gradle_file.parts
+        if "build" in parts or len(parts) < 4:
+            continue
+        lang, ext = parts[1], parts[2]
+        unit = f"src/{lang}/{ext}"
+        try:
+            text = gradle_file.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        m = _PKG_NAME_RE.search(text)
+        pkg = m.group(1) if m else f"{lang}.{ext}"
+        by_pkg.setdefault(pkg, []).append(unit)
+
+    removed: list[str] = []
+    protected_collisions: dict[str, list[str]] = {}
+
+    for pkg, units in sorted(by_pkg.items()):
+        if len(units) <= 1:
+            continue
+        if any(u in protected_units for u in units):
+            protected_collisions[pkg] = units
+            print(
+                f"::warning::PROTECTED_DUPLICATE_PACKAGE_NAME={pkg}: "
+                f"modules={units} (refusing auto-delete because a protected unit is involved)"
+            )
+            continue
+        in_upstream = [u for u in units if path_exists(upstream_ref, u)]
+        absent_upstream = [u for u in units if u not in in_upstream]
+        if in_upstream and absent_upstream:
+            for old in absent_upstream:
+                print(
+                    f"AUTO_DEDUP_RENAMED_MODULE: removing {old} "
+                    f"(replaced by {', '.join(in_upstream)}, pkgName={pkg})"
+                )
+                if apply:
+                    git("rm", "-r", "-f", "--ignore-unmatch", "--quiet", "--", old)
+                removed.append(old)
+        else:
+            protected_collisions[pkg] = units
+            print(f"::warning::AMBIGUOUS_DUPLICATE_PACKAGE_NAME={pkg}: modules={units}")
+
+    return removed, protected_collisions
 
 
 def reconcile_settings_modules(upstream_ref: str, *, apply: bool = True) -> bool:
@@ -3279,6 +3356,14 @@ def _apply_units(
     )
     if kei_catalog_changed:
         git("add", "--", str(KEI_CATALOG_FILE))
+
+    dedup_removed, dedup_collisions = deduplicate_renamed_modules(
+        upstream_ref, set(protected_units), apply=True
+    )
+    if dedup_removed:
+        print(f"Auto-removed {len(dedup_removed)} obsolete renamed module(s): {', '.join(dedup_removed)}")
+    if dedup_collisions:
+        print(f"Unresolved duplicate pkgName collision(s) preserved: {dedup_collisions}")
 
     settings_changed = reconcile_settings_modules(upstream_ref, apply=True)
     if settings_changed:

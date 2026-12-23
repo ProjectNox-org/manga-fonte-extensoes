@@ -293,19 +293,48 @@ def main():
 
     print(f"ARTIFACTS_FOUND={len(artifacts)}")
 
+    protected_modules: set[str] = set()
+    protected_file = Path(__file__).resolve().parents[1] / "nox-protected.txt"
+    if protected_file.is_file():
+        for raw_line in protected_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+            entry = raw_line.strip()
+            if entry.startswith("src/"):
+                parts = entry.split("/")
+                if len(parts) >= 3:
+                    protected_modules.add(f"{parts[1]}.{parts[2]}")
+
     new_by_package: dict[str, tuple[index_pb2.Extension, Path, Path, bool, bool]] = {}
+    new_module_by_package: dict[str, str] = {}
 
     for info_file in artifacts:
         with info_file.open(encoding="utf-8") as f:
             info = json.load(f)
 
         package_name = info["packageName"]
+        cur_module = str(info.get("module") or "")
         if package_name in publish_locked_packages:
             print(f"LOCKED_DEFERRED_PUBLISH_BLOCKED={package_name}")
             continue
         if package_name in new_by_package:
-            print(f"DUPLICATE_PACKAGE_NAME={package_name}")
-            raise ValueError(f"DUPLICATE_PACKAGE_NAME={package_name}: duplicate artifact package in build")
+            existing_module = new_module_by_package.get(package_name, "")
+            existing_protected = existing_module in protected_modules
+            cur_protected = cur_module in protected_modules
+            print(
+                f"::warning::DUPLICATE_PACKAGE_NAME={package_name}: "
+                f"existing={existing_module} (protected={existing_protected}), "
+                f"duplicate={cur_module} (protected={cur_protected})"
+            )
+            if existing_protected and not cur_protected:
+                print(f"PROTECTED_DUPLICATE_SKIPPED_NON_PROTECTED={cur_module} (kept {existing_module})")
+                continue
+            if cur_protected and not existing_protected:
+                print(f"PROTECTED_DUPLICATE_REPLACED_NON_PROTECTED={existing_module} (kept {cur_module})")
+                # Fall through to replace the non-protected entry with the protected one
+            else:
+                raise ValueError(
+                    f"DUPLICATE_PACKAGE_NAME={package_name}: duplicate artifact package in build "
+                    f"({existing_module} vs {cur_module})"
+                )
 
         apk = next((info_file.parent / "outputs/apk/release").glob("*.apk"), None)
         if apk is None:
@@ -363,6 +392,7 @@ def main():
             ],
         )
         new_by_package[package_name] = (ext, apk, jar, apk_changed, jar_changed)
+        new_module_by_package[package_name] = cur_module
 
     new_extensions = sorted(new_by_package.values(), key=lambda item: item[0].packageName)
 
