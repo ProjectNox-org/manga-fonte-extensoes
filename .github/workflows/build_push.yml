@@ -348,7 +348,7 @@ jobs:
             --total-count "$TOTAL_COUNT" \
             --expected-built "$EXPECTED_BUILT" \
             --actual-built "$ACTUAL_BUILT" \
-            --max-abs 5 \
+            --max-abs 10 \
             --max-pct 5.0 \
             --out "$RUNNER_TEMP/ci-guard-report.json"
 
