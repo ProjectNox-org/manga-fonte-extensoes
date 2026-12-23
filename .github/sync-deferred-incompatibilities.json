@@ -1,0 +1,25 @@
+{
+  "incompatibilities": {
+    "src/pt/sakuramangas": {
+      "attempts": 1,
+      "cause": "Unresolved reference 'WebViewPatchesV2'.",
+      "compilation_evidence": "e: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/lib/webviewpatch/src/keiyoushi/lib/webviewpatch/WebViewPatchSet.kt:60:41 Unresolved reference 'awaitBind'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/lib/webviewpatch/src/keiyoushi/lib/webviewpatch/WebViewPatchSet.kt:60:51 Unresolved reference 'WebViewPatchesV2'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/lib/webviewpatch/src/keiyoushi/lib/webviewpatch/WebViewPatchSet.kt:66:20 Unresolved reference 'WebViewPatchesV2'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/lib/webviewpatch/src/keiyoushi/lib/webviewpatch/WebViewPatchSet.kt:66:49 Unresolved reference 'WebViewPatchesV2'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/lib/webviewpatch/src/keiyoushi/lib/webviewpatch/WebViewPatchSet.kt:68:55 Unresolved reference 'WebViewPatchesV2'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/lib/webviewpatch/src/keiyoushi/lib/webviewpatch/WebViewPatchSet.kt:71:33 Unresolved reference 'applyAll'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/lib/webviewpatch/src/keiyoushi/lib/webviewpatch/WebViewPatchSet.kt:77:27 Unresolved reference 'WebViewPatchesV2'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/lib/webviewpatch/src/keiyoushi/lib/webviewpatch/WebViewPatchSet.kt:78:9 Unresolved reference 'WebViewPatchesV2'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/lib/webviewpatch/src/keiyoushi/lib/webviewpatch/WebViewPatchSet.kt:79:15 Unresolved reference 'WebViewPatchesV2'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/lib/webviewpatch/src/keiyoushi/lib/webviewpatch/WebViewPatchSet.kt:79:47 Unresolved reference 'WebViewPatchesV2'.\ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/lib/webviewpatch/src/keiyoushi/lib/webviewpatch/WebViewPatchSet.kt:80:68 Unresolved ",
+      "dependencies": [
+        ":lib-multisrc:catharsis",
+        ":src:pt:sakuramangas"
+      ],
+      "incompatibility_type": "API_SIGNATURE_MISMATCH",
+      "last_attempt_at": "2026-12-23T06:08:57.272920+00:00",
+      "last_functional_version": {
+        "android_code": 106006,
+        "lib": "1.6",
+        "name": "1.6.6",
+        "raw": 6
+      },
+      "module": "src/pt/sakuramangas",
+      "next_attempt_at": "2026-12-23T06:23:57.272946+00:00",
+      "recovery_state": "DEFERRED_INCOMPATIBLE",
+      "upstream_commit": "216ab6d473"
+    }
+  }
+}
