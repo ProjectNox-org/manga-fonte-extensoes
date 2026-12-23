@@ -5,12 +5,17 @@ plugins {
 }
 
 keiyoushi {
-    name = "Lmtos"
-    versionCode = 5
+    name = "Nanase Project"
+    versionCode = 6
     contentWarning = ContentWarning.MIXED
 
     source {
         lang = "es"
-        baseUrl = "https://lmtos.net"
+        baseUrl = "https://nanaseproject.com"
+        id = 7732736838916328250L
+    }
+
+    deeplink {
+        path("/manga/..*")
     }
 }
