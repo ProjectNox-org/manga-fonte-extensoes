@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "MangaFire"
-    versionCode = 45
+    versionCode = 46
     contentWarning = ContentWarning.MIXED
 
     listOf("en", "es", "es-419", "fr", "ja", "pt", "pt-BR").forEach {
