@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "MHkami"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
 
     source {
         name = "漫神"
@@ -26,7 +25,20 @@ keiyoushi {
         lang = "zh"
     }
 
+    source {
+        name = "野蛮漫画"
+        baseUrl = "https://yemancomic.com"
+        lang = "zh"
+    }
+
     deeplink {
         path("/book/..*")
+        path("/chapter/..*")
+    }
+
+    deeplink {
+        host("www.yemancomic.com")
+        path("/book/..*")
+        path("/chapter/..*")
     }
 }
