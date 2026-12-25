@@ -8,7 +8,7 @@ keiyoushi {
     name = "Lezhin Comics"
     versionCode = 0
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
+    theme = "lezhincomics"
 
     source {
         lang = "ko"
@@ -16,6 +16,9 @@ keiyoushi {
     }
 
     deeplink {
+        host("www.lezhin.com")
+        host("lezhin.com")
+        host("m.lezhin.com")
         path("/ko/comic/..*")
     }
 }

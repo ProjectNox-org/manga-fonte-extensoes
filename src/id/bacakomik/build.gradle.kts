@@ -8,11 +8,10 @@ keiyoushi {
     name = "BacaKomik"
     versionCode = 5
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
     theme = "komikindo"
 
     source {
         lang = "id"
-        baseUrl = "https://bacakomik.my"
+        baseUrl = "https://bacakomik.cx"
     }
 }

@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Toomics"
-    versionCode = 3
+    versionCode = 4
     contentWarning = ContentWarning.NSFW
 
     // Ids from when the sources were named "Toomics (Only free chapters)"
@@ -28,7 +28,7 @@ keiyoushi {
         }
     }
 
-    listOf("ja", "th").forEach { langCode ->
+    listOf("ja", "ko", "th").forEach { langCode ->
         source {
             lang = langCode
             baseUrl = "https://global.toomics.com"

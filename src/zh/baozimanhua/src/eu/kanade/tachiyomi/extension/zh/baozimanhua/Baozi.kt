@@ -2,10 +2,10 @@ package eu.kanade.tachiyomi.extension.zh.baozimanhua
 
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
@@ -58,8 +58,8 @@ abstract class Baozi :
 
     override fun OkHttpClient.Builder.configureClient() = apply {
         addInterceptor(bannerInterceptor)
-        addInterceptor(GatekeeperInterceptor)
         addInterceptor(ImageFallbackInterceptor)
+        addInterceptor(GatekeeperInterceptor)
         addNetworkInterceptor(MissingImageInterceptor)
         rateLimit(2)
     }
@@ -162,7 +162,7 @@ abstract class Baozi :
             "已完结", "已完結" -> SManga.Status.COMPLETED
             else -> SManga.Status.UNKNOWN
         }
-        genre = tags.drop(1).joinToString().ifEmpty { null }
+        genres = tags.drop(1)
     }
 
     private fun chapterListParse(document: Document): List<SChapter> {
@@ -232,11 +232,13 @@ abstract class Baozi :
             .toString()
     }
 
-    // baozicdn.com geo-redirects to regional nodes that are sometimes unreachable, baozimh.com serves directly
     override fun getImageRequest(page: Page): Request {
         val url = page.imageUrl!!.toHttpUrl()
-        val host = url.host.replace(".baozicdn.com", ".baozimh.com")
-        return GET(url.newBuilder().host(host).build(), headers).newBuilder()
+        return Request.Builder()
+            .url(rewriteImageResourceUrl(url))
+            .headers(headers)
+            .cacheControl(DEFAULT_CACHE_CONTROL)
+            .tag(ImageFallbackInterceptor.OriginalImageUrl::class.java, ImageFallbackInterceptor.OriginalImageUrl(url))
             .tag(BaoziBannerInterceptor.ReaderPageImageTag::class.java, BaoziBannerInterceptor.ReaderPageImageTag)
             .build()
     }
@@ -319,6 +321,17 @@ abstract class Baozi :
         private val FILTER_ONCLICK_REGEX = Regex("""handle_change_filters\(this, '(\w+)', '([^']*)'\)""")
 
         private const val DEFAULT_LEVEL = BaoziBannerInterceptor.NORMAL.toString()
+
+        internal const val IMAGE_RESOURCE_STATIC_TW = "static-tw.baozimh.com"
+
+        internal fun rewriteImageResourceUrl(url: HttpUrl): HttpUrl {
+            val builder = url.newBuilder().host(IMAGE_RESOURCE_STATIC_TW)
+            val resizeSegment = url.pathSegments.indexOf("w640")
+            if (resizeSegment != -1) {
+                builder.removePathSegment(resizeSegment)
+            }
+            return builder.build()
+        }
 
         private const val CHAPTER_ORDER_PREF = "CHAPTER_ORDER"
         private const val CHAPTER_ORDER_DISABLED = "0"

@@ -67,7 +67,7 @@ class Manga(
             "hiatus" -> SManga.Status.ON_HIATUS
             else -> SManga.Status.UNKNOWN
         }
-        genre = buildList {
+        genres = buildList {
             when (this@Manga.country) {
                 "JP" -> add("Manga")
                 "CN" -> add("Manhua")
@@ -77,7 +77,7 @@ class Manga(
                 add("Colored")
             }
             this@Manga.genres.forEach { add(it.name) }
-        }.joinToString()
+        }
 
         description = MarkdownDescription.Builder()
             .description(this@Manga.synopsis?.let { Jsoup.parseBodyFragment(it, baseUrl).body() }, keepNewlines = true)
@@ -95,13 +95,13 @@ class Genre(
 class Chapter(
     private val slug: String,
     private val number: String,
-    @SerialName("updated_at") private val updatedAt: Time,
+    @SerialName("created_at") private val createdAt: Time,
 ) {
     fun toSChapter() = SChapter.create().apply {
         // old urls compatibility
         url = "/$slug/"
-        name = "Chapter $number"
-        dateUpload = updatedAt.time * 1000
+        name = "Chapter ${this@Chapter.number}"
+        dateUpload = createdAt.time * 1000
     }
 }
 

@@ -68,15 +68,17 @@ abstract class ManwaManhua :
         val urls = ENCODED_URL_REGEX.findAll(client.get(ADDRESS_PAGE, Fetch.DOCUMENT).body.string())
             .map { String(Base64.decode(it.groupValues[1], Base64.DEFAULT)) }
             .distinct()
-        val live = urls.firstOrNull { url ->
-            val check = withTimeoutOrNull(3.seconds) {
+        val live = urls.firstNotNullOfOrNull { url ->
+            withTimeoutOrNull(3.seconds) {
                 try {
-                    client.get("$url/check", Fetch.XHR.from(ADDRESS_PAGE), ensureSuccess = false).body.string()
+                    val response = client.get("$url/check", Fetch.XHR.from(ADDRESS_PAGE), ensureSuccess = false)
+                    // Listed domains can redirect to the current one, which would turn the API's POST requests into GET
+                    val host = response.request.url.host
+                    if ("mw" in response.body.string()) "https://$host" else null
                 } catch (_: IOException) {
                     null
                 }
             }
-            check?.contains("mw") == true
         }
         return listOfNotNull(live)
     }
@@ -142,8 +144,8 @@ abstract class ManwaManhua :
             .sortedWith(compareByDescending<ChapterDto> { it.sortId }.thenByDescending { it.id })
             .map { it.toSChapter() }
         if (!preferences.getBoolean(PREF_DEDUPE, false)) return list
-        val names = list.filter { it.scanlator == null }.flatMapTo(HashSet()) { listOf(it.name, it.name.replace(TRAILING_NOTE_REGEX, "")) }
-        return list.filterNot { it.scanlator == TAIWAN_EDITION && it.name.replace(TAIWAN_SUFFIX_REGEX, "") in names }
+        val names = list.filter { it.scanlators.isEmpty() }.flatMapTo(HashSet()) { listOf(it.name, it.name.replace(TRAILING_NOTE_REGEX, "")) }
+        return list.filterNot { TAIWAN_EDITION in it.scanlators && it.name.replace(TAIWAN_SUFFIX_REGEX, "") in names }
     }
 
     override suspend fun getRelatedMangaList(manga: SManga): List<SManga> = client.get("$baseUrl/api/comic/${manga.url}/recommends", Fetch.XHR.from(getMangaUrl(manga)))
@@ -217,7 +219,7 @@ abstract class ManwaManhua :
 
         // Domains the site's address page links to
         private val MIRROR_HOSTS = setOf(
-            "manwadz.cc", "manwads.cc", "manwabb.cc", "manwacn.cc", "manwarr.cc",
+            "manwacx.cc", "manwadz.cc", "manwads.cc", "manwabb.cc", "manwacn.cc", "manwarr.cc",
             "manwaxu.cc", "manwayy.cc", "manwazz.cc", "mwmwbu.cc", "mwmwff.cc",
         )
 

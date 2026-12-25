@@ -6,12 +6,15 @@ plugins {
 
 keiyoushi {
     name = "ManhwaZ"
-    versionCode = 45
+    versionCode = 46
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
 
     source {
         lang = "en"
         baseUrl = "https://manhwaz.cc"
+    }
+
+    deeplink {
+        path("/webtoon/..*")
     }
 }

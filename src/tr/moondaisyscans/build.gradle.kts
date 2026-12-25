@@ -6,12 +6,12 @@ plugins {
 
 keiyoushi {
     name = "Moon Daisy Scans"
-    versionCode = 7
+    versionCode = 8
     contentWarning = ContentWarning.NSFW
     theme = "mangathemesia"
 
     source {
         lang = "tr"
-        baseUrl = "https://moondaisyscans.pro"
+        baseUrl = "https://moondaisyscans.xyz"
     }
 }

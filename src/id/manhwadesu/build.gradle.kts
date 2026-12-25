@@ -6,14 +6,14 @@ plugins {
 
 keiyoushi {
     name = "ManhwaDesu"
-    versionCode = 16
+    versionCode = 17
     contentWarning = ContentWarning.NSFW
     theme = "mangathemesia"
 
     source {
         lang = "id"
         baseUrl {
-            custom("https://manhwadesu.rest")
+            custom("https://manhwadesu.email")
         }
     }
 }
