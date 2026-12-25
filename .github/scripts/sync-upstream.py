@@ -1660,10 +1660,13 @@ def merge_infra_file(base: str, path: str, upstream_ref: str) -> bool:
 CORE_UPSTREAM_PREFIXES = (
     "core/src/main/kotlin/keiyoushi/source/",
     "core/src/main/kotlin/keiyoushi/network/",
+    "core/src/test/kotlin/keiyoushi/source/",
+    "core/src/test/kotlin/keiyoushi/network/",
 )
 # Specific upstream utility files coupled to core/src/main/kotlin/keiyoushi/source/model/
 CORE_UPSTREAM_EXACT = {
     "core/src/main/kotlin/keiyoushi/utils/Markdown.kt",
+    "core/src/test/kotlin/keiyoushi/utils/MarkdownTest.kt",
 }
 # Files Nox patches itself; everything else upstream owns.
 NOX_OWNED_CORE_FILES = {

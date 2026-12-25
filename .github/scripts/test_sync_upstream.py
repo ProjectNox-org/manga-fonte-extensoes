@@ -665,6 +665,13 @@ class PreservedInfraTest(GitFixture):
         self.assertEqual(Path("core/src/main/kotlin/keiyoushi/source/model/New.kt").read_text(), "new api\n")
         self.assertIn("INFRA_ADDED_KEPT: core/src/main/kotlin/keiyoushi/source/model/New.kt", stdout.getvalue())
 
+    def test_follows_upstream_tracks_core_source_tests_except_nox_owned(self):
+        self.assertTrue(sync_upstream._follows_upstream("core/src/test/kotlin/keiyoushi/source/model/LibConversionsTest.kt"))
+        self.assertTrue(sync_upstream._follows_upstream("core/src/test/kotlin/keiyoushi/network/BrowserHeadersTest.kt"))
+        self.assertTrue(sync_upstream._follows_upstream("core/src/test/kotlin/keiyoushi/utils/MarkdownTest.kt"))
+        self.assertFalse(sync_upstream._follows_upstream("core/src/test/kotlin/keiyoushi/source/MirrorPreferencesTest.kt"))
+        self.assertFalse(sync_upstream._follows_upstream("core/src/test/kotlin/keiyoushi/utils/MihonCatalogParserTest.kt"))
+
 class LocalProjectDependencyTest(GitFixture):
     def test_missing_protected_dependency_blocks_sync_before_commit(self):
         self.write(".github/nox-protected.txt", "src/pt/protected\n")
