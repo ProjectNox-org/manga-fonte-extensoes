@@ -340,7 +340,13 @@ internal fun parseChapterPage(document: Document, mangaPath: String): List<SChap
     SChapter(
         url = path,
         name = name,
-        chapterNumber = parseChapterNumber(name, slug),
+        number = parseChapterNumber(name, slug).let {
+            when {
+                it == -2f -> null
+                !it.isFinite() || it < 0f -> Double.NaN
+                else -> it.toString().toDouble()
+            }
+        },
         dateUpload = parseSiteDate(dateValue),
         memo = buildJsonObject { put("mangaPath", mangaPath) },
     )

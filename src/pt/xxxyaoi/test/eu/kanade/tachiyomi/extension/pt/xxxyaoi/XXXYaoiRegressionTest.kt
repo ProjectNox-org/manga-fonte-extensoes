@@ -23,7 +23,7 @@ class XXXYaoiRegressionTest {
     private fun fixture(name: String): String = File("test/fixtures/$name").readText()
 
     private fun testChapter(url: String, memo: JsonObject = buildJsonObject {}): SChapter =
-        SChapter(url = url, name = "Cap", chapterNumber = 1f, dateUpload = 0L, memo = memo)
+        SChapter(url = url, name = "Cap", number = 1.0, dateUpload = 0L, memo = memo)
 
     @Test fun resolvesMemoAndLegacyChapterUrls() {
         val withMemo = testChapter(

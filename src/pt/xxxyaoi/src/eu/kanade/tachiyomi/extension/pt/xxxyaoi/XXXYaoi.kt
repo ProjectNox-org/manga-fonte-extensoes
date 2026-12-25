@@ -871,7 +871,13 @@ internal fun parseChapters(
         SChapter(
             url = slug,
             name = name,
-            chapterNumber = parseChapterNumber(name, slug),
+            number = parseChapterNumber(name, slug).let {
+                when {
+                    it == -2f -> null
+                    !it.isFinite() || it < 0f -> Double.NaN
+                    else -> it.toString().toDouble()
+                }
+            },
             scanlators = listOfNotNull(scan),
             dateUpload = parseDate(row.selectFirst("time")?.textOrNull()?.trim()),
             thumbnail = row.selectFirst(".xyaoi-chapter-thumb-wrapper:not(.has-fallback) img")?.cover()?.let { SChapter.Thumbnail(it) },
