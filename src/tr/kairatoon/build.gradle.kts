@@ -6,8 +6,9 @@ plugins {
 
 keiyoushi {
     name = "Kairatoon"
+    theme = "kairatoon"
     versionCode = 3
-    contentWarning = ContentWarning.SAFE
+    contentWarning = ContentWarning.MIXED
 
     source {
         lang = "tr"
