@@ -120,9 +120,7 @@ abstract class SaikaiScan : KeiSource() {
             .substringBeforeLast("/")
             .substringAfterLast("/")
 
-        val apiEndpointUrl = "$apiUrl/api/releases/$releaseId".toHttpUrl().newBuilder()
-            .addQueryParameter("relationships", "releaseImages")
-            .build()
+        val apiEndpointUrl = buildReleaseUrl(apiUrl, releaseId)
 
         val result = client.get(
             apiEndpointUrl,
@@ -157,5 +155,17 @@ abstract class SaikaiScan : KeiSource() {
         private const val ACCEPT_JSON = "application/json, text/plain, */*"
         private const val COMIC_FORMAT_ID = "2"
         private const val PER_PAGE = "12"
+        private const val READER_RELATIONSHIPS =
+            "story.separators.releases,story.separatorType,editors,translators,revisors,checkers,releaseImages"
+
+        // The site's nginx blocks bare /api/releases/{id}?relationships=releaseImages with 403
+        // and requires the exact query set sent by the web reader.
+        internal fun buildReleaseUrl(apiUrl: String, releaseId: String): HttpUrl = "$apiUrl/api/releases/$releaseId".toHttpUrl().newBuilder()
+            .addQueryParameter("reading", "1")
+            .addQueryParameter("pageview", "1")
+            .addQueryParameter("format", COMIC_FORMAT_ID)
+            .addQueryParameter("relationships", READER_RELATIONSHIPS)
+            .addQueryParameter("cache", "1")
+            .build()
     }
 }
