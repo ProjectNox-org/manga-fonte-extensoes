@@ -106,7 +106,7 @@ abstract class AchyManga : KeiSource() {
             SChapter.create().apply {
                 setUrlWithoutDomain(link.absUrl("href"))
                 name = link.selectFirst("span")!!.text()
-                chapterNumber = link.attr("data-num").toFloatOrNull() ?: -1f
+                number = link.attr("data-num").toDoubleOrNull() ?: Double.NaN
                 dateUpload = parseRelativeDate(link.selectFirst("span.muted")?.text())
             }
         }
@@ -116,7 +116,7 @@ abstract class AchyManga : KeiSource() {
     private fun parseDetails(document: Document) = SManga.create().apply {
         title = document.selectFirst("h1")!!.text()
         author = document.selectFirst("h1 + p")?.text()
-        genre = document.select("a.chip[href*=genero=]").joinToString { it.text() }.ifEmpty { null }
+        genres = document.select("a.chip[href*=genero=]").map { it.text() }
         status = when (document.selectFirst(".chip-active")?.text()?.lowercase()) {
             "en curso", "ongoing" -> SManga.Status.ONGOING
             "finalizada", "completed" -> SManga.Status.COMPLETED
@@ -127,8 +127,8 @@ abstract class AchyManga : KeiSource() {
         thumbnailUrl = document.selectFirst("main img")?.absUrl("src")
         description = MarkdownDescription.Builder()
             .description(document.selectFirst("#sinopsis"))
-            .altTitles(document.selectFirst("h1 ~ p[title]")?.text()?.split(" · ").orEmpty().filterNot { it.equals(title, ignoreCase = true) })
             .build()
+        altTitles = document.selectFirst("h1 ~ p[title]")?.text()?.split(" · ").orEmpty().filterNot { it.equals(title, ignoreCase = true) }
     }
 
     private fun Document.isNovel() = selectFirst(".chip-active")!!.siblingElements().any { it.text().startsWith("Novel") }

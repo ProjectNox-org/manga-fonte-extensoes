@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "gafeland"
-    versionCode = 5
+    versionCode = 6
     contentWarning = ContentWarning.SAFE
 
     source {

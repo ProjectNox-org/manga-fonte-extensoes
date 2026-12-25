@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Manga-shi"
-    versionCode = 54
+    versionCode = 55
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
 
     source {
         lang = "ru"

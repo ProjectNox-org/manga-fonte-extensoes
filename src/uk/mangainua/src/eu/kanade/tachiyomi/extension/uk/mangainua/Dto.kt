@@ -52,9 +52,10 @@ class Chapter(
 ) {
     fun toSChapter(baseUrl: String) = SChapter.create().apply {
         url = baseUrl.toHttpUrl().resolve(link)!!.encodedPath
-        scanlator = team.takeIf(String::isNotEmpty)
+        scanlators = listOfNotNull(team.takeIf(String::isNotEmpty))
         dateUpload = date.times(1000L)
-        chapterNumber = num.toFloatOrNull() ?: -1f
+        volume = tom.toIntOrNull()
+        number = num.toDoubleOrNull() ?: Double.NaN
         name = buildString {
             append("Том $tom Розділ $num")
             this@Chapter.name.takeIf(String::isNotEmpty)?.let { append(" $it") }

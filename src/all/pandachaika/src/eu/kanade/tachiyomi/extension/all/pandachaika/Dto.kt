@@ -2,6 +2,8 @@ package eu.kanade.tachiyomi.extension.all.pandachaika
 
 import keiyoushi.source.model.SManga
 import keiyoushi.source.model.UpdateStrategy
+import keiyoushi.utils.languageTag
+import keiyoushi.utils.toMangaLanguage
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.time.Instant
@@ -10,14 +12,15 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 val dateReformat: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE, d MMM yyyy HH:mm (z)", Locale.ENGLISH)
-fun filterTags(include: String = "", exclude: List<String> = emptyList(), tags: List<String>): String? = tags.filter { it.startsWith("$include:") && exclude.none { substring -> it.startsWith("$substring:") } }
-    .joinToString {
+fun filterTagList(include: String = "", exclude: List<String> = emptyList(), tags: List<String>): List<String> = tags.filter { it.startsWith("$include:") && exclude.none { substring -> it.startsWith("$substring:") } }
+    .map {
         it.substringAfter(":").replace("_", " ").split(" ").joinToString(" ") { s ->
             s.replaceFirstChar { sr ->
                 if (sr.isLowerCase()) sr.titlecase(Locale.getDefault()) else sr.toString()
             }
         }
-    }.takeIf { it.isNotBlank() }
+    }
+fun filterTags(include: String = "", exclude: List<String> = emptyList(), tags: List<String>): String? = filterTagList(include, exclude, tags).joinToString().takeIf { it.isNotBlank() }
 fun getReadableSize(bytes: Double): String = when {
     bytes >= 300 * 1000 * 1000 -> "${"%.2f".format(bytes / (1000.0 * 1000.0 * 1000.0))} GB"
     bytes >= 100 * 1000 -> "${"%.2f".format(bytes / (1000.0 * 1000.0))} MB"
@@ -45,64 +48,39 @@ class LongArchive(
     @SerialName("title_jpn") private val titleJpn: String?,
     private val uploader: String? = null,
 ) {
-    fun toSManga() = SManga.create().apply {
+    fun toSManga(lang: String): SManga {
         val groups = filterTags("group", tags = tags)
         val artists = filterTags("artist", tags = tags)
         val publishers = filterTags("publisher", tags = tags)
         val characters = filterTags("character", tags = tags)
-        val male = filterTags("male", tags = tags)
-        val female = filterTags("female", tags = tags)
-        val others = filterTags(exclude = listOf("female", "male", "artist", "publisher", "group", "parody"), tags = tags)
+        val male = filterTagList("male", tags = tags)
+        val female = filterTagList("female", tags = tags)
+        val others = filterTagList(exclude = listOf("female", "male", "artist", "publisher", "group", "parody"), tags = tags)
         val parodies = filterTags("parody", tags = tags)
-        var appended = false
 
-        url = id.toString()
-        title = this@LongArchive.title
-        thumbnailUrl = thumbnail
-        author = groups ?: artists
-        artist = artists
-        genre = listOfNotNull(male, female, others).joinToString()
-        description = buildString {
-            append("Uploader: ", uploader?.ifEmpty { null } ?: "Anonymous", "\n")
-            publishers?.let {
-                append("Publishers: ", it, "\n")
-            }
-            append("\n")
-
-            parodies?.let {
-                append("Parodies: ", it, "\n")
-                appended = true
-            }
-            characters?.let {
-                append("Characters: ", it, "\n")
-                appended = true
-            }
-            if (appended) append("\n")
-
-            male?.let {
-                append("Male tags: ", it, "\n\n")
-            }
-            female?.let {
-                append("Female tags: ", it, "\n\n")
-            }
-            others?.let {
-                append("Other tags: ", it, "\n\n")
-            }
-
-            titleJpn?.takeIf { it.isNotEmpty() }?.let { append("Japanese Title: ", it, "\n") }
-            append("Pages: ", filecount, "\n")
-            append("File Size: ", getReadableSize(filesize), "\n")
-
-            publicDate?.let {
-                append("Public Date: ", dateReformat.format(Instant.ofEpochSecond(it).atZone(ZoneId.systemDefault())), "\n")
-            }
-            posted?.let {
-                append("Posted: ", dateReformat.format(Instant.ofEpochSecond(it).atZone(ZoneId.systemDefault())), "\n")
-            }
-        }
-        status = SManga.Status.COMPLETED
-        updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
-        initialized = true
+        return SManga(
+            url = id.toString(),
+            title = this@LongArchive.title,
+            thumbnailUrl = thumbnail,
+            author = groups ?: artists,
+            artist = artists,
+            genres = male + female + others,
+            altTitles = listOfNotNull(titleJpn),
+            extraInfo = listOf(
+                SManga.ExtraInfo("Uploader", uploader?.ifEmpty { null } ?: "Anonymous"),
+                SManga.ExtraInfo("Publishers", publishers),
+                SManga.ExtraInfo("Parodies", parodies),
+                SManga.ExtraInfo("Characters", characters),
+                SManga.ExtraInfo("Pages", filecount.toString()),
+                SManga.ExtraInfo("File Size", getReadableSize(filesize)),
+                SManga.ExtraInfo("Public Date", publicDate?.let { dateReformat.format(Instant.ofEpochSecond(it).atZone(ZoneId.systemDefault())) }),
+                SManga.ExtraInfo("Posted", posted?.let { dateReformat.format(Instant.ofEpochSecond(it).atZone(ZoneId.systemDefault())) }),
+            ),
+            language = if (lang == "all") filterTagList("language", tags = tags).mapNotNull { languageTag(it.substringAfter(':')) }.toMangaLanguage() else null,
+            status = SManga.Status.COMPLETED,
+            updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE,
+            initialized = true,
+        )
     }
 }
 

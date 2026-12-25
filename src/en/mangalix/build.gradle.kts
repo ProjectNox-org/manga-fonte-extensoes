@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "MangaLix"
-    versionCode = 6
+    versionCode = 7
     contentWarning = ContentWarning.MIXED
 
     source {

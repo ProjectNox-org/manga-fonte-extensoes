@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "RawDEX"
-    versionCode = 58
+    versionCode = 59
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
 
     source {
         lang = "ko"

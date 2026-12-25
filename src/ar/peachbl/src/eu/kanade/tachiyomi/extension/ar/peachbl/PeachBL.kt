@@ -108,7 +108,7 @@ abstract class PeachBL : KeiSource() {
             val value = row.selectFirst(".wt-detail-val") ?: return@mapNotNull null
             key to value
         }.toMap()
-        genre = details["التصنيفات"]?.select("a")?.eachText()?.joinToString()
+        genres = details["التصنيفات"]?.select("a")?.eachText().orEmpty()
         artist = details["الرسّام"]?.text()
         author = details["الكاتب"]?.text()
         status = when (details["الحالة"]?.text()?.lowercase()) {
@@ -117,11 +117,11 @@ abstract class PeachBL : KeiSource() {
             "stopped" -> SManga.Status.ON_HIATUS
             else -> SManga.Status.UNKNOWN
         }
-        // The site joins the alternative names with spaces, so they can't be split into a list
         description = MarkdownDescription.Builder()
             .description(document.selectFirst(".wt-synopsis-body"))
-            .field("أسماء أخرى", document.selectFirst(".wt-alt[data-full]")?.attr("data-full"))
             .build()
+        // The site joins the alternative names with spaces, so they can't be split into a list
+        altTitles = listOfNotNull(document.selectFirst(".wt-alt[data-full]")?.attr("data-full"))
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {

@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "UniComics"
-    versionCode = 13
+    versionCode = 14
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
 
     source {
         lang = "ru"

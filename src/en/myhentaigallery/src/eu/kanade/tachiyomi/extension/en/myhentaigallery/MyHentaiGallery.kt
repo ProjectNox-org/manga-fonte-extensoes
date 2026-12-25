@@ -135,29 +135,19 @@ abstract class MyHentaiGallery : KeiSource() {
 
         return manga.apply {
             title = info.selectFirst("h1")!!.text()
-            genre = (
+            genres = (
                 categories +
                     artists.map { "$ARTIST_GENRE_PREFIX$it" } +
                     parodies.map { "$PARODY_GENRE_PREFIX$it" }
-                ).joinToString()
+                )
             artist = artists.joinToString()
             thumbnailUrl = document.selectFirst(".comic-listing .comic-inner img")?.absUrl("src")?.encodeSpaces()
             status = SManga.Status.COMPLETED
-            description = buildString {
-                info.select("div:containsOwn(groups) a")
-                    .takeIf { it.isNotEmpty() }
-                    ?.also { if (isNotEmpty()) append("\n\n") }
-                    ?.also { appendLine("Groups:") }
-                    ?.joinToString("\n") { "- ${it.text()}" }
-                    ?.also { append(it) }
-
-                info.select("div:containsOwn(parodies) a")
-                    .takeIf { it.isNotEmpty() }
-                    ?.also { if (isNotEmpty()) append("\n\n") }
-                    ?.also { appendLine("Parodies:") }
-                    ?.joinToString("\n") { "- ${it.text()}" }
-                    ?.also { append(it) }
-            }
+            description = null
+            extraInfo = listOf(
+                SManga.ExtraInfo("Groups", info.select("div:containsOwn(groups) a").eachText()),
+                SManga.ExtraInfo("Parodies", info.select("div:containsOwn(parodies) a").eachText()),
+            )
         }
     }
 

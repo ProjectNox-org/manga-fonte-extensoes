@@ -43,12 +43,14 @@ class AlbumDto(
 
     fun toDetailsSManga() = toSManga().apply {
         author = this@AlbumDto.author.splitValues().joinToString().ifEmpty { null }
-        genre = (albumType.splitValues() + tags.splitValues()).joinToString().ifEmpty { null }
+        genres = (albumType.splitValues() + tags.splitValues())
         description = MarkdownDescription.Builder()
             .description(aiDescription)
-            .field("Parodies", from.splitValues())
-            .field("Characters", characters.splitValues())
             .build()
+        extraInfo = listOf(
+            SManga.ExtraInfo("Parodies", from.splitValues()),
+            SManga.ExtraInfo("Characters", characters.splitValues()),
+        )
         updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
     }
 

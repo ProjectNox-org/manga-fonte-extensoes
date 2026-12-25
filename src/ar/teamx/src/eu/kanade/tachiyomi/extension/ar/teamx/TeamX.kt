@@ -160,7 +160,7 @@ abstract class TeamX : KeiSource() {
         }
         description = desc
 
-        genre = document.select("div.review-author-info a").joinToString { it.text() }
+        genres = document.select("div.review-author-info a").map { it.text() }
         thumbnailUrl = document.selectFirst("div.text-right img")?.absUrl("src")
         status = document.selectFirst(".full-list-info > small:first-child:contains(الحالة) + small")
             ?.text().toStatus()
@@ -269,7 +269,8 @@ abstract class TeamX : KeiSource() {
     // ============================= Utilities =============================
 
     private fun String?.toStatus() = when (this) {
-        "مستمرة", "قادم قريبًا" -> SManga.Status.ONGOING // "coming soon"
+        "مستمرة" -> SManga.Status.ONGOING
+        "قادم قريبًا" -> SManga.Status.UPCOMING // "coming soon"
         "مكتمل" -> SManga.Status.COMPLETED
         "متوقف" -> SManga.Status.ON_HIATUS
         else -> SManga.Status.UNKNOWN

@@ -75,18 +75,16 @@ abstract class SanyTeam : KeiSource() {
         title = document.selectFirst(".infox h1.entry-title")!!.text()
         thumbnailUrl = document.selectFirst(".infoanime .thumb img")?.absUrl("src")
         author = document.info("Tác Giả")
-        genre = (listOfNotNull(document.info("Type")) + document.select(".infox .genre-info a").map { it.text() })
+        genres = (listOfNotNull(document.info("Type")) + document.select(".infox .genre-info a").map { it.text() })
             .distinct()
-            .joinToString()
-            .ifEmpty { null }
         status = when (document.info("Tình Trạng")?.lowercase()) {
             "đang làm" -> SManga.Status.ONGOING
             "đã hoàn" -> SManga.Status.COMPLETED
             else -> SManga.Status.UNKNOWN
         }
+        altTitles = document.info("Tên Khác")?.split(", ").orEmpty()
         description = MarkdownDescription.Builder()
             .description(document.selectFirst(".infox .desc .entry-content"))
-            .altTitles(document.info("Tên Khác")?.split(", ").orEmpty())
             .build()
     }
 
@@ -98,9 +96,9 @@ abstract class SanyTeam : KeiSource() {
                 setUrlWithoutDomain(link.absUrl("href"))
                 name = link.text()
                 // Side stories are named without their number, which the site keeps next to the name
-                chapterNumber = item.selectFirst(".eps chapter")?.text()?.let { NUMBER_REGEX.find(it)?.value?.toFloat() } ?: -1f
+                number = item.selectFirst(".eps chapter")?.text()?.let { NUMBER_REGEX.find(it)?.value?.toDouble() } ?: Double.NaN
                 dateUpload = DATE_FORMAT.tryParseDate(item.selectFirst(".date")?.text(), ZONE)
-                scanlator = group
+                scanlators = listOfNotNull(group)
             }
         }
     }

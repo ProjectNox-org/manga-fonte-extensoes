@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "MG Komik"
-    versionCode = 83
+    versionCode = 84
     contentWarning = ContentWarning.SAFE
 
     source {

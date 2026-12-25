@@ -2,7 +2,6 @@ package eu.kanade.tachiyomi.extension.all.galleryepic
 
 import keiyoushi.source.model.SManga
 import keiyoushi.source.model.UpdateStrategy
-import keiyoushi.utils.MarkdownDescription
 import kotlinx.serialization.Serializable
 
 const val IMAGE_CDN = "https://static.galleryepic.xyz/image"
@@ -34,15 +33,16 @@ class CosplayDto(
             parody?.let { append(" ($it)") }
         }
         author = coser
-        genre = listOfNotNull(parody, character).joinToString()
+        genres = listOfNotNull(parody, character)
         status = SManga.Status.COMPLETED
         updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
         thumbnailUrl = "$IMAGE_CDN/$cover"
-        description = MarkdownDescription.Builder()
-            .field("Cosplayer", coser)
-            .field("Character", character)
-            .field("Published", createdAt.substringBefore('T'))
-            .build()
+        description = null
+        extraInfo = listOf(
+            SManga.ExtraInfo("Cosplayer", coser),
+            SManga.ExtraInfo("Character", character),
+            SManga.ExtraInfo("Published", createdAt.substringBefore('T')),
+        )
     }
 }
 
@@ -105,15 +105,16 @@ class AlbumDto(
 
         this.title = albumTitle
         author = modelNames.joinToString().takeIf { it.isNotEmpty() }
-        genre = series
+        genres = listOfNotNull(series)
         status = SManga.Status.COMPLETED
         updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
         thumbnailUrl = "$IMAGE_CDN/$cover"
-        description = MarkdownDescription.Builder()
-            .field("Model", modelNames)
-            .field("Series", series)
-            .field("Published", createdAt.substringBefore('T'))
-            .build()
+        description = null
+        extraInfo = listOf(
+            SManga.ExtraInfo("Model", modelNames),
+            SManga.ExtraInfo("Series", series),
+            SManga.ExtraInfo("Published", createdAt.substringBefore('T')),
+        )
     }
 }
 

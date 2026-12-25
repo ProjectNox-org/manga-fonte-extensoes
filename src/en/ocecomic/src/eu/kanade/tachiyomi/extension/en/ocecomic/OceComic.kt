@@ -128,11 +128,11 @@ abstract class OceComic : KeiSource() {
             label to (row.select("li").last() ?: return@mapNotNull null)
         }.toMap()
         author = info["Writer"]?.text()
-        genre = listOfNotNull(info["Theme"], info["Genre"]).flatMap { it.select("a") }.map { it.text() }.distinct().joinToString().ifEmpty { null }
+        genres = listOfNotNull(info["Theme"], info["Genre"]).flatMap { it.select("a") }.map { it.text() }.distinct()
         description = MarkdownDescription.Builder()
             .description(home.selectFirst(".about"))
-            .field("Publisher", info["Publisher"]?.text())
             .build()
+        extraInfo = listOf(SManga.ExtraInfo("Publisher", info["Publisher"]?.text()))
     }
 
     override fun getChapterUrl(chapter: SChapter) = "$baseUrl/comic/${chapter.url}"

@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Philia Scans"
-    versionCode = 6
+    versionCode = 7
     contentWarning = ContentWarning.SAFE
 
     source {

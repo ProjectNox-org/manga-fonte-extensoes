@@ -97,19 +97,19 @@ abstract class UngTyComics : KeiSource() {
         title = document.selectFirst("h1.title-heading")!!.text()
         thumbnailUrl = document.selectFirst(".comics-thumbnail img")?.coverUrl(mangaUrl)
         author = document.metaInfo("Tác giả")?.text()?.takeUnless { it.isEmpty() || it == "Đang cập nhật" }
-        genre = document.metaInfo("Thể loại")?.select("a")?.joinToString { it.text() }?.ifEmpty { null }
+        genres = document.metaInfo("Thể loại")?.select("a")?.map { it.text() }.orEmpty()
         status = when (document.metaInfo("Trạng thái")?.text()?.lowercase()) {
             "đang tiến hành", "ongoing" -> SManga.Status.ONGOING
             "đã đủ bộ", "hoàn thành", "completed" -> SManga.Status.COMPLETED
             else -> SManga.Status.UNKNOWN
         }
         if (status == SManga.Status.COMPLETED) updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
+        rating = SManga.Rating.of(
+            document.selectFirst("#averagerate")?.text()?.toDoubleOrNull(),
+            max = 5,
+            votes = document.selectFirst("#countrate")?.text()?.toIntOrNull(),
+        )
         description = MarkdownDescription.Builder()
-            .rating(
-                document.selectFirst("#averagerate")?.text()?.toDoubleOrNull(),
-                max = 5,
-                votes = document.selectFirst("#countrate")?.text()?.toIntOrNull(),
-            )
             .description(document.selectFirst(".comics-description"))
             .build()
     }

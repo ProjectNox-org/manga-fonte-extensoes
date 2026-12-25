@@ -85,35 +85,31 @@ abstract class EternalMangas : KeiSource() {
         url = manga.url
         title = selectFirst("h1")!!.text()
         thumbnailUrl = selectFirst("img.em-cover-lg")?.absUrl("src")
-        genre = buildList {
+        genres = buildList {
             selectFirst("li:has(strong:containsOwn(Tipo:)) .badge")?.textOrNull()?.let(::add)
             select("#tab-sinopsis .em-badge").mapTo(this) { it.text() }
-        }.joinToString().ifEmpty { null }
+        }
         status = when (selectFirst("li:has(strong:containsOwn(Estado:))")?.ownText()?.lowercase()) {
             "en emisión" -> SManga.Status.ONGOING
             "finalizado" -> SManga.Status.COMPLETED
             "pausado" -> SManga.Status.ON_HIATUS
-            "cancelado", "abandonado" -> SManga.Status.CANCELLED
+            "cancelado" -> SManga.Status.CANCELLED
+            "abandonado" -> SManga.Status.DROPPED
             else -> SManga.Status.UNKNOWN
         }
-        description = buildString {
-            selectFirst("#resume-content")?.textOrNull()?.let(::append)
-            selectFirst("p:has(+ h1)")?.textOrNull()?.let { altTitle ->
-                if (isNotEmpty()) append("\n\n")
-                append("Título alternativo: ", altTitle)
-            }
-        }.ifEmpty { null }
+        description = selectFirst("#resume-content")?.textOrNull()
+        altTitles = listOfNotNull(selectFirst("p:has(+ h1)")?.textOrNull())
     }
 
     private fun Document.toChapters(): List<SChapter> {
-        val groups = select("#tab-sinopsis a[href*=/teams/]").joinToString { it.text() }.ifEmpty { null }
+        val groups = select("#tab-sinopsis a[href*=/teams/]").eachText()
         val series = selectFirst("script#em-v2-payload")!!.data().parseAs<SeriesPayload>()
         return series.content.chapters.map { chapter ->
             SChapter.create().apply {
                 setUrlWithoutDomain(chapter.url.url)
                 name = chapter.title
                 dateUpload = Instant.tryParse(chapter.publishedAt)
-                scanlator = groups
+                scanlators = groups
             }
         }
     }

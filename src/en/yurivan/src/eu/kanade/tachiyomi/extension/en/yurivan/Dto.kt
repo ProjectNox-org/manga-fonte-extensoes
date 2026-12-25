@@ -54,17 +54,17 @@ class ComicSeriesDto(
         title = name
         thumbnailUrl = image
         author = this@ComicSeriesDto.author?.name
-        genre = keywords
+        genres = keywords?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
         status = when (creativeWorkStatus?.lowercase()) {
             "ongoing" -> SManga.Status.ONGOING
             "completed" -> SManga.Status.COMPLETED
             else -> SManga.Status.UNKNOWN
         }
         description = MarkdownDescription.Builder()
-            .rating(aggregateRating?.ratingValue, max = 5, votes = aggregateRating?.ratingCount)
             .separator()
             .description(this@ComicSeriesDto.description)
             .build()
+        rating = SManga.Rating.of(aggregateRating?.ratingValue, max = 5, votes = aggregateRating?.ratingCount)
     }
 }
 

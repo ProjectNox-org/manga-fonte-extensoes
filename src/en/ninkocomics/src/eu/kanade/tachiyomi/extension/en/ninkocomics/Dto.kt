@@ -19,13 +19,13 @@ class SeriesDto(
         title = name
         thumbnailUrl = image
         author = this@SeriesDto.author?.name
-        genre = this@SeriesDto.genre.joinToString().ifEmpty { null }
+        genres = this@SeriesDto.genre
         status = mangaStatus
         description = MarkdownDescription.Builder()
             .info(schedule)
             .description(synopsis)
-            .altTitles(alternateName)
             .build()
+        altTitles = alternateName
     }
 }
 

@@ -94,7 +94,7 @@ abstract class MyMangaList : KeiSource() {
     private fun mangaDetailsParse(document: Document) = SManga.create().apply {
         title = document.selectFirst("h1.page-heading")!!.text()
         thumbnailUrl = document.selectFirst("section.hero img")?.absUrl("src")
-        genre = document.select(".genre-cluster .chip").joinToString { it.text() }.ifEmpty { null }
+        genres = document.select(".genre-cluster .chip").map { it.text() }
         author = document.metaValue("Author")
         artist = document.metaValue("Artist")
         status = when (document.metaValue("Status")?.lowercase()) {
@@ -112,8 +112,8 @@ abstract class MyMangaList : KeiSource() {
         description = MarkdownDescription.Builder()
             .info(document.metaValue("Released")?.takeIf { year -> year.all { it.isDigit() } }, document.metaValue("Direction"))
             .description(document.selectFirst("section.panel:has(> h2:containsOwn(Story Overview)) > p"))
-            .altTitles(altTitles)
             .build()
+        this.altTitles = altTitles
         document.selectFirst("#chapterGroups")?.let { groups ->
             memo = buildJsonObject { put("permalink", groups.attr("data-title-permalink")) }
         }

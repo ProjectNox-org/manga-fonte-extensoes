@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.extension.id.komiku
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
@@ -106,19 +106,11 @@ abstract class Komiku : KeiSource() {
     }
 
     private fun parseDetails(document: Document, manga: SManga): SManga = manga.apply {
-        description = buildString {
-            document.selectFirst("#Sinopsis > p, p.desc[itemprop=description]")?.text()?.let { append(it) }
-
-            document.selectFirst("table.inftable tr:contains(Judul Indonesia) td + td, table.inftable tr:contains(Judul Alternatif) td + td")?.text()?.let {
-                if (it.isNotEmpty()) {
-                    if (isNotEmpty()) append("\n\n")
-                    append("Judul Alternatif: $it")
-                }
-            }
-        }
+        description = document.selectFirst("#Sinopsis > p, p.desc[itemprop=description]")?.text()
+        altTitles = listOfNotNull(document.selectFirst("table.inftable tr:contains(Judul Indonesia) td + td, table.inftable tr:contains(Judul Alternatif) td + td")?.text())
 
         author = document.selectFirst("table.inftable td:contains(Pengarang)+td, table.inftable td:contains(Komikus)+td, table.inftable td:contains(Author)+td")?.text()
-        genre = document.select("ul.genre li.genre a span").joinToString { it.text() }.takeIf { it.isNotEmpty() }
+        genres = document.select("ul.genre li.genre a span").map { it.text() }
         status = parseStatus(document.selectFirst("table.inftable tr > td:contains(Status) + td")?.text())
         thumbnailUrl = document.selectFirst("div.ims > img, img[itemprop=image]")?.absUrl("src")?.removeQuery()
     }
@@ -183,7 +175,11 @@ abstract class Komiku : KeiSource() {
         val headers = headersBuilder()
             .set("Referer", page.url)
             .build()
-        return GET(page.imageUrl!!, headers)
+        return Request.Builder()
+            .url(page.imageUrl!!)
+            .headers(headers)
+            .cacheControl(DEFAULT_CACHE_CONTROL)
+            .build()
     }
 
     override fun getFilterList(data: JsonElement?): FilterList = FilterList(

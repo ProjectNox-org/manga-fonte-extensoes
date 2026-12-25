@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "3Hentai"
-    versionCode = 9
+    versionCode = 10
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
 
     listOf(
         "all", "en", "ja", "ko", "zh", "es", "pt", "id", "jv",

@@ -106,27 +106,22 @@ abstract class AreaKomik : KeiSource() {
         title = document.selectFirst("h1")!!.text()
         thumbnailUrl = document.selectFirst(".series-thumb > img")?.absUrl("src")
         author = document.metaValue("Author")
-        genre = buildList {
+        genres = buildList {
             document.select(".genre-list a.genre-tag").mapTo(this) { it.text() }
             document.metaValue("Type")?.let(::add)
-        }.joinToString()
+        }
         status = when (document.metaValue("Status")?.lowercase()) {
             "ongoing" -> SManga.Status.ONGOING
             "completed" -> SManga.Status.COMPLETED
             "hiatus" -> SManga.Status.ON_HIATUS
             else -> SManga.Status.UNKNOWN
         }
-        description = buildString {
-            // the site wraps every synopsis in the same generated intro and outro paragraphs
-            document.select("#lin-sinopsis p")
-                .map { it.text() }
-                .filterNot { SYNOPSIS_INTRO in it || it == SYNOPSIS_OUTRO }
-                .joinTo(this, "\n\n")
-            document.metaValue("Alternatif")?.let {
-                if (isNotEmpty()) append("\n\n")
-                append("Judul alternatif: ", it)
-            }
-        }
+        // the site wraps every synopsis in the same generated intro and outro paragraphs
+        description = document.select("#lin-sinopsis p")
+            .map { it.text() }
+            .filterNot { SYNOPSIS_INTRO in it || it == SYNOPSIS_OUTRO }
+            .joinToString("\n\n")
+        altTitles = listOfNotNull(document.metaValue("Alternatif"))
     }
 
     private fun Document.metaValue(label: String): String? = selectFirst(".meta-item:has(> strong:containsOwn($label))")

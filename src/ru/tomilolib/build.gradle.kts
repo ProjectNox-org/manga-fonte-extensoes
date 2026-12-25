@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Tomilo-lib"
-    versionCode = 3
+    versionCode = 4
     contentWarning = ContentWarning.MIXED
 
     source {

@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Arab Toons"
-    versionCode = 60
+    versionCode = 61
     contentWarning = ContentWarning.NSFW
 
     source {

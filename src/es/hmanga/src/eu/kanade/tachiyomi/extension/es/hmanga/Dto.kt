@@ -3,7 +3,6 @@ package eu.kanade.tachiyomi.extension.es.hmanga
 import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
 import keiyoushi.source.model.UpdateStrategy
-import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.tryParseDateTime
 import kotlinx.serialization.SerialName
@@ -33,10 +32,8 @@ class Post(
         val terms = embedded?.terms.orEmpty().flatten()
         fun names(taxonomy: String) = terms.filter { it.taxonomy == taxonomy }.map { Parser.unescapeEntities(it.name, false) }
         author = names("post_tag").joinToString().ifEmpty { null }
-        genre = names("category").joinToString().ifEmpty { null }
-        description = MarkdownDescription.Builder()
-            .field("Serie", names("series"))
-            .build()
+        genres = names("category")
+        extraInfo = listOf(SManga.ExtraInfo("Serie", names("series")))
         status = SManga.Status.COMPLETED
         updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
     }

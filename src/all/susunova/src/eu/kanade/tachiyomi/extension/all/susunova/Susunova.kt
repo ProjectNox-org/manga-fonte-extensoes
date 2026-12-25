@@ -94,7 +94,7 @@ abstract class Susunova : KeiSource() {
         title = heading.text()
         thumbnailUrl = document.selectFirst("img[alt$=cover]")?.absUrl("src")
         author = document.infoValue("Author")
-        genre = document.select("div.mt-4.flex-wrap > span.rounded-full").joinToString { it.text() }.ifEmpty { null }
+        genres = document.select("div.mt-4.flex-wrap > span.rounded-full").map { it.text() }
         val badges = heading.previousElementSibling()?.select("span").orEmpty().map { it.text().lowercase() }
         status = when {
             "ongoing" in badges -> SManga.Status.ONGOING
@@ -104,8 +104,8 @@ abstract class Susunova : KeiSource() {
         }
         description = MarkdownDescription.Builder()
             .description(document.selectFirst("p.whitespace-pre-line")?.text())
-            .altTitles(listOfNotNull(heading.nextElementSibling()?.takeIf { it.tagName() == "p" }?.text()))
             .build()
+        altTitles = listOfNotNull(heading.nextElementSibling()?.takeIf { it.tagName() == "p" }?.text())
     }
 
     private fun Document.infoValue(label: String): String? = select("div:has(> span:containsOwn($label)) > p").firstOrNull()?.text()
@@ -114,8 +114,9 @@ abstract class Susunova : KeiSource() {
         SChapter.create().apply {
             setUrlWithoutDomain(row.absUrl("href"))
             val chapterName = row.selectFirst("span.truncate")!!.text()
-            name = if (row.select("span").any { it.text() == "Lock" }) "🔒 $chapterName" else chapterName
-            chapterNumber = chapterNumberRegex.find(chapterName)?.value?.toFloatOrNull() ?: -1f
+            name = chapterName
+            if (row.select("span").any { it.text() == "Lock" }) contentAccess = SChapter.ContentAccess.Locked
+            number = chapterNumberRegex.find(chapterName)?.value?.toDoubleOrNull() ?: Double.NaN
             dateUpload = row.select("span").firstNotNullOfOrNull { parseRelativeDate(it.text()) } ?: 0L
         }
     }

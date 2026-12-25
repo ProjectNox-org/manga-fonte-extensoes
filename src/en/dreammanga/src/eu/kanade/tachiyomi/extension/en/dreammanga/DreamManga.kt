@@ -118,11 +118,11 @@ abstract class DreamManga : KeiSource() {
         url = path
         title = selectFirst("header.page__header h1")!!.text()
         thumbnailUrl = selectFirst("div.page__poster img")?.absUrl("src")
-        genre = select("div.page__tags a").eachText().joinToString().ifEmpty { null }
+        genres = select("div.page__tags a").eachText()
         description = MarkdownDescription.Builder()
             .description(selectFirst("div.page__text"))
-            .altTitles(selectFirst("header.page__header h2")?.text()?.split(" ; ").orEmpty())
             .build()
+        altTitles = selectFirst("header.page__header h2")?.text()?.split(" ; ").orEmpty()
         status = when (selectFirst(".page__list > li:has(> div:contains(Release type))")?.ownText()?.lowercase()) {
             null -> SManga.Status.UNKNOWN
             "ongoing" -> SManga.Status.ONGOING

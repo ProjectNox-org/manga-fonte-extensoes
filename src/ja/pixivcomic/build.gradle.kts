@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Pixiv Comic"
-    versionCode = 10
+    versionCode = 11
     contentWarning = ContentWarning.MIXED
 
     source {

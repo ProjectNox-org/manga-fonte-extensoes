@@ -33,7 +33,7 @@ class TitleDto(
         title = this@TitleDto.title
         thumbnailUrl = coverNormal
         author = this@TitleDto.author?.takeUnless { it in PLACEHOLDER_CREATORS }
-        genre = tags.joinToString().ifEmpty { null }
+        genres = tags
         status = parseStatus(this@TitleDto.status)
     }
 }
@@ -63,7 +63,7 @@ class DetailDto(
         thumbnailUrl = coverNormal
         author = this@DetailDto.author?.takeUnless { it in PLACEHOLDER_CREATORS }
         artist = this@DetailDto.artist?.takeUnless { it in PLACEHOLDER_CREATORS }
-        genre = (listOfNotNull(type) + tags + keywords).distinct().joinToString().ifEmpty { null }
+        genres = (listOfNotNull(type) + tags + keywords).distinct()
         status = parseStatus(this@DetailDto.status)
         description = MarkdownDescription.Builder()
             .info(
@@ -72,8 +72,8 @@ class DetailDto(
                 "Anime adaptation".takeIf { animeAdaptation },
             )
             .description(this@DetailDto.description)
-            .altTitles(alternativeNames.filter { it != title })
             .build()
+        altTitles = alternativeNames.filter { it != title }
     }
 }
 
@@ -93,8 +93,8 @@ class UploadDto(
     fun toSChapter(chapter: ChapterDto, label: String = sourceName) = SChapter.create().apply {
         url = id
         name = chapter.title
-        chapter.number.toFloatOrNull()?.let { chapterNumber = it }
-        scanlator = label
+        chapter.number.toDoubleOrNull()?.let { number = it }
+        scanlators = listOf(label)
         dateUpload = Instant.tryParse(datetime)
     }
 }

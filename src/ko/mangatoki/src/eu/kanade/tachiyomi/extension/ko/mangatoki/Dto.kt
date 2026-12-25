@@ -5,7 +5,6 @@ import keiyoushi.source.model.Page
 import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
 import keiyoushi.source.model.UpdateStrategy
-import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.tryParse
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -39,7 +38,7 @@ class MangaDto(
         val artists = tagValues("artist")
         author = artists.ifEmpty { tagValues("group") }.joinToString().ifEmpty { null }
         artist = artists.joinToString().ifEmpty { null }
-        genre = tags.mapNotNull { tag ->
+        genres = tags.mapNotNull { tag ->
             val (namespace, value) = tag.split(':', limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull tag.readable()
             when (namespace) {
                 "female" -> "${value.readable()} ♀"
@@ -47,14 +46,14 @@ class MangaDto(
                 in DESCRIBED_NAMESPACES -> null
                 else -> value.readable()
             }
-        }.joinToString().ifEmpty { null }
-        description = MarkdownDescription.Builder()
-            .field("Series", tagValues("series"))
-            .field("Characters", tagValues("character"))
-            .field("Groups", tagValues("group"))
-            .field("Type", tagValues("type"))
-            .field("Pages", images.size.takeIf { it > 0 }?.toString())
-            .build()
+        }
+        extraInfo = listOf(
+            SManga.ExtraInfo("Series", tagValues("series")),
+            SManga.ExtraInfo("Characters", tagValues("character")),
+            SManga.ExtraInfo("Groups", tagValues("group")),
+            SManga.ExtraInfo("Pages", images.size.takeIf { it > 0 }?.toString()),
+            SManga.ExtraInfo("Type", tagValues("type")),
+        )
         status = SManga.Status.COMPLETED
         updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
     }
@@ -62,7 +61,7 @@ class MangaDto(
     fun toChapter() = SChapter.create().apply {
         url = id.toString()
         name = "Chapter"
-        scanlator = tagValues("group").joinToString().ifEmpty { null }
+        scanlators = tagValues("group")
         dateUpload = Instant.tryParse(createdAt)
     }
 

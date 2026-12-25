@@ -103,16 +103,16 @@ abstract class BacaKomikPics : KeiSource() {
         val synopsis = info.selectFirst(".sinopsis p")
         title = info.selectFirst("h1")!!.text()
         thumbnailUrl = document.selectFirst(".series-thumb img.thumb")?.absUrl("src")
-        genre = info.select("a.genre-link").joinToString { it.text() }.ifEmpty { null }
+        genres = info.select("a.genre-link").map { it.text() }
         author = synopsis?.field("Author")
         status = when (synopsis?.field("Status")?.lowercase()) {
             "ongoing" -> SManga.Status.ONGOING
             "completed" -> SManga.Status.COMPLETED
             else -> SManga.Status.UNKNOWN
         }
+        altTitles = listOfNotNull(synopsis?.field("Alternatif"))
         description = MarkdownDescription.Builder()
             .description(synopsis?.field("Sinopsis"))
-            .altTitles(listOfNotNull(synopsis?.field("Alternatif")))
             .build()
     }
 
@@ -133,7 +133,7 @@ abstract class BacaKomikPics : KeiSource() {
             SChapter.create().apply {
                 setUrlWithoutDomain(chapter.url)
                 name = chapter.title
-                chapterNumber = chapterNumberRegex.find(chapter.title)?.value?.toFloatOrNull() ?: -1f
+                number = chapterNumberRegex.find(chapter.title)?.value?.toDoubleOrNull() ?: Double.NaN
             }
         }.reversed()
     }

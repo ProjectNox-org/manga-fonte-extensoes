@@ -50,7 +50,7 @@ abstract class MangaCherri : KeiSource() {
                 this.url = link.pathId()
                 title = link.text()
                 thumbnailUrl = card.selectFirst("img")?.absUrl("src")
-                genre = card.select(".cherri-detail__chips a").joinToString { it.text() }.ifEmpty { null }
+                genres = card.select(".cherri-detail__chips a").map { it.text() }
                 status = card.selectFirst("small.eyebrow")?.text().toStatus()
             }
         }
@@ -85,16 +85,16 @@ abstract class MangaCherri : KeiSource() {
             title = details.selectFirst("h1")!!.text()
             thumbnailUrl = details.selectFirst(".cherri-detail__cover img")?.absUrl("src")
             author = details.selectFirst(".cherri-detail__copy > p > strong")?.text()
-            genre = details.select(".cherri-detail__chips a").joinToString { it.text() }.ifEmpty { null }
+            genres = details.select(".cherri-detail__chips a").map { it.text() }
             status = details.selectFirst(".cherri-detail__copy > p.eyebrow")?.text().toStatus()
             val votes = details.stat("VOTES")?.replace(",", "")?.toIntOrNull()?.takeIf { it > 0 }
             val rating = votes?.let { details.stat("RATING")?.removePrefix("★")?.trim()?.toDoubleOrNull() }
             description = MarkdownDescription.Builder()
-                .rating(rating, max = 5, votes = votes)
                 .info(document.selectFirst("p.eyebrow:containsOwn(FIRST BLOOMED)")?.text()?.substringAfter("·"))
                 .description(details.selectFirst(".cherri-detail__description"))
-                .altTitles(details.selectFirst(".cherri-detail__alt")?.text()?.split("; ").orEmpty().filter { it != title })
                 .build()
+            this.rating = SManga.Rating.of(rating, max = 5, votes = votes)
+            altTitles = details.selectFirst(".cherri-detail__alt")?.text()?.split("; ").orEmpty().filter { it != title }
         }
 
         val chapterList = document.select("[data-chapter-list] a[data-chapter-row]").map { row ->

@@ -183,9 +183,9 @@ abstract class Taiyo : KeiSource() {
                 .joinToString { it.name }
                 .takeIf { it.isNotBlank() }
 
-            genre = media.tags
+            genres = media.tags
                 .filterNot { it.isSpoiler }
-                .joinToString { formatTagName(it.key) }
+                .map { formatTagName(it.key) }
 
             status = when (media.status.orEmpty()) {
                 "FINISHED" -> SManga.Status.COMPLETED
@@ -211,8 +211,8 @@ abstract class Taiyo : KeiSource() {
 
             description = MarkdownDescription.Builder()
                 .description(synopsisText)
-                .altTitles(altTitles)
                 .build()
+            this.altTitles = altTitles
         }
     }
 
@@ -237,17 +237,16 @@ abstract class Taiyo : KeiSource() {
                         .filter { !it.isExternal && it.language.equals("pt_br", ignoreCase = true) }
                         .map {
                             SChapter.create().apply {
-                                chapterNumber = it.number
+                                number = it.number
+                                volume = it.volume?.toIntOrNull()
                                 name = buildString {
                                     it.volume?.takeIf { v -> v.isNotBlank() }?.let { v -> append("Vol.$v ") }
                                     append("Cap.${it.number.toString().removeSuffix(".0")}")
                                     it.title?.trim()?.takeIf { t -> t.isNotBlank() }?.let { t -> append(" - $t") }
                                 }
                                 url = "/chapter/${it.id}/1"
-                                scanlator = it.groups.joinToString { g -> g.name }
-                                    .takeIf { s -> s.isNotBlank() }
-                                    ?: it.uploader?.bestName?.let { u -> "@$u" }
-                                    ?: "Sem grupo"
+                                scanlators = it.groups.map { g -> g.name }.filter { s -> s.isNotBlank() }
+                                    .ifEmpty { listOf(it.uploader?.bestName?.let { u -> "@$u" } ?: "Sem grupo") }
                                 dateUpload = Instant.tryParse(it.createdAt)
                             }
                         },
@@ -258,7 +257,7 @@ abstract class Taiyo : KeiSource() {
             } while (hasNext)
         }
 
-        return chapters.sortedByDescending { it.chapterNumber }
+        return chapters.sortedByDescending { it.number!! }
     }
 
     // =============================== Pages ================================

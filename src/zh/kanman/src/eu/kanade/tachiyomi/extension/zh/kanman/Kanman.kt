@@ -124,7 +124,7 @@ abstract class Kanman : KeiSource() {
             title = document.selectFirst("div.description h1.title")!!.text()
             thumbnailUrl = document.selectFirst("meta[property=og:image]")?.absUrl("content")
             author = meta("novel:author")?.ifBlank { null }
-            genre = meta("novel:category")?.split(",")?.filter { it.isNotBlank() }?.joinToString()?.ifEmpty { null }
+            genres = meta("novel:category")?.split(",")?.filter { it.isNotBlank() }.orEmpty()
             status = when (meta("novel:status")) {
                 "连载" -> SManga.Status.ONGOING
                 "完结" -> SManga.Status.COMPLETED
@@ -132,15 +132,18 @@ abstract class Kanman : KeiSource() {
             }
             description = MarkdownDescription.Builder()
                 .description(intro?.selectFirst(".desc-box .content"))
-                .field("更新", intro?.selectFirst(".update-date")?.text())
                 .build()
+            extraInfo = listOf(SManga.ExtraInfo("更新", intro?.selectFirst(".update-date")?.text()))
         }
         val chapterList = document.select("#j_chapter_list > li.item").map { item ->
             val locked = item.hasClass("lock")
             SChapter.create().apply {
                 setUrlWithoutDomain(item.selectFirst("a")!!.absUrl("href"))
-                name = (if (locked) "🔒 " else "") + item.selectFirst("p.name")!!.text()
-                if (locked) memo = buildJsonObject { put(LOCKED, true) }
+                name = item.selectFirst("p.name")!!.text()
+                if (locked) {
+                    contentAccess = SChapter.ContentAccess.Locked
+                    memo = buildJsonObject { put(LOCKED, true) }
+                }
             }
         }.reversed()
         // The page only dates the latest update

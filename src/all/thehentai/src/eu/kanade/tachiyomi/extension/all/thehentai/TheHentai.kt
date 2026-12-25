@@ -117,20 +117,14 @@ abstract class TheHentai : KeiSource() {
         thumbnailUrl = selectFirst("meta[property=og:image]")?.absUrl("content")
         artist = select(".tdArtist a").joinToString { it.tagText() }.ifEmpty { null }
         author = artist
-        genre = select(".tdCategory a, .tdTag a").map { it.tagText() }
+        genres = select(".tdCategory a, .tdTag a").map { it.tagText() }
             .filter { it.isNotEmpty() }
             .distinct()
-            .joinToString()
-            .ifEmpty { null }
-        description = MarkdownDescription.Builder()
-            .description(selectFirst(".description"))
-            .apply {
-                // Series, parody, characters, group, translator and cosplayer, under the site's own labels
-                select(".postInfo :is(.tdSerie, .tdParody, .tdCharacter, .tdGroup, .tdTranslator, .tdCosplayer)").forEach { values ->
-                    field(values.previousElementSibling()!!.text(), values.select("a").map { it.tagText() })
-                }
-            }
-            .build()
+        description = MarkdownDescription.Builder().description(selectFirst(".description")).build()
+        // Series, parody, characters, group, translator and cosplayer, under the site's own labels
+        extraInfo = select(".postInfo :is(.tdSerie, .tdParody, .tdCharacter, .tdGroup, .tdTranslator, .tdCosplayer)").map { values ->
+            SManga.ExtraInfo(values.previousElementSibling()!!.text(), values.select("a").map { it.tagText() })
+        }
     }
 
     // Each image has its own page: the thumbnails don't tell a JPEG from a PNG or a video

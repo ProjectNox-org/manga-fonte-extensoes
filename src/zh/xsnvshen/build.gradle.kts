@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Xsnvshen"
-    versionCode = 2
+    versionCode = 3
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
 
     source {
         name = "秀色女神"

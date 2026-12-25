@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "KomikNesia"
-    versionCode = 8
+    versionCode = 9
     contentWarning = ContentWarning.MIXED
 
     source {

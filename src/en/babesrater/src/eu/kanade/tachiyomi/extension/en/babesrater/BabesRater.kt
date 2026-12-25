@@ -95,7 +95,7 @@ abstract class BabesRater : KeiSource() {
             SChapter.create().apply {
                 setUrlWithoutDomain(link.absUrl("href"))
                 name = link.text()
-                scanlator = "Galleries"
+                scanlators = listOf("Galleries")
             }
         }
         // Galleries are listed oldest first, picture lists best rated first
@@ -103,7 +103,7 @@ abstract class BabesRater : KeiSource() {
             pictureChapters(document, mangaUrl, "hrPictures", "pageHot", "HotnessRater pictures") +
             galleries
         // Names like "Nude pictures, page 2" and "Forfeit 1" would otherwise give several chapters one number
-        chapterList.forEachIndexed { index, chapter -> chapter.chapterNumber = index + 1f }
+        chapterList.forEachIndexed { index, chapter -> chapter.number = index + 1.0 }
         return SMangaUpdate(parseDetails(document, manga), chapterList.reversed())
     }
 
@@ -117,11 +117,11 @@ abstract class BabesRater : KeiSource() {
         }
         val aliases = document.selectFirst("#nudePictures p.alias")?.text()?.substringAfter(" is also known as ")?.split(", ").orEmpty()
         description = MarkdownDescription.Builder()
-            .rating(document.selectFirst("#rating [itemprop=ratingValue]")?.text()?.toDoubleOrNull()?.takeIf { (votes ?: 0) > 0 }, votes = votes)
             .info(document.selectFirst("#nudePictures .numpics")?.text())
             .markdown(stats.takeIf { it.isNotEmpty() }?.joinToString("\n", prefix = "**Bio:**\n"))
-            .altTitles(aliases)
             .build()
+        rating = SManga.Rating.of(document.selectFirst("#rating [itemprop=ratingValue]")?.text()?.toDoubleOrNull()?.takeIf { (votes ?: 0) > 0 }, max = 10, votes = votes)
+        altTitles = aliases
     }
 
     private fun pictureChapters(document: Document, mangaUrl: HttpUrl, section: String, pageParameter: String, label: String): List<SChapter> {
@@ -132,7 +132,7 @@ abstract class BabesRater : KeiSource() {
             SChapter.create().apply {
                 setUrlWithoutDomain(mangaUrl.newBuilder().addQueryParameter(pageParameter, page.toString()).build().toString())
                 name = "$label, page $page"
-                scanlator = label
+                scanlators = listOf(label)
             }
         }
     }

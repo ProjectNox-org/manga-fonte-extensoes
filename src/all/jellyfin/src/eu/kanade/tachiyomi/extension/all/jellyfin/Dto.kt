@@ -79,29 +79,27 @@ class ItemDto(
         title = name
         author = people.namesOf("Author")
         artist = people.namesOf("Penciller", "Inker")
-        genre = all.flatMap { it.genres + it.tags }.distinct().joinToString().ifEmpty { null }
+        genres = all.flatMap { it.genres + it.tags }.distinct()
         thumbnailUrl = all.firstNotNullOfOrNull { it.cover(baseUrl) }
         description = MarkdownDescription.Builder()
-            .rating(communityRating)
-            .info(
-                years.minOrNull()?.let { first -> years.max().let { last -> if (first == last) "$first" else "$first–$last" } },
-                all.mapNotNull { it.officialRating }.distinct().joinToString().ifEmpty { null },
-                all.flatMap { it.studios }.map { it.name }.distinct().joinToString().ifEmpty { null },
-            )
-            .separator()
             .description(taglines.firstOrNull())
             .description(all.firstNotNullOfOrNull { it.overview }?.let { Jsoup.parseBodyFragment(it).body() })
-            .separator()
-            .altTitles(all.mapNotNull { it.originalTitle }.distinct())
-            .links(externalUrls.map { it.name to it.url })
             .build()
+        rating = SManga.Rating.of(communityRating, max = 10)
+        extraInfo = listOf(
+            SManga.ExtraInfo("Year", years.minOrNull()?.let { first -> years.max().let { last -> if (first == last) "$first" else "$first–$last" } }),
+            SManga.ExtraInfo("Rating", all.mapNotNull { it.officialRating }.distinct()),
+            SManga.ExtraInfo("Studios", all.flatMap { it.studios }.map { it.name }.distinct()),
+        )
+        altTitles = all.mapNotNull { it.originalTitle }.distinct()
+        externalLinks = externalUrls.map { SManga.ExternalLink(it.name, it.url) }
     }
 
     fun toSChapter(prefix: String?) = SChapter.create().apply {
         url = id
         name = listOfNotNull(prefix, this@ItemDto.name).joinToString(" / ")
-        indexNumber?.let { chapterNumber = it.toFloat() }
-        scanlator = people.namesOf("Translator")
+        indexNumber?.let { number = it.toDouble() }
+        scanlators = people.nameListOf("Translator")
         dateUpload = Instant.tryParse(premiereDate ?: dateCreated)
     }
 }
@@ -121,7 +119,9 @@ class ExternalUrlDto(
     val url: String,
 )
 
-private fun List<PersonDto>.namesOf(vararg types: String) = filter { it.type in types }.map { it.name }.distinct().joinToString().ifEmpty { null }
+private fun List<PersonDto>.nameListOf(vararg types: String) = filter { it.type in types }.map { it.name }.distinct()
+
+private fun List<PersonDto>.namesOf(vararg types: String) = nameListOf(*types).joinToString().ifEmpty { null }
 
 @Serializable
 class FiltersDto(

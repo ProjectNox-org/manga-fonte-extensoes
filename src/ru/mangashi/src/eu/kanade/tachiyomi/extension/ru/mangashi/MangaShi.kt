@@ -172,10 +172,18 @@ abstract class MangaShi : KeiSource() {
 
         val genreLinks = document.select("a[href*=manga-genre]").eachText()
         val tagLinks = document.select("a[href*=\"?tag=\"]").eachText()
-        genre = (listOfNotNull(typeText) + genreLinks + tagLinks)
+        genres = (listOfNotNull(typeText) + genreLinks + tagLinks)
             .filter(String::isNotEmpty)
             .distinct()
-            .joinToString { it.removePrefix("#").lowercase(Locale.ROOT) }
+            .map { it.removePrefix("#").lowercase(Locale.ROOT) }
+        originalLanguage = typeText?.lowercase(Locale.ROOT)?.let {
+            when {
+                "манга" in it -> "ja"
+                "манхва" in it -> "ko"
+                "маньхуа" in it -> "zh"
+                else -> null
+            }
+        }
 
         description = Jsoup.parseBodyFragment(
             document.selectFirst("div.leading-relaxed[x-ref*=\"descDesktop\"]")
@@ -189,7 +197,7 @@ abstract class MangaShi : KeiSource() {
             txt.contains("онгоинг") || txt.contains("выпускается") || txt.contains("продолжается") -> SManga.Status.ONGOING
             txt.contains("завершен") || txt.contains("завершён") || txt.contains("завершена") -> SManga.Status.COMPLETED
             txt.contains("заморож") || txt.contains("приостановл") || txt.contains("хиатус") -> SManga.Status.ON_HIATUS
-            txt.contains("заброш") -> SManga.Status.CANCELLED
+            txt.contains("заброш") -> SManga.Status.DROPPED
             else -> SManga.Status.UNKNOWN
         }
     }
@@ -231,10 +239,10 @@ abstract class MangaShi : KeiSource() {
             val dateText = link.select("span span").eachText()
                 .lastOrNull { ABSOLUTE_DATE_REGEX.containsMatchIn(it) || RELATIVE_DATE_REGEX.containsMatchIn(it) }
             dateUpload = parseChapterDate(dateText?.trim())
-            chapterNumber = CHAPTER_NUMBER_REGEX.find(href)
+            number = CHAPTER_NUMBER_REGEX.find(href)
                 ?.groupValues?.get(1)
                 ?.replace(",", ".")
-                ?.toFloatOrNull() ?: -1f
+                ?.toDoubleOrNull() ?: Double.NaN
         }
     }
 

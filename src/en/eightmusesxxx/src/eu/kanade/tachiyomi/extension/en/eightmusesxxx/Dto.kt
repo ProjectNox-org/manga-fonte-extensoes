@@ -29,11 +29,11 @@ class ComicDto(
         url = slug
         title = name
         thumbnailUrl = pages.firstOrNull { it.label == "cover" }?.imageUrl
-        genre = categories.joinToString().ifEmpty { null }
+        genres = categories
         description = MarkdownDescription.Builder()
             .description(this@ComicDto.description)
-            .field("Pages", pageCount?.toString())
             .build()
+        extraInfo = listOf(SManga.ExtraInfo("Pages", pageCount?.toString()))
     }
 
     fun toSChapters() = chapters.reversed().map { it.toSChapter(slug) }

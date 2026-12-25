@@ -116,12 +116,12 @@ abstract class NuxScans : KeiSource() {
                 when {
                     it.contains("Ongoing", ignoreCase = true) -> SManga.Status.ONGOING
                     it.contains("Completed", ignoreCase = true) -> SManga.Status.COMPLETED
-                    it.contains("Dropped", ignoreCase = true) -> SManga.Status.CANCELLED
+                    it.contains("Dropped", ignoreCase = true) -> SManga.Status.DROPPED
                     else -> SManga.Status.UNKNOWN
                 }
             } ?: SManga.Status.UNKNOWN
 
-            genre = document.select(".post-tab-genre .post-genre a").joinToString(", ") { it.text() }
+            genres = document.select(".post-tab-genre .post-genre a").map { it.text() }
         }
 
         val chapterList = document.select(".row-chapters .list-item a").map { a ->

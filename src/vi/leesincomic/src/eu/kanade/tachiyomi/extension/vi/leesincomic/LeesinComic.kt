@@ -193,13 +193,10 @@ abstract class LeesinComic : KeiSource() {
             manga = manga.apply {
                 title = comic.title
                 thumbnailUrl = comic.coverImage?.fixImageHost() ?: thumbnailUrl
-                genre = comic.genres.joinToString()
+                genres = comic.genres
                 author = comic.authors.joinToString().takeIf { it.isNotBlank() }
-                description = buildString {
-                    comic.altTitles.takeIf { it.isNotEmpty() }
-                        ?.let { append("Tên khác: ").append(it.joinToString(" / ")).append("\n\n") }
-                    comic.summary?.takeIf { it.isNotBlank() }?.let { append(it) }
-                }.trim()
+                description = comic.summary
+                altTitles = comic.altTitles
                 status = when {
                     comic.isOngoing() -> SManga.Status.ONGOING
                     comic.isCompleted() -> SManga.Status.COMPLETED
@@ -215,7 +212,7 @@ abstract class LeesinComic : KeiSource() {
     private fun ChapterDto.toSChapter(comicSlug: String): SChapter = SChapter.create().apply {
         setUrlWithoutDomain("/truyen/$comicSlug/chap-${this@toSChapter.chapterNumber.formatChapterNum()}")
         name = title ?: "Chương ${this@toSChapter.chapterNumber.formatChapterNum()}"
-        chapterNumber = this@toSChapter.chapterNumber?.toFloat() ?: -1f
+        number = this@toSChapter.chapterNumber ?: Double.NaN
         dateUpload = (createdAt ?: updatedAt).parseApiDate()
     }
 

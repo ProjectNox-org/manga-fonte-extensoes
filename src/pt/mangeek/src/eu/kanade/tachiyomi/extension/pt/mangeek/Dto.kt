@@ -56,17 +56,9 @@ internal class MangaDto(
         }
 
         if (details) {
-            description = buildString {
-                alternativeTitle
-                    ?.takeIf { it.isNotBlank() && !it.equals(this@MangaDto.title, ignoreCase = true) }
-                    ?.let {
-                        append("Título alternativo: ")
-                        append(it)
-                        append("\n\n")
-                    }
-                append(this@MangaDto.description)
-            }
-            genre = tags.joinToString()
+            description = this@MangaDto.description
+            altTitles = listOfNotNull(alternativeTitle)
+            genres = tags
             initialized = true
         }
     }
@@ -82,8 +74,8 @@ internal class ChapterDto(
         name = title
         CHAPTER_NUMBER.find(title)?.value
             ?.replace(',', '.')
-            ?.toFloatOrNull()
-            ?.let { chapterNumber = it }
+            ?.toDoubleOrNull()
+            ?.let { number = it }
     }
 }
 

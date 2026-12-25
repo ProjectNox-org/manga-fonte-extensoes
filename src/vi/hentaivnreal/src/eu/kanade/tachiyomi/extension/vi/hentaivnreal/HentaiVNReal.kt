@@ -159,16 +159,11 @@ abstract class HentaiVNReal : KeiSource() {
             ?.nextElementSibling()
             ?.wholeText()
             ?.trim()
-        description = buildString {
-            otherNames?.takeIf { it.isNotBlank() }?.let { append("Tên khác: ", it) }
-            synopsis?.takeIf { it.isNotBlank() }?.let {
-                if (isNotEmpty()) append("\n")
-                append(it)
-            }
-        }.ifEmpty { null }
+        description = synopsis
+        altTitles = listOfNotNull(otherNames)
 
-        genre = info.select("p:has(.info:contains(Thể Loại)) a.tag")
-            .joinToString { it.text() }
+        genres = info.select("p:has(.info:contains(Thể Loại)) a.tag")
+            .map { it.text() }
 
         val statusText = info.selectFirst("p:has(.info:contains(Tình Trạng))")
             ?.text()

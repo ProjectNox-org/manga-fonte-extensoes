@@ -7,7 +7,7 @@ plugins {
 keiyoushi {
     name = "Punk Records"
     pkgName = "all.littlegarden"
-    versionCode = 6
+    versionCode = 7
     contentWarning = ContentWarning.SAFE
 
     source {

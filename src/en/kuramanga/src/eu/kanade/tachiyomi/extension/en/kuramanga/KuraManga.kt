@@ -138,7 +138,7 @@ abstract class KuraManga : KeiSource() {
             ?: document.selectFirst(".mp-cred:has(.mp-cred-k:contains(Art)) .mp-cred-v")?.text()
             ?: storyAndArt
             ?: document.selectFirst(".meta-grid div:contains(Artist:)")?.text()?.substringAfter("Artist:")?.trim()
-        genre = document.select(".genre-list a.genre-chip").joinToString { it.text() }
+        genres = document.select(".genre-list a.genre-chip").map { it.text() }
         status = (
             document.selectFirst(".mp-status")?.text()
                 ?: document.selectFirst(".meta-grid div:contains(Status:)")?.text()?.substringAfter("Status:")
@@ -148,7 +148,8 @@ abstract class KuraManga : KeiSource() {
     }
 
     private fun String?.parseStatus(): SManga.Status = when (this) {
-        "ongoing", "upcoming" -> SManga.Status.ONGOING
+        "ongoing" -> SManga.Status.ONGOING
+        "upcoming" -> SManga.Status.UPCOMING
         "completed" -> SManga.Status.COMPLETED
         "on_hold", "on hold", "hiatus" -> SManga.Status.ON_HIATUS
         "canceled", "cancelled" -> SManga.Status.CANCELLED

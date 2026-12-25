@@ -110,7 +110,7 @@ abstract class Yupmanga : KeiSource() {
                 .build()
             author = container.selectFirst("i[title=Autor] + span")?.text()
             status = container.selectFirst("span:has(i[title=Estado])").parseStatus()
-            genre = container.select("a.genre-tag").joinToString { genre ->
+            genres = container.select("a.genre-tag").map { genre ->
                 genre.text().replaceFirstChar { it.uppercase() }
             }
             thumbnailUrl = document.selectFirst("meta[property=og:image]")?.attr("content")
@@ -120,7 +120,7 @@ abstract class Yupmanga : KeiSource() {
     private fun Element?.parseStatus(): SManga.Status = when (this?.text()?.lowercase()) {
         "activo" -> SManga.Status.ONGOING
         "finalizado" -> SManga.Status.COMPLETED
-        "abandonado" -> SManga.Status.CANCELLED
+        "abandonado" -> SManga.Status.DROPPED
         "pausado" -> SManga.Status.ON_HIATUS
         else -> SManga.Status.UNKNOWN
     }
@@ -158,7 +158,7 @@ abstract class Yupmanga : KeiSource() {
         SChapter.create().apply {
             name = chapterName
             url = "$chapterKey#$mangaId"
-            chapterNumber = chapterKey.toFloat()
+            number = chapterKey.toDouble()
         }
     }
 

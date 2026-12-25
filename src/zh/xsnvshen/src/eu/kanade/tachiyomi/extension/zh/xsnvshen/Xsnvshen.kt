@@ -126,15 +126,15 @@ abstract class Xsnvshen : KeiSource() {
         manga.apply {
             title = document.selectFirst(".titlebox h1")!!.text()
             author = document.selectFirst(".position a[href^=/girl/]")?.text()
-            genre = document.select(".poster-nav a[href^=/album/t] span").joinToString { it.text() }.ifEmpty { null }
+            genres = document.select(".poster-nav a[href^=/album/t] span").map { it.text() }
             // The album's photos need the album page as Referer, which a cover can't send: the lists' cover thumbnail doesn't
             thumbnailUrl = document.selectFirst("#arcbox img[datafull]")?.absUrl("datafull")?.toHttpUrlOrNull()
                 ?.let { photo -> photo.resolve("/thumb_205x308" + photo.encodedPath.substringBeforeLast('/') + "/cover.jpg") }
                 ?.toString()
             description = MarkdownDescription.Builder()
                 .description(document.selectFirst("#arcbox > p:not(:has(img))")?.textOrNull())
-                .field("照片", photos?.let { "$it 张" })
                 .build()
+            extraInfo = listOf(SManga.ExtraInfo("照片", photos?.let { "$it 张" }))
             status = SManga.Status.COMPLETED
             updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
         }
@@ -142,7 +142,7 @@ abstract class Xsnvshen : KeiSource() {
             url = manga.url
             name = photos?.let { "共 $it 张" } ?: "图集"
             // Not the photo count of the name
-            chapterNumber = 1f
+            number = 1.0
             dateUpload = DATE_FORMAT.tryParseDate(UPDATE_DATE_REGEX.find(info)?.groupValues?.get(1), BEIJING)
             // The album is split into pages of ten photos
             memo = buildJsonObject { put("pages", document.select("#touch_page option").size.coerceAtLeast(1)) }

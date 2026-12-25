@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Mangatoki"
-    versionCode = 1
+    versionCode = 2
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
 
     source {
         name = "망가토끼"

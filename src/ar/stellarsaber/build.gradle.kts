@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "StellarSaber"
-    versionCode = 39
+    versionCode = 40
     contentWarning = ContentWarning.SAFE
 
     source {

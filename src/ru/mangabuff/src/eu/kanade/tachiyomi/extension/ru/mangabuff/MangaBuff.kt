@@ -4,12 +4,12 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.fetch
 import keiyoushi.network.get
@@ -33,6 +33,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.asResponseBody
 import okio.Buffer
@@ -112,7 +113,12 @@ abstract class MangaBuff :
     private fun getToken(): String {
         storedToken?.let { return it }
 
-        val request = GET(baseUrl, headers).newBuilder().fetch(Fetch.DOCUMENT).build()
+        val request = Request.Builder()
+            .url(baseUrl)
+            .headers(headers)
+            .cacheControl(DEFAULT_CACHE_CONTROL)
+            .fetch(Fetch.DOCUMENT)
+            .build()
         val response = client.newCall(request).execute()
 
         response.use {
@@ -256,58 +262,19 @@ abstract class MangaBuff :
     private fun parseMangaDetails(document: Document, mangaUrl: String): SManga = SManga.create().apply {
         title = document.selectFirst("h1, .manga__name, .manga-mobile__name")!!.text()
         url = mangaUrl
-        description = buildString {
-            document
-                .selectFirst(".manga__description")
-                ?.text()
-                ?.also { append(it) }
+        description = document.selectFirst(".manga__description")?.text()
+        rating = SManga.Rating.of(document.selectFirst(".manga__rating")?.text()?.toDoubleOrNull(), max = 10)
+        stats = SManga.Stats(
+            views = document.selectFirst(".manga__views")?.text()?.replace(" ", "")?.toLongOrNull(),
+            followers = document.selectFirst(".manga")?.attr("data-fav-count")?.toLongOrNull(),
+        )
+        altTitles = document.select(".manga__name-alt > span, .manga-mobile__name-alt > span").eachText()
 
-            document // rating%
-                .selectFirst(".manga__rating")
-                ?.text()
-                ?.toDoubleOrNull()
-                ?.let { it / 10.0 }
-                ?.also {
-                    if (isNotEmpty()) append("\n\n")
-                    append(String.format(Locale.forLanguageTag("ru"), "Рейтинг: %.0f%%", it * 100))
-                }
-
-            document // views
-                .selectFirst(".manga__views")
-                ?.text()
-                ?.replace(" ", "")
-                ?.toIntOrNull()
-                ?.also {
-                    if (isNotEmpty()) append("\n\n")
-                    append(String.format(Locale.forLanguageTag("ru"), "Просмотров: %,d", it))
-                }
-
-            document // favorites
-                .selectFirst(".manga")
-                ?.attr("data-fav-count")
-                ?.takeIf { it.isNotEmpty() }
-                ?.toIntOrNull()
-                ?.also {
-                    if (isNotEmpty()) append("\n\n")
-                    append(String.format(Locale.forLanguageTag("ru"), "Избранное: %,d", it))
-                }
-
-            document // alternative names
-                .select(".manga__name-alt > span, .manga-mobile__name-alt > span")
-                .eachText()
-                .takeIf { it.isNotEmpty() }
-                ?.also {
-                    if (isNotEmpty()) append("\n\n")
-                    append("Альтернативные названия:\n")
-                    append(it.joinToString("\n") { altName -> "• $altName" })
-                }
-        }
-
-        genre = buildList {
+        genres = buildList {
             addAll(document.select(".manga__middle-links > a:not(:last-child)").eachText())
             addAll(document.select(".manga-mobile__info > a:not(:last-child)").eachText())
             addAll(document.select(".tags > .tags__item").eachText())
-        }.takeIf { it.isNotEmpty() }?.joinToString()
+        }
 
         status = document
             .select(".manga__middle-links > a:last-child, .manga-mobile__info > a:last-child")
@@ -349,8 +316,10 @@ abstract class MangaBuff :
         setUrlWithoutDomain(element.absUrl("href"))
         name = element.select(".chapters__volume, .chapters__value, .chapters__name").text()
         dateUpload = dateFormat.tryParseDate(element.selectFirst(".chapters__add-date")?.text())
-        chapterNumber = element.select(".chapters__value").text()
-            .substringAfter(" ").toFloatOrNull() ?: -1f
+        volume = element.select(".chapters__volume").text()
+            .substringAfter(" ").toIntOrNull()
+        number = element.select(".chapters__value").text()
+            .substringAfter(" ").toDoubleOrNull() ?: Double.NaN
     }
 
     // ============================== Pages ======================================
@@ -407,7 +376,7 @@ abstract class MangaBuff :
         "завершен" -> SManga.Status.COMPLETED
         "продолжается" -> SManga.Status.ONGOING
         "заморожен" -> SManga.Status.ON_HIATUS
-        "заброшен" -> SManga.Status.CANCELLED
+        "заброшен" -> SManga.Status.DROPPED
         else -> SManga.Status.UNKNOWN
     }
 

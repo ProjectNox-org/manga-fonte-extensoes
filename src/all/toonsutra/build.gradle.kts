@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Toonsutra"
-    versionCode = 1
+    versionCode = 2
     contentWarning = ContentWarning.SAFE
 
     listOf("en", "hi", "ta", "te", "kn", "ml", "mr", "gu", "bn", "id", "es", "pt").forEach {

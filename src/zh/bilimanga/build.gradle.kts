@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "BiliManga"
-    versionCode = 20
+    versionCode = 21
     contentWarning = ContentWarning.MIXED
 
     source {

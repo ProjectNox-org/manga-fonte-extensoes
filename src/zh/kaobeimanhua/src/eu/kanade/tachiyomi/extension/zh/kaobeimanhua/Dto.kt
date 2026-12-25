@@ -62,7 +62,13 @@ class ComicDto(
     fun toSMangaDetails() = toSManga().apply {
         thumbnailUrl = cover?.replace(COVER_SIZE, "")
         author = this@ComicDto.author.joinToString { it.name }.ifEmpty { null }
-        genre = (theme + females + males).joinToString { it.name }.ifEmpty { null }
+        genres = (theme + females + males).map { it.name }
+        originalLanguage = when (region?.display) {
+            "日本" -> "ja"
+            "韓國", "韩国" -> "ko"
+            "中國", "中国" -> "zh"
+            else -> null
+        }
         status = when (this@ComicDto.status?.value) {
             0 -> SManga.Status.ONGOING
             1 -> SManga.Status.COMPLETED
@@ -71,8 +77,8 @@ class ComicDto(
         description = MarkdownDescription.Builder()
             .info(region?.display, restrict?.display)
             .description(brief)
-            .altTitles(alias.orEmpty().split(',').map(String::trim).filter { it.isNotEmpty() && it != name }, "別名")
             .build()
+        altTitles = alias.orEmpty().split(',').map(String::trim).filter { it.isNotEmpty() && it != name }
     }
 }
 

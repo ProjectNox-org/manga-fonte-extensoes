@@ -83,7 +83,7 @@ abstract class Mangarawink : KeiSource() {
             ?.takeIf { it != "更新中" }
             ?.split(",")
             ?.joinToString { it.trim() }
-        genre = info.select(".list01 a").joinToString { it.text() }.ifEmpty { null }
+        genres = info.select(".list01 a").map { it.text() }
         description = MarkdownDescription.Builder()
             .description(
                 document.select(".story-detail-info p")
@@ -92,8 +92,8 @@ abstract class Mangarawink : KeiSource() {
                     .filterNot { it.isEmpty() || it.endsWith("Raw free") }
                     .joinToString("\n\n"),
             )
-            .altTitles(info.selectFirst(".other-name")?.text()?.split(",").orEmpty().filter { it.trim() != title })
             .build()
+        altTitles = info.selectFirst(".other-name")?.text()?.split(",").orEmpty().filter { it.trim() != title }
     }
 
     private fun parseChapters(document: Document) = document.select(".works-chapter-item").map { element ->

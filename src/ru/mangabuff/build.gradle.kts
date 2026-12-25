@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "MangaBuff"
-    versionCode = 9
+    versionCode = 10
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
 
     source {
         lang = "ru"

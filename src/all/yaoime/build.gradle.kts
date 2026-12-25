@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Yaoi.me"
-    versionCode = 5
+    versionCode = 6
     contentWarning = ContentWarning.NSFW
 
     listOf(

@@ -60,17 +60,15 @@ abstract class Mahouirexnohentaikarte : KeiSource() {
         title = document.selectFirst("h1")!!.text()
         thumbnailUrl = document.selectFirst("picture img")?.attr("abs:src") ?: thumbnailUrl
         author = document.infoValue("Author")
-        genre = document.select("h1 ~ ul li").joinToString { it.text() }
+        genres = document.select("h1 ~ ul li").map { it.text() }
         status = when (document.infoValue("Status")?.lowercase()) {
             "on going", "ongoing" -> SManga.Status.ONGOING
             "completed" -> SManga.Status.COMPLETED
             "hiatus" -> SManga.Status.ON_HIATUS
             else -> SManga.Status.UNKNOWN
         }
-        description = buildString {
-            document.selectFirst(".synopsis")?.text()?.let { append(it) }
-            document.selectFirst("h1 + p")?.text()?.let { append("\n\nAlternative titles: ", it) }
-        }.trim()
+        description = document.selectFirst(".synopsis")?.text()
+        altTitles = listOfNotNull(document.selectFirst("h1 + p")?.text())
     }
 
     private fun Document.infoValue(label: String) = selectFirst("dl div:has(> dt:containsOwn($label)) > dd")?.text()

@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "VyvyManga"
-    versionCode = 49
+    versionCode = 50
     contentWarning = ContentWarning.MIXED
 
     source {

@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Team X"
-    versionCode = 38
+    versionCode = 39
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
 
     source {
         lang = "ar"

@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Gallery Epic"
-    versionCode = 2
+    versionCode = 3
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
 
     listOf("en", "zh").forEach {
         source {

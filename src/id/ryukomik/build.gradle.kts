@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Ryukomik"
-    versionCode = 4
+    versionCode = 5
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
 
     source {
         baseUrl = "https://ryukomik.com"

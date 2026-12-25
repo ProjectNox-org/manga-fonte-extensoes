@@ -161,23 +161,19 @@ abstract class Multporn : KeiSource() {
             .distinct().joinToString()
         author = artist
 
-        genre = listOf("Tags", "Section", "Characters")
-            .flatMap { infoMap.getValue(it) }.distinct().joinToString()
+        genres = listOf("Tags", "Section", "Characters")
+            .flatMap { infoMap.getValue(it) }.distinct()
 
         status = infoMap["Section"]?.firstOrNull { it == "Ongoings" }?.let { SManga.Status.ONGOING } ?: SManga.Status.COMPLETED
 
         val pageCount = document.select(".jb-image img").size
 
-        description = infoMap
-            .filter { it.key in arrayOf("Section", "Characters") }
-            .filter { it.value.isNotEmpty() }
-            .map { "${it.key}:\n${it.value.joinToString()}" }
-            .let {
-                it + listOf(
-                    "Pages:\n$pageCount",
-                )
-            }
-            .joinToString("\n\n")
+        description = null
+        extraInfo = listOf(
+            SManga.ExtraInfo("Section", infoMap.getValue("Section")),
+            SManga.ExtraInfo("Characters", infoMap.getValue("Characters")),
+            SManga.ExtraInfo("Pages", pageCount.toString()),
+        )
     }
 
     override suspend fun getMangaUpdate(
@@ -196,7 +192,7 @@ abstract class Multporn : KeiSource() {
             SChapter.create().apply {
                 url = manga.url
                 name = "Chapter"
-                chapterNumber = 1f
+                number = 1.0
             },
         )
 

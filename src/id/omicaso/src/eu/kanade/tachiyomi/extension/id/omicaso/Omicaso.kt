@@ -78,20 +78,15 @@ abstract class Omicaso : KeiSource() {
         thumbnailUrl = document.selectFirst(".detail-poster img")?.attr("abs:src")
         author = document.statValue("Author")
         artist = document.statValue("Artist")
-        genre = (document.select(".detail-rating-line a").map { it.text() } + listOfNotNull(document.statValue("Type")))
-            .joinToString()
+        genres = (document.select(".detail-rating-line a").map { it.text() } + listOfNotNull(document.statValue("Type")))
         status = when (document.statValue("Status")?.lowercase()) {
             "ongoing" -> SManga.Status.ONGOING
             "completed" -> SManga.Status.COMPLETED
             "hiatus" -> SManga.Status.ON_HIATUS
             else -> SManga.Status.UNKNOWN
         }
-        description = buildString {
-            document.selectFirst(".synopsis-box p")?.text()?.let { append(it) }
-            document.selectFirst(".detail-alt-title")?.ownText()?.takeIf { it.isNotEmpty() }?.let {
-                append("\n\nAlternative Name: ", it)
-            }
-        }.trim()
+        description = document.selectFirst(".synopsis-box p")?.text()
+        altTitles = listOfNotNull(document.selectFirst(".detail-alt-title")?.ownText())
     }
 
     private fun Document.statValue(label: String) = selectFirst(".detail-stat-grid div:has(> span:containsOwn($label)) > strong")?.textOrNull()

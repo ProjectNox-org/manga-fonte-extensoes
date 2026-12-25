@@ -29,7 +29,6 @@ import kotlin.time.Instant
 
 @Source
 abstract class HentaiDaTia : KeiSource() {
-
     private val host get() = baseUrl.toHttpUrl().host
 
     // The five popular posts of the home page are the site's only popular list
@@ -106,13 +105,15 @@ abstract class HentaiDaTia : KeiSource() {
         title = selectFirst("h1.post-titulo")!!.text()
         thumbnailUrl = selectFirst(".post-capa img")?.originalImageUrl()
         author = postItem("Autor").joinToString().ifEmpty { null }
-        genre = (postItem("Categorias") + postItem("Tags")).joinToString().ifEmpty { null }
+        genres = (postItem("Categorias") + postItem("Tags"))
         description = MarkdownDescription.Builder()
             .description(selectFirst(".post-texto > p"))
-            .field("Título original", selectFirst("ul.post-itens > li:has(strong:contains(Título Original))")?.ownText())
-            .field("Paródia", postItem("Paródia"))
-            .field("Tradutor", postItem("Tradutor"))
             .build()
+        altTitles = listOfNotNull(selectFirst("ul.post-itens > li:has(strong:contains(Título Original))")?.ownText())
+        extraInfo = listOf(
+            SManga.ExtraInfo("Paródia", postItem("Paródia")),
+            SManga.ExtraInfo("Tradutor", postItem("Tradutor")),
+        )
         status = SManga.Status.COMPLETED
         updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
     }

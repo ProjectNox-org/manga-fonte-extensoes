@@ -87,23 +87,20 @@ abstract class BocchiManga : KeiSource() {
         thumbnailUrl = info.attrOrNull("data-image")?.fullSizeImage()
         author = postBody.selectFirst(".infonya.author > span, .infoTambahan > .authorKomik").infoText()
         artist = postBody.selectFirst(".infonya.artist > span, .infoTambahan > .artist").infoText()
-        genre = (listOfNotNull(info.attrOrNull("data-type")) + select(".genreManga a[rel=tag]").map { it.text() })
+        genres = (listOfNotNull(info.attrOrNull("data-type")) + select(".genreManga a[rel=tag]").map { it.text() })
             .distinct()
-            .joinToString()
         status = when (info.attr("data-status")) {
             "Ongoing" -> SManga.Status.ONGOING
             "Completed" -> SManga.Status.COMPLETED
             else -> SManga.Status.UNKNOWN
         }
+        rating = SManga.Rating.of(info.attrOrNull("data-skor")?.toDoubleOrNull(), max = 10)
+        altTitles = (postBody.selectFirst(".judulAlt")?.ownTextOrNull() ?: postBody.selectFirst("#alternateTitle")?.textOrNull())
+            ?.split(ALT_TITLE_SEPARATOR)
+            .orEmpty()
+        extraInfo = listOf(SManga.ExtraInfo("Serialization", postBody.selectFirst(".infonya.serial > span, .infoTambahan > .serial").infoText()))
         description = MarkdownDescription.Builder()
-            .rating(info.attrOrNull("data-skor")?.toDoubleOrNull())
             .description(postBody.selectFirst(".descManga")?.ownTextOrNull() ?: postBody.selectFirst("#sinop")?.textOrNull())
-            .field("Serialization", postBody.selectFirst(".infonya.serial > span, .infoTambahan > .serial").infoText())
-            .altTitles(
-                (postBody.selectFirst(".judulAlt")?.ownTextOrNull() ?: postBody.selectFirst("#alternateTitle")?.textOrNull())
-                    ?.split(ALT_TITLE_SEPARATOR)
-                    .orEmpty(),
-            )
             .build()
     }
 

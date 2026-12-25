@@ -105,9 +105,9 @@ abstract class ZipComic : KeiSource() {
         url = mangaUrl
         title = info.selectFirst("h1")!!.text()
         thumbnailUrl = selectFirst(".block-content .col-md-3 > img")?.absUrl("src")
-        author = info.links("Author:")
-        artist = info.links("Artis:")
-        genre = info.links("Genre:")
+        author = info.links("Author:").joinToString().ifEmpty { null }
+        artist = info.links("Artis:").joinToString().ifEmpty { null }
+        genres = info.links("Genre:")
         status = when (info.field("Status:")?.text()?.lowercase()) {
             "ongoing" -> SManga.Status.ONGOING
             "completed" -> SManga.Status.COMPLETED
@@ -115,17 +115,17 @@ abstract class ZipComic : KeiSource() {
         }
         description = MarkdownDescription.Builder()
             .description(info.selectFirst("> div.push-10-t:not(:has(strong))"))
-            .altTitles(listOfNotNull(info.field("Other names:")?.textOrNull()))
             .build()
+        altTitles = listOfNotNull(info.field("Other names:")?.textOrNull())
     }
 
     // The value next to a label such as "Status:"
     private fun Element.field(label: String): Element? = selectFirst("strong:containsOwn($label) + *")
 
-    private fun Element.links(label: String): String? = selectFirst("strong:containsOwn($label)")?.parent()
+    private fun Element.links(label: String): List<String> = selectFirst("strong:containsOwn($label)")?.parent()
         ?.select("a")
-        ?.joinToString { it.text() }
-        ?.ifEmpty { null }
+        ?.map { it.text() }
+        .orEmpty()
 
     // The table lists the oldest issue first
     private fun Document.toSChapters(): List<SChapter> = select(".block-content table tr:has(td > a)").map { row ->
