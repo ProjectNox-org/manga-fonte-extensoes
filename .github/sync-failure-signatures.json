@@ -82,7 +82,7 @@
   "last_signature": "32e483864c74329bee8506612bcbb8c752039f592bb331d09736b4d1bd18c36a",
   "local_head": "a5f6e373aace935cbf0e646de28a914ca009e38c",
   "recorded_at": "2026-12-25T23:45:47.108068+00:00",
-  "skip_count": 0,
+  "skip_count": 1,
   "state": "BLOCKED_STRUCTURAL",
   "upstream_head": "450dc063e36ed3cca93ed97d18fbd4a9a4c2f062"
 }
