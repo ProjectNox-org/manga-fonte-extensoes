@@ -1658,10 +1658,9 @@ def merge_infra_file(base: str, path: str, upstream_ref: str) -> bool:
 
 
 CORE_UPSTREAM_PREFIXES = (
-    "core/src/main/kotlin/keiyoushi/source/",
-    "core/src/main/kotlin/keiyoushi/network/",
-    "core/src/test/kotlin/keiyoushi/source/",
-    "core/src/test/kotlin/keiyoushi/network/",
+    "core/src/main/kotlin/keiyoushi/",
+    "core/src/test/kotlin/keiyoushi/",
+    "core/src/test/resources/",
 )
 # Specific upstream utility files coupled to core/src/main/kotlin/keiyoushi/source/model/
 CORE_UPSTREAM_EXACT = {
@@ -1672,6 +1671,7 @@ CORE_UPSTREAM_EXACT = {
 NOX_OWNED_CORE_FILES = {
     "core/src/main/kotlin/keiyoushi/source/MirrorPreferences.kt",
     "core/src/main/kotlin/keiyoushi/network/OkHttp.kt",
+    "core/src/main/kotlin/keiyoushi/network/NoxAwaitCompat.kt",
     "core/src/main/kotlin/keiyoushi/source/model/SManga.kt",
     "core/src/main/kotlin/keiyoushi/source/model/SChapter.kt",
     "core/src/test/kotlin/keiyoushi/source/MirrorPreferencesTest.kt",

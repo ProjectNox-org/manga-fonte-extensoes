@@ -668,7 +668,11 @@ class PreservedInfraTest(GitFixture):
     def test_follows_upstream_tracks_core_source_tests_except_nox_owned(self):
         self.assertTrue(sync_upstream._follows_upstream("core/src/test/kotlin/keiyoushi/source/model/LibConversionsTest.kt"))
         self.assertTrue(sync_upstream._follows_upstream("core/src/test/kotlin/keiyoushi/network/BrowserHeadersTest.kt"))
+        self.assertTrue(sync_upstream._follows_upstream("core/src/main/kotlin/keiyoushi/utils/Language.kt"))
+        self.assertTrue(sync_upstream._follows_upstream("core/src/test/kotlin/keiyoushi/utils/LanguageTest.kt"))
+        self.assertTrue(sync_upstream._follows_upstream("core/src/main/kotlin/keiyoushi/utils/Markdown.kt"))
         self.assertTrue(sync_upstream._follows_upstream("core/src/test/kotlin/keiyoushi/utils/MarkdownTest.kt"))
+        self.assertFalse(sync_upstream._follows_upstream("core/src/main/kotlin/keiyoushi/network/NoxAwaitCompat.kt"))
         self.assertFalse(sync_upstream._follows_upstream("core/src/test/kotlin/keiyoushi/source/MirrorPreferencesTest.kt"))
         self.assertFalse(sync_upstream._follows_upstream("core/src/test/kotlin/keiyoushi/utils/MihonCatalogParserTest.kt"))
 
