@@ -113,6 +113,10 @@ abstract class Manhuarm : BaseManhuarm() {
         return ManhuarmListingParser.parseListingPage(document, baseUrl, isSearch = true)
     }
 
+    override fun getMangaUrl(manga: SManga): String = ManhuarmListingParser.resolveSiteUrl(manga.url, baseUrl)
+
+    override fun getChapterUrl(chapter: SChapter): String = ManhuarmListingParser.resolveSiteUrl(chapter.url, baseUrl)
+
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         if (url.host != baseUrl.toHttpUrl().host) return null
         val path = ManhuarmListingParser.extractMangaPath(url) ?: return null
@@ -169,6 +173,22 @@ internal object ManhuarmListingParser {
         val slug = segments[1].trim()
         if (prefix !in SUPPORTED_PATH_PREFIXES || slug.isEmpty()) return null
         return "/$prefix/$slug/"
+    }
+
+    fun resolveSiteUrl(rawUrl: String, baseUrl: String): String {
+        val trimmed = rawUrl.trim()
+        val base = baseUrl.trimEnd('/')
+        val parsed = trimmed.runCatching { toHttpUrl() }.getOrNull()
+        if (parsed != null) {
+            val baseHost = baseUrl.runCatching { toHttpUrl().host }.getOrNull()
+            if (parsed.host == baseHost || extractMangaPath(parsed) != null) {
+                val path = parsed.encodedPath
+                val query = parsed.encodedQuery?.let { "?$it" }.orEmpty()
+                if (path.isNotBlank()) return "$base$path$query"
+            }
+            return trimmed
+        }
+        return "$base/${trimmed.trimStart('/')}"
     }
 
     fun resolveImageUrl(element: Element?, baseUrl: String): String? {
@@ -254,7 +274,7 @@ internal object ManhuarmListingParser {
     private fun toRelativePath(absoluteUrl: String, baseUrl: String): String? {
         val parsed = absoluteUrl.runCatching { toHttpUrl() }.getOrNull() ?: return null
         val base = baseUrl.runCatching { toHttpUrl() }.getOrNull() ?: return null
-        if (parsed.host != base.host) return absoluteUrl
+        if (parsed.host != base.host) return extractMangaPath(parsed)
         val path = parsed.encodedPath
         return if (path.isNotBlank()) path else null
     }

@@ -366,9 +366,62 @@ class ManhuarmTest {
 
     @Test
     fun `extractMangaPath supports both manga and adult routes`() {
-        assertEquals("/manga/nightwatcher/", ManhuarmListingParser.extractMangaPath("https://manhuarmtl.com/manga/nightwatcher/".toHttpUrl()))
-        assertEquals("/adult/moral-panic/", ManhuarmListingParser.extractMangaPath("https://manhuarmtl.com/adult/moral-panic/".toHttpUrl()))
-        assertNull(ManhuarmListingParser.extractMangaPath("https://manhuarmtl.com/other/foo/".toHttpUrl()))
+        assertEquals("/manga/nightwatcher/", ManhuarmListingParser.extractMangaPath("https://manhuarm.com/manga/nightwatcher/".toHttpUrl()))
+        assertEquals("/adult/moral-panic/", ManhuarmListingParser.extractMangaPath("https://manhuarm.com/adult/moral-panic/".toHttpUrl()))
+        assertNull(ManhuarmListingParser.extractMangaPath("https://manhuarm.com/other/foo/".toHttpUrl()))
+    }
+
+    @Test
+    fun `archive parser strips foreign mirror host and avoids concatenated urls`() {
+        val html = """
+            <html><head><title>Manga - ManhuaRMTL</title></head><body>
+                <div class="mrm-arch mrm-arch--all">
+                    <ul class="mrm-arch__grid">
+                        <li class="mrm-ac">
+                            <a class="mrm-ac__cover" href="https://manhuarm.com/manga/tales-of-the-demon/">
+                                <img class="mrm-ac__img" alt="Tales of the Demon" src="https://manhuarm.com/wp-content/uploads/totd.webp">
+                            </a>
+                            <div class="mrm-ac__body">
+                                <h3 class="mrm-ac__title"><a href="https://manhuarm.com/manga/tales-of-the-demon/">Tales of the Demon</a></h3>
+                            </div>
+                        </li>
+                        <li class="mrm-ac">
+                            <a class="mrm-ac__cover" href="https://example.com/not-a-manga/">
+                                <img class="mrm-ac__img" alt="External" src="https://example.com/x.webp">
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+            </body></html>
+        """.trimIndent()
+        val page = ManhuarmListingParser.parseListingPage(
+            Jsoup.parse(html, "https://manhuarm.com/manga/?sort=latest&_m=1"),
+            "https://manhuarmtl.com",
+            isSearch = false,
+        )
+        assertEquals(1, page.mangas.size)
+        assertEquals("/manga/tales-of-the-demon/", page.mangas[0].url)
+        assertEquals("Tales of the Demon", page.mangas[0].title)
+    }
+
+    @Test
+    fun `resolveSiteUrl normalizes relative and stale absolute manga or chapter urls`() {
+        assertEquals(
+            "https://manhuarm.com/manga/tales-of-the-demon/",
+            ManhuarmListingParser.resolveSiteUrl("/manga/tales-of-the-demon/", "https://manhuarm.com"),
+        )
+        assertEquals(
+            "https://manhuarm.com/manga/tales-of-the-demon/",
+            ManhuarmListingParser.resolveSiteUrl("https://manhuarm.com/manga/tales-of-the-demon/", "https://manhuarm.com"),
+        )
+        assertEquals(
+            "https://manhuarm.com/manga/tales-of-the-demon/chapter-1/",
+            ManhuarmListingParser.resolveSiteUrl("https://manhuarmtl.com/manga/tales-of-the-demon/chapter-1/", "https://manhuarm.com"),
+        )
+        assertEquals(
+            "https://manhuarmtl.com/manga/tales-of-the-demon/",
+            ManhuarmListingParser.resolveSiteUrl("https://manhuarm.com/manga/tales-of-the-demon/", "https://manhuarmtl.com"),
+        )
     }
 
     @Test

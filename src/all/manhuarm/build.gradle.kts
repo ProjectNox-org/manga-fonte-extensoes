@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Manhuarm"
-    versionCode = 3
+    versionCode = 4
     contentWarning = ContentWarning.MIXED
     libVersion = "1.6"
     theme = "manhuarm"
@@ -14,7 +14,7 @@ keiyoushi {
     listOf("ar", "en", "es", "fr", "id", "it", "pt-BR").forEach {
         source {
             lang = it
-            baseUrl = "https://manhuarmtl.com"
+            baseUrl = "https://manhuarm.com"
         }
     }
 }
