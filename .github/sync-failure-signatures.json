@@ -1,0 +1,14 @@
+{
+  "cause": "Build infrastructure validation failed (core): \ne: file:///home/runner/work/manga-fonte-extensoes/manga-fonte-extensoes/core/src/test/kotlin/keiyoushi/source/model/LibConversionsTest.kt:136:53 No parameter with name 'chapterNumber' found.\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':core:compileDebugUnitTestKotlin' (registered by plugin 'com.android.internal.library').\n> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.btapi.BuildToolsApiCompilationWork\n   > Compilation error. See log for more details\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights from a Build Scan (powered by Develocity).\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1m 23s\n",
+  "code_sha": "7668a01562e643000325cd35a80fccb55e9df3b3",
+  "error_signature": "df1aae8f7bc2ced069d2de3c4dccf770fd248aec0a8f744766fff5f043bbfdba",
+  "failed_units": [
+    "core"
+  ],
+  "last_signature": "4659761ae66bb4b8b44212419ba96813c06f3583aae0a00af985a21afbd2ab05",
+  "local_head": "7668a01562e643000325cd35a80fccb55e9df3b3",
+  "recorded_at": "2026-12-25T10:09:59.938922+00:00",
+  "skip_count": 0,
+  "state": "BLOCKED_STRUCTURAL",
+  "upstream_head": "9b6656fc832ff2738ec18cce26275ce8c54eafa3"
+}
