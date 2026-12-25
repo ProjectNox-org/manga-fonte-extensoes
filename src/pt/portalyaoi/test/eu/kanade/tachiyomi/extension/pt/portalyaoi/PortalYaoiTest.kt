@@ -382,4 +382,135 @@ class PortalYaoiTest {
         assertTrue(PortalYaoi.isCloudflareWafBlock(doc))
         assertTrue(!PortalYaoi.isCloudflareChallenge(doc))
     }
+
+    @Test
+    fun test19_parsePyhArchiveCardsAndPagination() {
+        val html = """
+            <html><body>
+                <div class="pyh-grid-6">
+                    <article class="pyh-card">
+                        <a href="https://portalyaoi.com/manga/mix-up/" class="pyh-card-cover">
+                            <span class="pyh-genre-overlay">BL</span>
+                            <img src="https://portalyaoi.com/wp-content/uploads/2025/07/transferir-1-1.jpg" alt="MIX-UP" loading="lazy" />
+                        </a>
+                        <div class="pyh-card-body">
+                            <h3 class="pyh-card-title">
+                                <a href="https://portalyaoi.com/manga/mix-up/" title="MIX-UP">MIX-UP</a>
+                            </h3>
+                        </div>
+                    </article>
+                    <article class="pyh-card">
+                        <a href="https://portalyaoi.com/manga/swapping/" class="pyh-card-cover">
+                            <img src="https://portalyaoi.com/wp-content/uploads/2026/10/SWAPPING-V-768x1024.jpg" alt="Swapping" />
+                        </a>
+                        <div class="pyh-card-body">
+                            <h3 class="pyh-card-title">
+                                <a href="https://portalyaoi.com/manga/swapping/" title="Swapping">Swapping</a>
+                            </h3>
+                        </div>
+                    </article>
+                </div>
+                <nav class="pyh-pagination" aria-label="Paginação">
+                    <span aria-current="page" class="page-numbers current">1</span>
+                    <a class="next page-numbers" href="https://portalyaoi.com/page/2/?post_type=wp-manga&amp;m_orderby=views">&raquo;</a>
+                </nav>
+            </body></html>
+        """.trimIndent()
+        val doc = Jsoup.parse(html, "https://portalyaoi.com/?post_type=wp-manga&m_orderby=views")
+        val mangas = PortalYaoi.parsePyhArchive(doc, "https://portalyaoi.com")
+
+        assertEquals(2, mangas.size)
+        assertEquals("/manga/mix-up/", mangas[0].url)
+        assertEquals("MIX-UP", mangas[0].title)
+        assertEquals("https://portalyaoi.com/wp-content/uploads/2025/07/transferir-1-1.jpg", mangas[0].thumbnailUrl)
+        assertEquals("/manga/swapping/", mangas[1].url)
+        assertEquals("Swapping", mangas[1].title)
+        assertNotNull(doc.selectFirst(PortalYaoi.NEXT_PAGE_SELECTOR))
+    }
+
+    @Test
+    fun test20_parsePyhDetailsAndChapterSelectors() {
+        val html = """
+            <html><head>
+                <meta property="og:image" content="https://portalyaoi.com/wp-content/uploads/2025/07/transferir-1-1.jpg" />
+            </head><body>
+                <section class="pyh-manga-hero">
+                    <div class="pyh-manga-poster">
+                        <img src="https://portalyaoi.com/wp-content/uploads/2025/07/transferir-1-1.jpg" alt="MIX-UP" />
+                    </div>
+                    <div class="pyh-manga-head-info">
+                        <h1>MIX-UP</h1>
+                        <div class="pyh-manga-badges">
+                            <span class="pyh-meta-chip is-accent"><i class="fas fa-circle-dot"></i> Em Andamento</span>
+                            <span class="pyh-meta-chip"><i class="fas fa-book"></i> 32 caps</span>
+                            <span class="pyh-meta-chip"><i class="fas fa-pen-nib"></i> GYEUL</span>
+                        </div>
+                    </div>
+                    <div class="pyh-manga-body-info">
+                        <div class="pyh-genre-pills pyh-manga-genres">
+                            <a href="https://portalyaoi.com/genero/bl/" class="pyh-genre-pill">BL</a>
+                            <a href="https://portalyaoi.com/genero/yaoi/" class="pyh-genre-pill">Yaoi</a>
+                        </div>
+                        <p class="pyh-manga-synopsis">Sinopse de teste.</p>
+                    </div>
+                </section>
+                <div class="pyh-chapters-grid" id="pyh-chapters-grid">
+                    <a href="https://portalyaoi.com/manga/mix-up/capitulo-31/" class="pyh-chap-card">
+                        <span class="pyh-chap-card-left">
+                            <span class="pyh-chap-card-title">Capítulo 31</span>
+                            <span class="pyh-chap-new-badge">NOVO</span>
+                        </span>
+                        <span class="pyh-chap-card-date">24/12/2026</span>
+                    </a>
+                </div>
+            </body></html>
+        """.trimIndent()
+        val doc = Jsoup.parse(html, "https://portalyaoi.com/manga/mix-up/")
+        val details = PortalYaoi.parsePyhDetails(doc, "5954", "/manga/mix-up/", "https://portalyaoi.com")
+
+        assertEquals("/manga/mix-up/", details.url)
+        assertEquals("MIX-UP", details.title)
+        assertEquals("GYEUL", details.author)
+        assertEquals(keiyoushi.source.model.SManga.Status.ONGOING, details.status)
+        assertEquals(listOf("BL", "Yaoi"), details.genres)
+        assertEquals("Sinopse de teste.", details.description)
+        assertEquals("https://portalyaoi.com/wp-content/uploads/2025/07/transferir-1-1.jpg", details.thumbnailUrl)
+
+        val chapter = doc.selectFirst(PortalYaoi.CHAPTER_LIST_SELECTOR)
+        assertNotNull(chapter)
+        assertEquals("https://portalyaoi.com/manga/mix-up/capitulo-31/", chapter!!.selectFirst("a")!!.absUrl("href"))
+        assertEquals("Capítulo 31", chapter.selectFirst(PortalYaoi.CHAPTER_NAME_SELECTOR)!!.text())
+        assertEquals("24/12/2026", chapter.selectFirst(PortalYaoi.CHAPTER_DATE_SELECTOR)!!.text())
+    }
+
+    @Test
+    fun test21_decodesPySrcRc4ChapterImages() {
+        val token = "cFzWDue5R8HviKqzRMxJ5BLF+GyF3iV4cFy8bPU6W3+Ljs2iV33byeybvKpcmeoaDb30QQbts7YVphPSbpgiZHcx+zj8jCRzqgmXHOvqNdtdOhXHKdV0kho/7Jx+XBku6yVF"
+        val html = """
+            <html>
+            <head>
+                <script>
+                    var _m2 = "a27e5a19c7bf93f4";
+                    var _m0 = "98262e162f7aa8a2";
+                    var _m3 = "e61f60283f82b49d";
+                    var _m1 = "a5b31d49a4f574ce";
+                    function _getPKey() { return [_m0, _m1, _m2, _m3].join(""); }
+                </script>
+            </head>
+            <body>
+                <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-py-src="$token" id="image-0" class="wp-manga-chapter-img">
+            </body>
+            </html>
+        """.trimIndent()
+        val doc = Jsoup.parse(html, "https://portalyaoi.com/manga/mix-up/capitulo-31/")
+        val key = PortalYaoi.extractPySrcKey(doc)
+        assertEquals("98262e162f7aa8a2a5b31d49a4f574cea27e5a19c7bf93f4e61f60283f82b49d", key)
+        val pages = PortalYaoi.parsePagesFromDocument(doc)
+        assertEquals(1, pages.size)
+        assertEquals(
+            "https://cdn.portalyaoi.com/file/LERBL.COM/WP-manga/data/manga_687e5f4cb1f77/capitulo-31/001.png",
+            pages[0].imageUrl,
+        )
+        assertEquals("", PortalYaoi.decodePySrc(token, ""))
+    }
 }

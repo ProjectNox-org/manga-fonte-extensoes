@@ -19,9 +19,15 @@ import kotlin.time.Duration.Companion.seconds
 abstract class PortalYaoi : MadaraNoAjax() {
     override val chapterDateFormat = DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.forLanguageTag("pt-BR"))
 
+    // Avoid background view-count POSTs and parallel per-genre related-manga bursts.
+    override val sendViewCount get() = false
+    override val supportsRelatedMangas get() = false
+
     override suspend fun getPopularMangaList(page: Int) = archivePage(page, "views", "/?post_type=wp-manga")
 
     override suspend fun getLatestMangaList(page: Int) = archivePage(page, "latest", "/?post_type=wp-manga")
+
+    override fun nextPageSelector(): String = NEXT_PAGE_SELECTOR
 
     override fun OkHttpClient.Builder.configureClient() = rateLimit(1, 2.seconds) {
         !it.encodedPath.startsWith("/wp-content/uploads/")
@@ -54,6 +60,8 @@ abstract class PortalYaoi : MadaraNoAjax() {
 
     override fun parseArchive(document: Document): List<SManga> {
         ensureNotChallenged(document)
+        val pyhMangas = parsePyhArchive(document, baseUrl)
+        if (pyhMangas.isNotEmpty()) return pyhMangas
         val items = document.select("div.manga-item")
         // The site moved to a custom listing grid; the stock Madara card selectors match nothing.
         if (items.isEmpty()) return super.parseArchive(document)
@@ -73,10 +81,18 @@ abstract class PortalYaoi : MadaraNoAjax() {
         }.distinctBy { it.url }
     }
 
-    // The site's theme renamed the chapter row; the rest of Madara's chapter parsing already fits.
-    override fun chapterListSelector(): String = "li.c-manga-chapter"
+    // The site's theme renamed the chapter row; keep legacy selectors as fallback.
+    override fun chapterListSelector(): String = CHAPTER_LIST_SELECTOR
+
+    override val chapterNameSelector: String = CHAPTER_NAME_SELECTOR
+
+    override val chapterDateSelector: String = CHAPTER_DATE_SELECTOR
 
     override fun parseDetails(document: Document, id: String, preserveUrl: String?): SManga {
+        if (document.selectFirst("section.pyh-manga-hero h1") != null) {
+            ensureNotChallenged(document)
+            return parsePyhDetails(document, id, preserveUrl, baseUrl)
+        }
         val heroTitle = document.selectFirst("h1.manga-hero-title") ?: return super.parseDetails(document, id, preserveUrl)
         ensureNotChallenged(document)
         val location = document.location()
@@ -92,13 +108,7 @@ abstract class PortalYaoi : MadaraNoAjax() {
             genres = document.select("a[href*='/genero/']").eachText()
                 .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             val badge = document.selectFirst(".brand-badge.badge-status")?.text().orEmpty()
-            status = when {
-                badge.contains("Lançamento", true) || badge.contains("Lancamento", true) -> SManga.Status.ONGOING
-                badge.contains("Completo", true) -> SManga.Status.COMPLETED
-                badge.contains("Hiato", true) -> SManga.Status.ON_HIATUS
-                badge.contains("Cancelado", true) -> SManga.Status.CANCELLED
-                else -> SManga.Status.UNKNOWN
-            }
+            status = parseStatusBadge(badge)
             thumbnailUrl = document.selectFirst("meta[property=og:image]")?.attr("content")
         }
     }
@@ -109,6 +119,8 @@ abstract class PortalYaoi : MadaraNoAjax() {
         if (pages.isEmpty()) {
             System.err.println(
                 "[PortalYaoi] pages=0 html=${document.html().length} at=${document.location()} " +
+                    "pySrc=${document.selectFirst("img[data-py-src]") != null} " +
+                    "pyKey=${extractPySrcKey(document).isNotEmpty()} " +
                     "streamToken=${document.selectFirst("img[data-stream-token]") != null} " +
                     "key=${extractStreamKey(document).isNotEmpty()}",
             )
@@ -127,6 +139,9 @@ abstract class PortalYaoi : MadaraNoAjax() {
 
     override fun imageFromElement(element: Element): String? {
         val url = when {
+            element.hasAttr("data-py-src") -> {
+                decodePySrc(element.attr("data-py-src"), extractPySrcKey(element.ownerDocument()))
+            }
             element.hasAttr("data-stream-token") -> {
                 decodeStreamToken(element.attr("data-stream-token"), extractStreamKey(element.ownerDocument()))
             }
@@ -160,6 +175,93 @@ abstract class PortalYaoi : MadaraNoAjax() {
     companion object {
         const val DEFAULT_NODE_KEY = "8a4346524681d2d9322f02ebb94cf4bd7f4f57f1811d326936efc760cf140a88"
         const val DEFAULT_VNODE_KEY = "ec348a190c6be32a50747ae7be0dcbdda3da8e0bd3a0b76bf1a4bfa3b0dc3903"
+
+        const val NEXT_PAGE_SELECTOR = "nav.pyh-pagination a.next.page-numbers, a.next.page-numbers, div.nav-previous, a.nextpostslink, #navigation-ajax"
+        const val CHAPTER_LIST_SELECTOR = "a.pyh-chap-card, li.c-manga-chapter"
+        const val CHAPTER_NAME_SELECTOR = ".pyh-chap-card-title"
+        const val CHAPTER_DATE_SELECTOR = ".pyh-chap-card-date, span.chapter-release-date"
+
+        private fun parseStatusBadge(badge: String): SManga.Status = when {
+            badge.contains("Em Andamento", true) ||
+                badge.contains("Lançamento", true) ||
+                badge.contains("Lancamento", true) -> SManga.Status.ONGOING
+            badge.contains("Completo", true) ||
+                badge.contains("Finalizado", true) ||
+                badge.contains("Concluído", true) ||
+                badge.contains("Concluido", true) -> SManga.Status.COMPLETED
+            badge.contains("Hiato", true) -> SManga.Status.ON_HIATUS
+            badge.contains("Cancelado", true) -> SManga.Status.CANCELLED
+            else -> SManga.Status.UNKNOWN
+        }
+
+        fun parsePyhArchive(document: Document, baseUrl: String): List<SManga> {
+            val cards = document.select("article.pyh-card")
+            if (cards.isEmpty()) return emptyList()
+            val cleanBase = baseUrl.trimEnd('/')
+            return cards.mapNotNull { card ->
+                val titleLink = card.selectFirst("h3.pyh-card-title a")
+                val coverLink = card.selectFirst("a.pyh-card-cover")
+                val link = titleLink ?: coverLink ?: return@mapNotNull null
+                val href = link.absUrl("href").ifBlank { link.attr("href") }.trim()
+                if (href.isBlank()) return@mapNotNull null
+                val relativeUrl = when {
+                    href.startsWith(cleanBase) -> href.removePrefix(cleanBase).ifBlank { "/" }
+                    href.startsWith("http://") || href.startsWith("https://") -> {
+                        val afterScheme = href.substringAfter("://")
+                        val slashIdx = afterScheme.indexOf('/')
+                        if (slashIdx >= 0) afterScheme.substring(slashIdx) else href
+                    }
+                    else -> href
+                }
+                val cover = card.selectFirst("a.pyh-card-cover img") ?: card.selectFirst("img")
+                val title = titleLink?.text()?.trim()?.takeIf(String::isNotEmpty)
+                    ?: link.attr("title").trim().takeIf(String::isNotEmpty)
+                    ?: cover?.attr("alt")?.trim()?.takeIf(String::isNotEmpty)
+                    ?: return@mapNotNull null
+                SManga(
+                    url = relativeUrl,
+                    title = title,
+                    thumbnailUrl = cover?.let { img ->
+                        resolveImageUrl(img.attr("data-src"), img.absUrl("data-src"))
+                            ?: resolveImageUrl(img.attr("data-lazy-src"), img.absUrl("data-lazy-src"))
+                            ?: resolveImageUrl(img.attr("src"), img.absUrl("src"))
+                    },
+                )
+            }.distinctBy { it.url }
+        }
+
+        fun parsePyhDetails(document: Document, id: String, preserveUrl: String?, baseUrl: String): SManga {
+            val heroTitle = document.selectFirst("section.pyh-manga-hero h1")?.text()?.trim().orEmpty()
+            val location = document.location()
+            val cleanBase = baseUrl.trimEnd('/')
+            val statusText = document.selectFirst(".pyh-meta-chip.is-accent")?.text().orEmpty()
+                .ifBlank { document.selectFirst(".brand-badge.badge-status")?.text().orEmpty() }
+            val authorText = document.select(".pyh-meta-chip:has(i.fa-pen-nib)").eachText()
+                .map(String::trim).filter(String::isNotEmpty).distinct().joinToString(", ").ifBlank { null }
+                ?: document.select(".manga-hero-author .author-name a").eachText()
+                    .map(String::trim).filter(String::isNotEmpty).distinct().joinToString(", ").ifBlank { null }
+            val poster = document.selectFirst(".pyh-manga-poster img")
+            val thumb = poster?.let { img ->
+                resolveImageUrl(img.attr("data-src"), img.absUrl("data-src"))
+                    ?: resolveImageUrl(img.attr("src"), img.absUrl("src"))
+            } ?: document.selectFirst("meta[property=og:image]")?.attr("content")?.trim()?.ifBlank { null }
+            val mangaUrl = preserveUrl?.takeIf { path -> path.any { !it.isDigit() } }
+                ?: location.substringAfter(cleanBase).trimEnd('/').ifBlank { "/manga/$id" }
+            val genreList = document.select(".pyh-manga-genres a.pyh-genre-pill").eachText()
+                .ifEmpty { document.select("a[href*='/genero/']").eachText() }
+                .map(String::trim).filter(String::isNotEmpty).distinct()
+            return SManga(
+                url = mangaUrl,
+                title = heroTitle,
+                author = authorText,
+                artist = document.select(".brand-badge.badge-artist a").eachText()
+                    .map(String::trim).filter(String::isNotEmpty).distinct().joinToString(", ").ifBlank { null },
+                description = document.selectFirst(".pyh-manga-synopsis")?.text()?.trim()?.ifBlank { null },
+                genres = genreList,
+                status = parseStatusBadge(statusText),
+                thumbnailUrl = thumb,
+            )
+        }
 
         // A Chrome-for-Android UA: identical to the WebView engine's string minus the "; wv" marker and
         // "Version/4.0", which are exactly what the site's firewall turns into the hard block.
@@ -222,6 +324,58 @@ abstract class PortalYaoi : MadaraNoAjax() {
                 }
             }
             return DEFAULT_VNODE_KEY
+        }
+
+        private val PY_SRC_KEY_REGEX = """var\s+_m([0-3])\s*=\s*["']([0-9a-fA-F]+)["']""".toRegex()
+
+        fun extractPySrcKey(document: Document?): String {
+            if (document == null) return ""
+            for (element in document.select("script:containsData(_m0)")) {
+                val map = PY_SRC_KEY_REGEX.findAll(element.data())
+                    .associate { it.groupValues[1] to it.groupValues[2] }
+                val parts = (0..3).map { map[it.toString()] }
+                if (parts.all { it != null }) {
+                    return parts.joinToString("") { it.orEmpty() }
+                }
+            }
+            return ""
+        }
+
+        fun decodePySrc(value: String, key: String): String {
+            if (value.isBlank() || key.isEmpty()) return ""
+            return runCatching {
+                val raw = try {
+                    java.util.Base64.getDecoder().decode(value.trim())
+                } catch (_: Throwable) {
+                    android.util.Base64.decode(value.trim(), android.util.Base64.DEFAULT)
+                }
+                if (raw.size <= 4) return ""
+                val keyBytes = key.toByteArray(Charsets.ISO_8859_1)
+                val fullKey = ByteArray(4 + keyBytes.size)
+                raw.copyInto(fullKey, destinationOffset = 0, startIndex = 0, endIndex = 4)
+                keyBytes.copyInto(fullKey, destinationOffset = 4)
+                val s = IntArray(256) { it }
+                var j = 0
+                for (i in 0 until 256) {
+                    j = (j + s[i] + (fullKey[i % fullKey.size].toInt() and 0xFF)) and 0xFF
+                    val tmp = s[i]
+                    s[i] = s[j]
+                    s[j] = tmp
+                }
+                var i = 0
+                j = 0
+                val out = ByteArray(raw.size - 4)
+                for (idx in out.indices) {
+                    i = (i + 1) and 0xFF
+                    j = (j + s[i]) and 0xFF
+                    val tmp = s[i]
+                    s[i] = s[j]
+                    s[j] = tmp
+                    val k = s[(s[i] + s[j]) and 0xFF]
+                    out[idx] = ((raw[idx + 4].toInt() and 0xFF) xor k).toByte()
+                }
+                String(out, Charsets.UTF_8).trim()
+            }.getOrDefault("")
         }
 
         private val STREAM_KEY_REGEX = """var\s+_t([0-3])\s*=\s*["']([0-9a-fA-F]+)["']""".toRegex()
@@ -308,7 +462,19 @@ abstract class PortalYaoi : MadaraNoAjax() {
         }
 
         fun parsePagesFromDocument(document: Document): List<Page> {
-            // The site replaces chapter images with a 1x1 gif plus `data-stream-token`; the real URL is
+            // Current reader uses a 1x1 gif plus `data-py-src` (RC4 with 4-byte salt + `_m0.._m3` key).
+            val pySrcImgs = document.select(".wp-manga-chapter-img[data-py-src]")
+            if (pySrcImgs.isNotEmpty()) {
+                val key = extractPySrcKey(document)
+                return pySrcImgs.mapIndexedNotNull { index, element ->
+                    val realUrl = decodePySrc(element.attr("data-py-src"), key)
+                    realUrl.takeUnless { it.isBlank() || it.startsWith("data:") }?.let {
+                        Page(index, document.location(), it)
+                    }
+                }
+            }
+
+            // Legacy reader replaces chapter images with a 1x1 gif plus `data-stream-token`; the real URL is
             // base64 → (-23) → XOR with the per-page `_t0.._t3` key that the inline script publishes.
             val streamImgs = document.select(".wp-manga-chapter-img[data-stream-token]")
             if (streamImgs.isNotEmpty()) {
