@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.extension.pt.lycantoons
 
+import keiyoushi.network.Fetch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.Headers
@@ -147,8 +148,10 @@ class LycanToonsTest {
             }
             .build()
 
+        val customUa = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36"
         val req = Request.Builder()
             .url("https://cdn.lycantoons.com/file/lycantoons/covers/cover-1.webp")
+            .header("User-Agent", customUa)
             .header("Origin", "https://lycantoons.com")
             .header("Sec-Fetch-Dest", "image")
             .header("Sec-Fetch-Mode", "no-cors")
@@ -162,7 +165,51 @@ class LycanToonsTest {
         assertEquals("same-site", interceptedSite)
         assertEquals("image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5", interceptedAccept)
         assertEquals("https://lycantoons.com/", interceptedReferer)
-        assertNotNull(interceptedUserAgent)
+        assertEquals(customUa, interceptedUserAgent)
+    }
+
+    @Test
+    fun clientInterceptorDoesNotInjectHardcodedUserAgent() {
+        var interceptedUserAgent: String? = "SENTINEL"
+        val client = OkHttpClient.Builder()
+            .addInterceptor(LycanToonsInterceptor(baseUrl))
+            .addInterceptor { chain ->
+                val intercepted = chain.request()
+                interceptedUserAgent = intercepted.header("User-Agent")
+                okhttp3.Response.Builder()
+                    .request(intercepted)
+                    .protocol(okhttp3.Protocol.HTTP_2)
+                    .code(200)
+                    .message("OK")
+                    .body(ByteArray(0).toResponseBody(null))
+                    .build()
+            }
+            .build()
+
+        val req = Request.Builder()
+            .url("https://lycantoons.com/api/series")
+            .build()
+
+        client.newCall(req).execute().close()
+        assertNull("Interceptor must not inject a hardcoded desktop User-Agent", interceptedUserAgent)
+    }
+
+    @Test
+    fun buildLycanImageRequestAttachesImageFetchTag() {
+        val req = buildLycanImageRequest(
+            imageUrl = "https://cdn.lycantoons.com/file/lycantoons/sample.webp",
+            baseUrl = baseUrl,
+        )
+        assertEquals(Fetch.Kind.IMAGE, req.tag(Fetch.Kind::class.java))
+    }
+
+    @Test
+    fun webFetchDocumentJsAvoidsDuplicateFetchAndGuardsCfChallenges() {
+        assertTrue(!WEB_FETCH_DOCUMENT_JS.contains("fetch("))
+        assertTrue(WEB_FETCH_DOCUMENT_JS.contains("Just a moment"))
+        assertTrue(WEB_FETCH_DOCUMENT_JS.contains("Um momento"))
+        assertTrue(WEB_FETCH_DOCUMENT_JS.contains("challenge-running"))
+        assertTrue(WEB_FETCH_DOCUMENT_JS.contains("querySelector('pre')"))
     }
 
     @Test
@@ -480,6 +527,60 @@ class LycanToonsTest {
             .build()
 
         client.newCall(req).execute()
+    }
+
+    @Test
+    fun antiAbuseBlockTripsCircuitBreakerForTenMinutes() {
+        val blockHtml = """
+            <!doctype html><html lang=pt-BR><meta charset=utf-8><title>Bloqueado — LycanToons</title>
+            <main><h1>Acesso bloqueado temporariamente</h1>
+            <small>LycanToons · proteção anti-abuso</small></main>
+        """.trimIndent()
+
+        val client = OkHttpClient.Builder()
+            .addInterceptor(LycanToonsInterceptor(baseUrl))
+            .addInterceptor { chain ->
+                okhttp3.Response.Builder()
+                    .request(chain.request())
+                    .protocol(okhttp3.Protocol.HTTP_2)
+                    .code(403)
+                    .message("Forbidden")
+                    .body(blockHtml.toResponseBody(null))
+                    .build()
+            }
+            .build()
+
+        try {
+            client.newCall(Request.Builder().url("https://lycantoons.com/series?page=1").build()).execute()
+            org.junit.Assert.fail("Expected LycanAntiAbuseException")
+        } catch (_: LycanAntiAbuseException) {
+            // Expected
+        }
+
+        val remaining = LycanCircuitBreaker.remainingSeconds
+        assertTrue("Expected ~10m cooldown (got ${remaining}s)", remaining in 550L..605L)
+    }
+
+    @Test
+    fun plainCloudflareChallengeDoesNotTripCircuitBreaker() {
+        val cfHtml = "<html><head><title>Just a moment...</title></head><body>challenges.cloudflare.com</body></html>"
+        val client = OkHttpClient.Builder()
+            .addInterceptor(LycanToonsInterceptor(baseUrl))
+            .addInterceptor { chain ->
+                okhttp3.Response.Builder()
+                    .request(chain.request())
+                    .protocol(okhttp3.Protocol.HTTP_2)
+                    .code(403)
+                    .message("Forbidden")
+                    .body(cfHtml.toResponseBody(null))
+                    .build()
+            }
+            .build()
+
+        client.newCall(Request.Builder().url("https://lycantoons.com/series?page=1").build()).execute().use { resp ->
+            assertEquals(403, resp.code)
+        }
+        assertTrue("Cloudflare challenge must not trip local circuit breaker", !LycanCircuitBreaker.isBlocked)
     }
 
     @Test

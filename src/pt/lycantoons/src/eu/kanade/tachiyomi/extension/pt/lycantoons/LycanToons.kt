@@ -4,6 +4,8 @@ import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
+import keiyoushi.network.Fetch
+import keiyoushi.network.fetch
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
 import keiyoushi.source.model.MangasPage
@@ -36,7 +38,6 @@ import kotlin.time.Duration.Companion.seconds
 abstract class LycanToons : KeiSource() {
 
     override fun OkHttpClient.Builder.configureClient() = apply {
-        interceptors().removeAll { it.javaClass.simpleName == "CloudflareInterceptor" }
         // OkHttp quietly retries idempotent calls on route failures; that is traffic the limiter cannot see.
         retryOnConnectionFailure(false)
         // Rule 1: API & HTML pages: 1 request every 2 seconds
@@ -56,8 +57,6 @@ abstract class LycanToons : KeiSource() {
 
     override fun Headers.Builder.configureHeaders(): Headers.Builder = this
         .removeAll("Origin")
-        .set("User-Agent", DEFAULT_USER_AGENT)
-        .set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
         .set("Accept-Language", "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7")
         .set("Referer", "$baseUrl/")
 
@@ -121,31 +120,40 @@ abstract class LycanToons : KeiSource() {
         }
 
         var html = ""
+        var lastError: Throwable? = null
         try {
-            val request = GET("$baseUrl/ranking/obras", headers)
-            val response = client.newCall(request).execute()
-            if (response.isSuccessful) {
-                val body = response.body.string()
-                if (isAntiAbuseBlock(body)) {
-                    System.err.println("[LycanToons] getPopularManga: Bloqueio anti-abuso detectado no corpo da resposta 200.")
-                    throw LycanAntiAbuseException()
-                }
-                html = body
-            } else {
-                System.err.println("[LycanToons] getPopularManga (/ranking/obras): HTTP ${response.code}")
-                // 403/429/503 is the site's own anti-abuse answer. Falling back to the WebView or to
-                // another endpoint right after it is what turns a warning into a longer ban.
-                if (response.code == 403 || response.code == 429 || response.code == 503) {
-                    throw LycanAntiAbuseException()
+            val request = GET("$baseUrl/ranking/obras", headers).newBuilder()
+                .fetch(Fetch.DOCUMENT)
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    val body = response.body.string()
+                    if (isAntiAbuseBlock(body)) {
+                        System.err.println("[LycanToons] getPopularManga: Bloqueio anti-abuso detectado no corpo da resposta 200.")
+                        throw LycanAntiAbuseException()
+                    }
+                    html = body
+                } else {
+                    System.err.println("[LycanToons] getPopularManga (/ranking/obras): HTTP ${response.code}")
+                    // 403/429/503 is the site's own anti-abuse answer. Falling back to the WebView or to
+                    // another endpoint right after it is what turns a warning into a longer ban.
+                    if (response.code == 403 || response.code == 429 || response.code == 503) {
+                        throw LycanAntiAbuseException()
+                    }
                 }
             }
         } catch (e: LycanAntiAbuseException) {
             throw e
         } catch (e: Throwable) {
+            lastError = e
             System.err.println("[LycanToons] getPopularManga: Falha na requisição: ${e.javaClass.simpleName} - ${e.message}")
         }
 
-        if (html.isBlank() || html.contains("challenges.cloudflare.com")) {
+        val isCfError = lastError != null && (
+            lastError.javaClass.simpleName.contains("Cloudflare", ignoreCase = true) ||
+                lastError.message?.contains("Cloudflare", ignoreCase = true) == true
+            )
+        if (!isCfError && (html.isBlank() || html.contains("challenges.cloudflare.com"))) {
             if (isAndroidEnv) {
                 try {
                     val webHtml = webFetchHtml("$baseUrl/ranking/obras")
@@ -157,6 +165,7 @@ abstract class LycanToons : KeiSource() {
                 } catch (e: LycanAntiAbuseException) {
                     throw e
                 } catch (e: Throwable) {
+                    lastError = e
                     System.err.println("[LycanToons] getPopularManga (WebView): ${e.javaClass.simpleName} - ${e.message}")
                 }
             }
@@ -177,7 +186,12 @@ abstract class LycanToons : KeiSource() {
             System.err.println("[LycanToons] getPopularManga: Padrão do ranking não encontrado no HTML (${html.length} chars). Alternando para getLatestUpdates.")
         }
 
-        // Fallback to Latest Updates if Ranking page cannot be parsed
+        if (html.isBlank()) {
+            if (lastError != null) throw lastError
+            return@withContext MangasPage(emptyList(), false)
+        }
+
+        // Fallback to Latest Updates if Ranking page HTML cannot be parsed
         return@withContext getLatestMangaList(1)
     }
 
@@ -234,17 +248,23 @@ abstract class LycanToons : KeiSource() {
                     .set("Sec-Fetch-Dest", "empty")
                     .build(),
                 body = jsonPayload.toRequestBody("application/json; charset=utf-8".toMediaType()),
-            )
-            val resp = client.newCall(req).execute()
-            if (resp.isSuccessful) {
-                val body = resp.body.string()
-                if (isAntiAbuseBlock(body)) {
-                    System.err.println("[LycanToons] getSearchMangaList: Bloqueio anti-abuso detectado em /api/series.")
-                    throw LycanAntiAbuseException()
+            ).newBuilder()
+                .fetch(Fetch.XHR.from("$baseUrl/series"))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val body = resp.body.string()
+                    if (isAntiAbuseBlock(body)) {
+                        System.err.println("[LycanToons] getSearchMangaList: Bloqueio anti-abuso detectado em /api/series.")
+                        throw LycanAntiAbuseException()
+                    }
+                    responseBody = body
+                } else {
+                    System.err.println("[LycanToons] getSearchMangaList (/api/series): HTTP ${resp.code}")
+                    if (resp.code == 429 || resp.code == 503) {
+                        throw LycanAntiAbuseException()
+                    }
                 }
-                responseBody = body
-            } else {
-                System.err.println("[LycanToons] getSearchMangaList (/api/series): HTTP ${resp.code}")
             }
         } catch (e: LycanAntiAbuseException) {
             throw e
@@ -271,31 +291,34 @@ abstract class LycanToons : KeiSource() {
         // 3. Fallback to Next.js page HTML parsing (GET /series?page=$page)
         if (responseBody.isNullOrBlank() && search.isEmpty() && genreList == null && selectedType == null && selectedStatus == null) {
             try {
-                val req = GET("$baseUrl/series?page=$page", headers)
-                val resp = client.newCall(req).execute()
-                if (resp.isSuccessful) {
-                    val html = resp.body.string()
-                    if (isAntiAbuseBlock(html)) {
-                        System.err.println("[LycanToons] getSearchMangaList (fallback /series): Bloqueio anti-abuso detectado.")
-                        throw LycanAntiAbuseException()
-                    }
-                    val match = SERIES_REGEX.find(html)
-                    if (match != null) {
-                        val jsonString = match.groupValues[1].replace("\\\"", "\"").replace("\\\\", "\\")
-                        try {
-                            val series = json.decodeFromString<List<SeriesDto>>(jsonString)
-                            val totalPages = TOTAL_PAGES_REGEX.find(html)?.groupValues?.get(1)?.toIntOrNull() ?: 1
-                            val result = MangasPage(series.map { it.toSManga() }, page < totalPages)
-                            searchCache[cacheKey] = SearchCacheEntry(result, System.currentTimeMillis())
-                            return@withContext result
-                        } catch (e: Throwable) {
-                            System.err.println("[LycanToons] getSearchMangaList (fallback /series): Falha ao decodificar JSON: ${e.javaClass.simpleName} - ${e.message}")
+                val req = GET("$baseUrl/series?page=$page", headers).newBuilder()
+                    .fetch(Fetch.DOCUMENT)
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val html = resp.body.string()
+                        if (isAntiAbuseBlock(html)) {
+                            System.err.println("[LycanToons] getSearchMangaList (fallback /series): Bloqueio anti-abuso detectado.")
+                            throw LycanAntiAbuseException()
+                        }
+                        val match = SERIES_REGEX.find(html)
+                        if (match != null) {
+                            val jsonString = match.groupValues[1].replace("\\\"", "\"").replace("\\\\", "\\")
+                            try {
+                                val series = json.decodeFromString<List<SeriesDto>>(jsonString)
+                                val totalPages = TOTAL_PAGES_REGEX.find(html)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+                                val result = MangasPage(series.map { it.toSManga() }, page < totalPages)
+                                searchCache[cacheKey] = SearchCacheEntry(result, System.currentTimeMillis())
+                                return@withContext result
+                            } catch (e: Throwable) {
+                                System.err.println("[LycanToons] getSearchMangaList (fallback /series): Falha ao decodificar JSON: ${e.javaClass.simpleName} - ${e.message}")
+                            }
+                        } else {
+                            System.err.println("[LycanToons] getSearchMangaList (fallback /series): Padrão SERIES_REGEX não encontrado no HTML (${html.length} chars).")
                         }
                     } else {
-                        System.err.println("[LycanToons] getSearchMangaList (fallback /series): Padrão SERIES_REGEX não encontrado no HTML (${html.length} chars).")
+                        System.err.println("[LycanToons] getSearchMangaList (fallback /series): HTTP ${resp.code}")
                     }
-                } else {
-                    System.err.println("[LycanToons] getSearchMangaList (fallback /series): HTTP ${resp.code}")
                 }
             } catch (e: LycanAntiAbuseException) {
                 throw e
@@ -304,9 +327,10 @@ abstract class LycanToons : KeiSource() {
             }
         }
 
-        if (!responseBody.isNullOrBlank()) {
+        val bodyText = responseBody
+        if (!bodyText.isNullOrBlank()) {
             try {
-                val searchResponse = json.decodeFromString<SeriesSearchResponse>(responseBody)
+                val searchResponse = json.decodeFromString<SeriesSearchResponse>(bodyText)
                 val mangas = searchResponse.series.map { it.toSManga() }
                 val hasNext = searchResponse.pagination?.hasNextPage ?: (mangas.size >= PAGE_LIMIT)
                 val result = MangasPage(mangas, hasNext)
@@ -352,26 +376,29 @@ abstract class LycanToons : KeiSource() {
                         .set("Sec-Fetch-Mode", "cors")
                         .set("Sec-Fetch-Dest", "empty")
                         .build(),
-                )
-                val apiResp = client.newCall(apiReq).execute()
-                if (apiResp.isSuccessful) {
-                    val apiBody = apiResp.body.string().trim()
-                    if (apiBody.startsWith("{") && !isAntiAbuseBlock(apiBody)) {
-                        val apiData = json.decodeFromString<ChapterApiResponse>(apiBody)
-                        if (apiData.chapters.isNotEmpty()) {
-                            fetchedChapters = apiData.chapters
-                                .map { it.toSChapter(slug) }
-                                .sortedByDescending { it.chapterNumber }
+                ).newBuilder()
+                    .fetch(Fetch.XHR.from("$baseUrl/series/$slug"))
+                    .build()
+                client.newCall(apiReq).execute().use { apiResp ->
+                    if (apiResp.isSuccessful) {
+                        val apiBody = apiResp.body.string().trim()
+                        if (apiBody.startsWith("{") && !isAntiAbuseBlock(apiBody)) {
+                            val apiData = json.decodeFromString<ChapterApiResponse>(apiBody)
+                            if (apiData.chapters.isNotEmpty()) {
+                                fetchedChapters = apiData.chapters
+                                    .map { it.toSChapter(slug) }
+                                    .sortedByDescending { it.chapterNumber }
 
-                            // Remember the numbers we just saw so opening a chapter needs no extra lookup.
-                            chapterIndexCache[slug] = ChapterIndexCacheEntry(
-                                apiData.chapters.mapNotNull { chapter ->
-                                    val id = chapter.id ?: return@mapNotNull null
-                                    val number = runCatching { chapter.numero.jsonPrimitive.content }.getOrNull()
-                                    number?.let { normalizeChapterNumber(it) to id.toString() }
-                                }.toMap(),
-                                System.currentTimeMillis(),
-                            )
+                                // Remember the numbers we just saw so opening a chapter needs no extra lookup.
+                                chapterIndexCache[slug] = ChapterIndexCacheEntry(
+                                    apiData.chapters.mapNotNull { chapter ->
+                                        val id = chapter.id ?: return@mapNotNull null
+                                        val number = runCatching { chapter.numero.jsonPrimitive.content }.getOrNull()
+                                        number?.let { normalizeChapterNumber(it) to id.toString() }
+                                    }.toMap(),
+                                    System.currentTimeMillis(),
+                                )
+                            }
                         }
                     }
                 }
@@ -388,18 +415,21 @@ abstract class LycanToons : KeiSource() {
 
         if (needsHtml) {
             try {
-                val req = GET("$baseUrl/series/$slug", headers)
-                val resp = client.newCall(req).execute()
-                if (resp.isSuccessful) {
-                    val body = resp.body.string()
-                    if (isAntiAbuseBlock(body)) {
-                        throw LycanAntiAbuseException()
-                    }
-                    if (!body.contains("challenges.cloudflare.com") &&
-                        !body.contains("<title>Just a moment...") &&
-                        (body.contains("application/ld+json") || body.contains("lycantoons"))
-                    ) {
-                        html = body
+                val req = GET("$baseUrl/series/$slug", headers).newBuilder()
+                    .fetch(Fetch.DOCUMENT)
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val body = resp.body.string()
+                        if (isAntiAbuseBlock(body)) {
+                            throw LycanAntiAbuseException()
+                        }
+                        if (!body.contains("challenges.cloudflare.com") &&
+                            !body.contains("<title>Just a moment...") &&
+                            (body.contains("application/ld+json") || body.contains("lycantoons"))
+                        ) {
+                            html = body
+                        }
                     }
                 }
             } catch (e: LycanAntiAbuseException) {
@@ -550,24 +580,27 @@ abstract class LycanToons : KeiSource() {
                             .set("Sec-Fetch-Mode", "cors")
                             .set("Sec-Fetch-Dest", "empty")
                             .build(),
-                    )
-                    val apiResp = client.newCall(apiReq).execute()
-                    if (apiResp.isSuccessful) {
-                        val body = apiResp.body.string().trim()
-                        if (body.startsWith("{") && !isAntiAbuseBlock(body)) {
-                            val apiData = json.decodeFromString<ChapterApiResponse>(body)
-                            val targetNum = chapterIdentifier
-                                .removePrefix("capitulo-")
-                                .removePrefix("capitulo_")
-                                .toFloatOrNull()
-                            val found = apiData.chapters.find { c ->
-                                val numStr = runCatching { c.numero.jsonPrimitive.content }.getOrNull()
-                                if (numStr == chapterIdentifier) return@find true
-                                val numFloat = numStr?.toFloatOrNull()
-                                targetNum != null && numFloat != null && targetNum == numFloat
-                            }
-                            if (found?.id != null) {
-                                capituloId = found.id.toString()
+                    ).newBuilder()
+                        .fetch(Fetch.XHR.from("$baseUrl/series/$slug"))
+                        .build()
+                    client.newCall(apiReq).execute().use { apiResp ->
+                        if (apiResp.isSuccessful) {
+                            val body = apiResp.body.string().trim()
+                            if (body.startsWith("{") && !isAntiAbuseBlock(body)) {
+                                val apiData = json.decodeFromString<ChapterApiResponse>(body)
+                                val targetNum = chapterIdentifier
+                                    .removePrefix("capitulo-")
+                                    .removePrefix("capitulo_")
+                                    .toFloatOrNull()
+                                val found = apiData.chapters.find { c ->
+                                    val numStr = runCatching { c.numero.jsonPrimitive.content }.getOrNull()
+                                    if (numStr == chapterIdentifier) return@find true
+                                    val numFloat = numStr?.toFloatOrNull()
+                                    targetNum != null && numFloat != null && targetNum == numFloat
+                                }
+                                if (found?.id != null) {
+                                    capituloId = found.id.toString()
+                                }
                             }
                         }
                     }
@@ -582,14 +615,17 @@ abstract class LycanToons : KeiSource() {
             val chapterPageUrl = "$baseUrl${chapter.url}"
             var html = ""
             try {
-                val req = GET(chapterPageUrl, headers)
-                val resp = client.newCall(req).execute()
-                if (resp.isSuccessful) {
-                    val body = resp.body.string()
-                    if (isAntiAbuseBlock(body)) {
-                        throw LycanAntiAbuseException()
+                val req = GET(chapterPageUrl, headers).newBuilder()
+                    .fetch(Fetch.DOCUMENT)
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val body = resp.body.string()
+                        if (isAntiAbuseBlock(body)) {
+                            throw LycanAntiAbuseException()
+                        }
+                        html = body
                     }
-                    html = body
                 }
             } catch (e: LycanAntiAbuseException) {
                 throw e
@@ -631,14 +667,17 @@ abstract class LycanToons : KeiSource() {
                         .set("Sec-Fetch-Mode", "cors")
                         .set("Sec-Fetch-Dest", "empty")
                         .build(),
-                )
-                val response = client.newCall(req).execute()
-                if (response.isSuccessful) {
-                    val body = response.body.string()
-                    if (isAntiAbuseBlock(body)) {
-                        throw LycanAntiAbuseException()
+                ).newBuilder()
+                    .fetch(Fetch.XHR.from("$baseUrl${chapter.url}"))
+                    .build()
+                client.newCall(req).execute().use { response ->
+                    if (response.isSuccessful) {
+                        val body = response.body.string()
+                        if (isAntiAbuseBlock(body)) {
+                            throw LycanAntiAbuseException()
+                        }
+                        pages = extractPageUrls(body, baseUrl, json)
                     }
-                    pages = extractPageUrls(body, baseUrl, json)
                 }
             } catch (e: LycanAntiAbuseException) {
                 throw e
@@ -649,7 +688,7 @@ abstract class LycanToons : KeiSource() {
             // 4. Fallback via WebView on Android
             if (pages.isEmpty() && isAndroidEnv) {
                 try {
-                    val webBody = webFetch(apiUrl)
+                    val webBody = webFetch(apiUrl, referer = "$baseUrl${chapter.url}")
                     if (isAntiAbuseBlock(webBody)) {
                         throw LycanAntiAbuseException()
                     }
@@ -673,34 +712,13 @@ abstract class LycanToons : KeiSource() {
         throw Exception("Nenhuma página encontrada!")
     }
 
-    private suspend fun webFetch(url: String): String {
+    private suspend fun webFetch(url: String, referer: String? = "$baseUrl/"): String {
         if (!isAndroidEnv) return ""
         return runWebView(timeout = 30.seconds) {
-            // Same identity as the OkHttp client: one app showing two user agents is what bot checks flag.
-            userAgent = headers["User-Agent"] ?: DEFAULT_USER_AGENT
+            // Keep WebView and OkHttp on the same identity so cf_clearance remains valid.
+            headers["User-Agent"]?.takeIf { it.isNotBlank() }?.let { userAgent = it }
             poll(1.seconds) {
-                evaluateJs(
-                    """
-                    (function() {
-                        if (document.title.indexOf('Just a moment') !== -1) return;
-                        if (document.title.indexOf('Bloqueado') !== -1 || (document.body && document.body.innerText.indexOf('Acesso bloqueado temporariamente') !== -1)) {
-                            window.__blocked = true;
-                            return;
-                        }
-                        if (window.__fetching) return;
-                        window.__fetching = true;
-                        fetch('$url')
-                            .then(function(res) { return res.text(); })
-                            .then(function(text) {
-                                window.__fetchResult = text;
-                            })
-                            .catch(function(err) {
-                                window.__fetching = false;
-                            });
-                    })()
-                    """.trimIndent(),
-                )
-                evaluateJs("window.__blocked ? 'BLOCKED' : (window.__fetchResult || null)") { value ->
+                evaluateJs(WEB_FETCH_DOCUMENT_JS) { value ->
                     val result = value.parseAs<String?>()
                     if (result == "BLOCKED") {
                         resolve("BLOCKED")
@@ -709,8 +727,9 @@ abstract class LycanToons : KeiSource() {
                     }
                 }
             }
-            // Load the API URL itself: one request, where the homepage pulled in the whole app shell.
-            loadUrl(url)
+            // Load the target URL directly once (Chromium wraps JSON responses in <pre>), avoiding a duplicate fetch().
+            val requestHeaders = if (!referer.isNullOrBlank()) mapOf("Referer" to referer) else emptyMap()
+            loadUrl(url, requestHeaders)
         }.also {
             LycanTrafficLog.record("wv", 200, url.removePrefix(baseUrl).substringBefore("?").ifEmpty { "/" })
             if (it == "BLOCKED" || isAntiAbuseBlock(it)) {
@@ -723,14 +742,16 @@ abstract class LycanToons : KeiSource() {
     private suspend fun webFetchPost(url: String, jsonBody: String): String {
         if (!isAndroidEnv) return ""
         return runWebView(timeout = 30.seconds) {
-            // Same identity as the OkHttp client: one app showing two user agents is what bot checks flag.
-            userAgent = headers["User-Agent"] ?: DEFAULT_USER_AGENT
+            // Keep WebView and OkHttp on the same identity so cf_clearance remains valid.
+            headers["User-Agent"]?.takeIf { it.isNotBlank() }?.let { userAgent = it }
             val escapedJson = jsonBody.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")
             poll(1.seconds) {
                 evaluateJs(
                     """
                     (function() {
-                        if (document.title.indexOf('Just a moment') !== -1) return;
+                        if (!location.href || location.href.indexOf('http') !== 0) return;
+                        if (document.title.indexOf('Just a moment') !== -1 || document.title.indexOf('Um momento') !== -1) return;
+                        if (document.getElementById('challenge-running')) return;
                         if (document.title.indexOf('Bloqueado') !== -1 || (document.body && document.body.innerText.indexOf('Acesso bloqueado temporariamente') !== -1)) {
                             window.__blocked = true;
                             return;
@@ -778,13 +799,15 @@ abstract class LycanToons : KeiSource() {
     private suspend fun webFetchHtml(url: String): String {
         if (!isAndroidEnv) return ""
         return runWebView(timeout = 30.seconds) {
-            // Same identity as the OkHttp client: one app showing two user agents is what bot checks flag.
-            userAgent = headers["User-Agent"] ?: DEFAULT_USER_AGENT
+            // Keep WebView and OkHttp on the same identity so cf_clearance remains valid.
+            headers["User-Agent"]?.takeIf { it.isNotBlank() }?.let { userAgent = it }
             poll(1.seconds) {
                 evaluateJs(
                     """
                     (function() {
-                        if (document.title.indexOf('Just a moment') !== -1) return null;
+                        if (!location.href || location.href.indexOf('http') !== 0) return null;
+                        if (document.title.indexOf('Just a moment') !== -1 || document.title.indexOf('Um momento') !== -1) return null;
+                        if (document.getElementById('challenge-running')) return null;
                         if (document.title.indexOf('Bloqueado') !== -1 || (document.body && document.body.innerText.indexOf('Acesso bloqueado temporariamente') !== -1)) {
                             return 'BLOCKED';
                         }
@@ -818,8 +841,7 @@ abstract class LycanToons : KeiSource() {
         ensureNotBlocked()
         val imageUrl = page.imageUrl
             ?: throw Exception("URL da página não informada")
-        // The only place we can pace reader images: they never pass through the source client.
-        LycanImagePacer.awaitSlot()
+        // CDN pacing is enforced non-blockingly by OkHttp rateLimit on client; never sleep here.
         return buildLycanImageRequest(imageUrl, baseUrl, headers)
     }
 
@@ -868,7 +890,25 @@ internal fun extractChapterId(chapterUrl: String): String {
     return ""
 }
 
-private const val DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+internal val WEB_FETCH_DOCUMENT_JS = """
+    (function() {
+        if (!location.href || location.href.indexOf('http') !== 0) return null;
+        if (document.title.indexOf('Just a moment') !== -1 || document.title.indexOf('Um momento') !== -1) return null;
+        if (document.getElementById('challenge-running')) return null;
+        if (document.title.indexOf('Bloqueado') !== -1 || (document.body && document.body.innerText.indexOf('Acesso bloqueado temporariamente') !== -1)) {
+            return 'BLOCKED';
+        }
+        if (document.readyState !== 'complete') return null;
+        var pre = document.querySelector('pre');
+        if (pre && pre.textContent && pre.textContent.trim().length > 0) {
+            return pre.textContent;
+        }
+        var text = (document.body && document.body.innerText) ? document.body.innerText.trim() : '';
+        return text.length > 0 ? text : null;
+    })()
+""".trimIndent()
+
+private const val ANTI_ABUSE_COOLDOWN_MINUTES = 10L
 private val PRE_REGEX = """<pre[^>]*>(.*?)</pre>""".toRegex(RegexOption.DOT_MATCHES_ALL)
 private val PAGES_ARRAY_REGEX = """\\?"pages\\?"\s*:\s*\[(.*?)\]""".toRegex(RegexOption.DOT_MATCHES_ALL)
 private val IMAGE_URL_REGEX = """"(https?:[^"]+)"""".toRegex()
@@ -945,7 +985,11 @@ fun buildLycanImageRequest(
         .set("Sec-Fetch-Mode", "no-cors")
         .set("Sec-Fetch-Site", "same-site")
 
-    return Request.Builder().url(normalizedUrl).headers(headersBuilder.build()).build()
+    return Request.Builder()
+        .url(normalizedUrl)
+        .headers(headersBuilder.build())
+        .fetch(Fetch.IMAGE.from("$baseUrl/"))
+        .build()
 }
 
 fun isImageResource(request: Request): Boolean {
@@ -1059,11 +1103,6 @@ internal object LycanImagePacer {
         slot - now
     }
 
-    fun awaitSlot() {
-        val wait = reserve()
-        if (wait > 0) Thread.sleep(wait)
-    }
-
     fun reset() {
         synchronized(lock) { nextSlot = 0L }
     }
@@ -1085,10 +1124,6 @@ class LycanToonsInterceptor(private val baseUrl: String) : okhttp3.Interceptor {
         val isImageReq = isCdn || isImageResource(request)
 
         val builder = request.newBuilder()
-
-        if (request.header("User-Agent").isNullOrBlank()) {
-            builder.header("User-Agent", DEFAULT_USER_AGENT)
-        }
 
         if (request.header("Referer").isNullOrBlank()) {
             builder.header("Referer", "$baseUrl/")
@@ -1151,9 +1186,10 @@ class LycanToonsInterceptor(private val baseUrl: String) : okhttp3.Interceptor {
         if (!isImageReq && (response.code == 403 || response.code == 429)) {
             val peekedBody = runCatching { response.peekBody(4096).string() }.getOrNull().orEmpty()
             if (isAntiAbuseBlock(peekedBody)) {
-                LycanCircuitBreaker.trip(30)
+                response.close()
+                LycanCircuitBreaker.trip(ANTI_ABUSE_COOLDOWN_MINUTES)
                 LycanTrafficLog.markBlocked()
-                System.err.println("[LycanToons] HTTP ${response.code} em ${request.url.encodedPath}: Bloqueio anti-abuso detectado pelo site. Circuit breaker ativado por 10 minutos. Tráfego até aqui: ${LycanTrafficLog.summary()}")
+                System.err.println("[LycanToons] HTTP ${response.code} em ${request.url.encodedPath}: Bloqueio anti-abuso detectado pelo site. Circuit breaker ativado por $ANTI_ABUSE_COOLDOWN_MINUTES minutos. Tráfego até aqui: ${LycanTrafficLog.summary()}")
                 throw LycanAntiAbuseException()
             } else {
                 val titleMatch = Regex("<title>([^<]+)</title>", RegexOption.IGNORE_CASE).find(peekedBody)
@@ -1166,9 +1202,9 @@ class LycanToonsInterceptor(private val baseUrl: String) : okhttp3.Interceptor {
             System.err.println("[LycanToons] CDN HTTP 403 Forbidden em ${request.url.encodedPath}")
             val peeked = runCatching { response.peekBody(1024).string() }.getOrNull().orEmpty()
             if (isAntiAbuseBlock(peeked)) {
-                LycanCircuitBreaker.trip(30)
+                LycanCircuitBreaker.trip(ANTI_ABUSE_COOLDOWN_MINUTES)
                 LycanTrafficLog.markBlocked()
-                System.err.println("[LycanToons] CDN HTTP 403 contém bloqueio anti-abuso. Ativando circuit breaker por 10 minutos. Tráfego até aqui: ${LycanTrafficLog.summary()}")
+                System.err.println("[LycanToons] CDN HTTP 403 contém bloqueio anti-abuso. Ativando circuit breaker por $ANTI_ABUSE_COOLDOWN_MINUTES minutos. Tráfego até aqui: ${LycanTrafficLog.summary()}")
             }
         }
 
