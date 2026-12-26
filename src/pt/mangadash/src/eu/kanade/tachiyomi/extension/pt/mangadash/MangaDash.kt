@@ -9,14 +9,14 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.preference.EditTextPreference
 import androidx.preference.PreferenceScreen
-import eu.kanade.tachiyomi.network.GET
-import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
+import keiyoushi.network.fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
+import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
 import keiyoushi.source.model.MangasPage
 import keiyoushi.source.model.Page
@@ -31,6 +31,8 @@ import keiyoushi.utils.getTurnstileToken
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.tryParseDate
 import kotlinx.serialization.json.JsonElement
+import okhttp3.CacheControl
+import okhttp3.Dispatcher
 import okhttp3.FormBody
 import okhttp3.Headers
 import okhttp3.HttpUrl
@@ -39,6 +41,7 @@ import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.asResponseBody
 import okio.Buffer
@@ -147,11 +150,10 @@ abstract class MangaDash :
     }
 
     override fun OkHttpClient.Builder.configureClient() = apply {
+        rateLimit(2)
         addInterceptor(loginInterceptor)
         addInterceptor(pdfInterceptor)
     }
-
-    override fun Headers.Builder.configureHeaders() = add("Accept", "application/json, text/plain, */*")
 
     // ============================== Settings ==============================
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
@@ -189,11 +191,11 @@ abstract class MangaDash :
 
     private fun performLogin(username: String, password: String) {
         val loginUrl = "$baseUrl/auth/login"
-        val baseClient = network.client
+        val loginClient = buildLoginClient(client, loginInterceptor)
 
-        // 1. Get CSRF Token. Using Use block for safety.
-        val getRequest = GET(loginUrl, headers)
-        val document = baseClient.newCall(getRequest).execute().asJsoup()
+        // 1. Get CSRF Token. asJsoup() closes the response safely.
+        val getRequest = buildLoginGetRequest(loginUrl, headers)
+        val document = loginClient.newCall(getRequest).execute().asJsoup()
         val csrfToken = document.selectFirst("meta[name=csrf-token]")?.attr("content")
             ?: document.selectFirst("input[name=csrf_token]")?.attr("value")
 
@@ -208,8 +210,8 @@ abstract class MangaDash :
             .add("password", password)
             .build()
 
-        val postRequest = POST(loginUrl, headers, formBody)
-        baseClient.newCall(postRequest).execute().close()
+        val postRequest = buildLoginPostRequest(loginUrl, headers, formBody)
+        loginClient.newCall(postRequest).execute().close()
     }
 
     // ============================== Popular ==============================
@@ -266,7 +268,9 @@ abstract class MangaDash :
             addQueryParameter("plus18", plus18)
         }.build()
 
-        return client.get(url, Fetch.XHR).parseAs<MangaListDto>().let {
+        val apiHeaders = buildApiHeaders(headersBuilder())
+
+        return client.get(url, apiHeaders, Fetch.XHR).parseAs<MangaListDto>().let {
             MangasPage(
                 it.items.map {
                     it.toSManga(baseUrl)
@@ -351,6 +355,7 @@ abstract class MangaDash :
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
         val document = chapterDocument(chapter)
+        val chapterUrl = document.location().ifBlank { getChapterUrl(chapter) }
         val dataElement = document.selectFirst("script#chapterViewerData")
             ?: throw Exception("Dados do capítulo não encontrados")
 
@@ -374,11 +379,7 @@ abstract class MangaDash :
                 .connectTimeout(1.minutes)
                 .build()
 
-            val pdfHeaders = headersBuilder()
-                .add("Origin", baseUrl)
-                .build()
-
-            val pdfRequest = GET(pdfUrl, pdfHeaders)
+            val pdfRequest = buildPdfRequest(pdfUrl, headersBuilder().build(), chapterUrl)
 
             // Using use { ... } around manual network calls block for reliable memory release
             pdfClient.newCall(pdfRequest).execute().use { pdfResponse ->
@@ -436,3 +437,48 @@ abstract class MangaDash :
         private val dateFormat = DateTimeFormatter.ofPattern("dd/MM/yyyy")
     }
 }
+
+internal const val API_ACCEPT_HEADER = "application/json, text/plain, */*"
+
+internal fun buildApiHeaders(base: Headers.Builder): Headers = base
+    .set("Accept", API_ACCEPT_HEADER)
+    .build()
+
+internal fun buildLoginClient(
+    baseClient: OkHttpClient,
+    loginInterceptor: Interceptor,
+): OkHttpClient = baseClient.newBuilder()
+    .dispatcher(Dispatcher())
+    .apply { interceptors().remove(loginInterceptor) }
+    .build()
+
+internal fun buildLoginGetRequest(
+    loginUrl: String,
+    headers: Headers,
+): Request = Request.Builder()
+    .url(loginUrl)
+    .headers(headers)
+    .cacheControl(CacheControl.FORCE_NETWORK)
+    .fetch(Fetch.DOCUMENT)
+    .build()
+
+internal fun buildLoginPostRequest(
+    loginUrl: String,
+    headers: Headers,
+    formBody: FormBody,
+): Request = Request.Builder()
+    .url(loginUrl)
+    .headers(headers)
+    .post(formBody)
+    .fetch(Fetch.DOCUMENT.from(loginUrl))
+    .build()
+
+internal fun buildPdfRequest(
+    pdfUrl: String,
+    headers: Headers,
+    chapterUrl: String,
+): Request = Request.Builder()
+    .url(pdfUrl)
+    .headers(headers)
+    .fetch(Fetch.DOCUMENT.from(chapterUrl))
+    .build()

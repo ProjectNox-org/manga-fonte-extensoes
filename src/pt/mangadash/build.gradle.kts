@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "MangaDash"
-    versionCode = 6
+    versionCode = 7
     contentWarning = ContentWarning.MIXED
     libVersion = "1.6"
 
@@ -17,4 +17,23 @@ keiyoushi {
     deeplink {
         path("/manga/..*")
     }
+}
+
+android {
+    sourceSets.named("test") {
+        kotlin.directories.add("test")
+    }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+}
+
+dependencies {
+    testImplementation(libs.junit)
+    testImplementation(libs.bundles.common)
+    testImplementation(libs.tachiyomi.lib.v16)
+}
+
+tasks.matching { it.name.startsWith("ksp") && it.name.contains("UnitTest") }.configureEach {
+    enabled = false
 }
