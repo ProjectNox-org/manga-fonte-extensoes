@@ -17,6 +17,7 @@ dependencies {
     testImplementation(libs.kotlin.stdlib)
     testImplementation(libs.okhttp.core)
     testImplementation(libs.kotlin.json)
+    testImplementation(libs.tachiyomi.lib.v16)
 }
 
 // Source metadata is generated for the main source set, not the unit-test sources.
@@ -26,7 +27,7 @@ tasks.matching { it.name.startsWith("ksp") && it.name.endsWith("UnitTestKotlin")
 
 keiyoushi {
     name = "Geass Comics"
-    versionCode = 7
+    versionCode = 8
     contentWarning = ContentWarning.MIXED
     libVersion = "1.6"
 

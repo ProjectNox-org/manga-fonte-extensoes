@@ -61,7 +61,7 @@ class ChapterDto(
     private val releasedAt: String? = null,
 ) {
     fun toSChapter(mangaSlug: String) = SChapter.create().apply {
-        val chapterNumber = number.toString().removeSuffix(".0")
+        val chapterNumber = this@ChapterDto.number.toString().removeSuffix(".0")
         url = "$mangaSlug/$chapterNumber"
         name = title
             ?.takeIf { it.isNotBlank() && !it.equals("Capítulo $chapterNumber", ignoreCase = true) }
