@@ -16,6 +16,7 @@ import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
 @Source
@@ -45,9 +46,7 @@ abstract class HentaiKai : KeiSource() {
         }.trim()
         check(rawTitle.isNotBlank()) { "Empty title for entry: $url" }
         title = rawTitle
-        thumbnailUrl = element.selectFirst("img")?.let {
-            it.attr("data-lazy-src").ifEmpty { it.attr("src") }
-        }?.takeUnless { it.startsWith("data:") }?.ifEmpty { null }
+        thumbnailUrl = element.selectFirst("img")?.let(::extractImageUrl)
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -58,6 +57,7 @@ abstract class HentaiKai : KeiSource() {
             .apply { if (query.isNotBlank()) addQueryParameter("s", query) }
             .build()
         val document = client.get(url, Fetch.DOCUMENT).asJsoup()
+        if (isNoSearchResults(document, query)) return MangasPage(emptyList(), false)
         return MangasPage(document.select("a:has(div.box-info-serie)").map(::listingParse), false)
     }
 
@@ -110,9 +110,7 @@ abstract class HentaiKai : KeiSource() {
             val rawTitle = document.selectFirst("h1")?.text()?.trim().orEmpty()
             check(rawTitle.isNotBlank()) { "Empty title for ${manga.url}" }
             title = rawTitle
-            thumbnailUrl = document.select("li img[data-src]")
-                .firstOrNull()
-                ?.attr("data-src")?.ifEmpty { null }
+            thumbnailUrl = extractThumbnailUrl(document)
             updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
         }
 
@@ -126,10 +124,40 @@ abstract class HentaiKai : KeiSource() {
         return SMangaUpdate(updatedManga, updatedChapters)
     }
 
-    override suspend fun getPageList(chapter: SChapter): List<Page> = client.get("$baseUrl/${chapter.url}", Fetch.DOCUMENT).asJsoup()
-        .select("li img[data-src]")
-        .map { it.attr("data-src").ifEmpty { it.attr("src") } }
-        .filter { it.isNotBlank() && !it.startsWith("data:") }
+    override suspend fun getPageList(chapter: SChapter): List<Page> = parsePageUrls(
+        client.get("$baseUrl/${chapter.url}", Fetch.DOCUMENT).asJsoup(),
+    ).mapIndexed { index, url -> Page(index, imageUrl = url) }
+}
+
+internal fun extractImageUrl(element: Element): String? = element.attr("data-lazy-src")
+    .ifEmpty { element.attr("data-src") }
+    .ifEmpty { element.attr("src") }
+    .trim()
+    .takeIf { it.isNotBlank() && !it.startsWith("data:") }
+
+internal fun isNoSearchResults(document: Document, query: String): Boolean {
+    if (query.isBlank()) return false
+    return document.selectFirst("main h2.text-pag")
+        ?.text()
+        ?.contains("Nenhum resultado", ignoreCase = true) == true
+}
+
+internal fun extractThumbnailUrl(document: Document): String? = document.selectFirst(".box-serie-post img")?.let(::extractImageUrl)
+    ?: parsePageUrls(document).firstOrNull()
+
+internal fun parsePageUrls(document: Document): List<String> {
+    val galleryImages = document.select("li img[data-src]")
+        .mapNotNull(::extractImageUrl)
         .distinct()
-        .mapIndexed { index, url -> Page(index, imageUrl = url) }
+    if (galleryImages.isNotEmpty()) {
+        return galleryImages
+    }
+
+    return document.select(
+        ".area-info-post-single-advertiser .sinopse-info p > a > img, " +
+            ".area-info-post-single-advertiser .sinopse-info p > img",
+    )
+        .filter { img -> img.parents().none { it.tagName() == "noscript" } }
+        .mapNotNull(::extractImageUrl)
+        .distinct()
 }
