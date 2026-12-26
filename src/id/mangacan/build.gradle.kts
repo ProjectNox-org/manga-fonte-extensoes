@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Manga Can"
-    versionCode = 2
+    versionCode = 3
     contentWarning = ContentWarning.MIXED
     theme = "mangathemesia"
 

@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Merlin Shoujo"
-    versionCode = 31
+    versionCode = 32
     contentWarning = ContentWarning.SAFE
 
     source {

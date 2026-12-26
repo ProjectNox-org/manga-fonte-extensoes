@@ -6,15 +6,14 @@ plugins {
 
 keiyoushi {
     name = "Wolf.com"
-    versionCode = 3
+    versionCode = 4
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
 
     source {
         name = "늑대닷컴 - 웹툰"
         lang = "ko"
         baseUrl {
-            custom("https://wfwf541.com")
+            custom("https://wfwf567.com")
         }
     }
 
@@ -22,15 +21,7 @@ keiyoushi {
         name = "늑대닷컴 - 만화책"
         lang = "ko"
         baseUrl {
-            custom("https://wfwf541.com")
-        }
-    }
-
-    source {
-        name = "늑대닷컴 - 포토툰"
-        lang = "ko"
-        baseUrl {
-            custom("https://wfwf541.com")
+            custom("https://wfwf567.com")
         }
     }
 }

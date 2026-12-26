@@ -6,12 +6,17 @@ plugins {
 
 keiyoushi {
     name = "ChaosTrad"
-    versionCode = 2
+    versionCode = 3
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
 
     source {
         lang = "fr"
         baseUrl = "https://chaostrad.fr"
+    }
+
+    deeplink {
+        host("chaostrad.fr")
+        host("www.chaostrad.fr")
+        path("/comics/..*")
     }
 }

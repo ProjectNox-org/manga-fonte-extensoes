@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "ManhwaDesu"
-    versionCode = 17
+    versionCode = 18
     contentWarning = ContentWarning.NSFW
     theme = "mangathemesia"
 

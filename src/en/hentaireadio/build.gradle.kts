@@ -8,7 +8,7 @@ keiyoushi {
     name = "HentaiRead.io"
     versionCode = 3
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
+    theme = "hentaireadio"
 
     source {
         lang = "en"
