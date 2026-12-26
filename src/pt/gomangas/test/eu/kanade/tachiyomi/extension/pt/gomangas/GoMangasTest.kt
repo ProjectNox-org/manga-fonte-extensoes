@@ -280,4 +280,127 @@ class GoMangasTest {
         assertEquals("", genreFilter.selected)
         assertEquals(28, GenreFilter.GENRE_OPTIONS.size)
     }
+
+    @Test
+    fun testParseCompactChapters_FromRscPayload() {
+        val html = """
+            <script>self.__next_f.push([1,"{\"obraSlug\":\"mairimashita-iruma-kun\",\"chapters\":[[\"465\"],[\"459\",\"Capítulo 459\"],[\"444.1\",\"Capítulo 444.1\",\"mairimashita-iruma-kun-capitulo-444-1\"],[\"443.5\",0,\"mairimashita-iruma-kun-capitulo-443-5-2\"],[\"0\",\"Capítulo 0\"],[\"Extra 2\",0,\"mairimashita-iruma-kun-extra-2\"]]}"])</script>
+        """.trimIndent()
+
+        val rsc = extractRscPayload(html, json)
+        val chapters = parseCompactChapters(rsc, json)
+
+        assertEquals(6, chapters.size)
+        assertEquals("/ler/mairimashita-iruma-kun-capitulo-465", chapters[0].url)
+        assertEquals("Cap. 465", chapters[0].name)
+        assertEquals(465f, chapters[0].chapterNumber)
+
+        assertEquals("/ler/mairimashita-iruma-kun-capitulo-459", chapters[1].url)
+        assertEquals("Cap. 459", chapters[1].name)
+
+        assertEquals("/ler/mairimashita-iruma-kun-capitulo-444-1", chapters[2].url)
+        assertEquals("Cap. 444.1", chapters[2].name)
+        assertEquals(444.1f, chapters[2].chapterNumber)
+
+        assertEquals("/ler/mairimashita-iruma-kun-capitulo-443-5-2", chapters[3].url)
+        assertEquals("Cap. 443.5", chapters[3].name)
+        assertEquals(443.5f, chapters[3].chapterNumber)
+
+        assertEquals("/ler/mairimashita-iruma-kun-capitulo-0", chapters[4].url)
+        assertEquals("Cap. 0", chapters[4].name)
+        assertEquals(0f, chapters[4].chapterNumber)
+
+        assertEquals("/ler/mairimashita-iruma-kun-extra-2", chapters[5].url)
+        assertEquals("Extra 2", chapters[5].name)
+        assertEquals(-1f, chapters[5].chapterNumber)
+    }
+
+    @Test
+    fun testParseCompactChapters_DeduplicatesAndHandlesBracketsInTitle() {
+        val html = """
+            <script>self.__next_f.push([1,"{\"obraSlug\":\"obra-x\",\"chapters\":[[\"10\",\"[Especial] Parte 1\"],[\"10\",\"Duplicado\"],[\"9\"]]}"])</script>
+        """.trimIndent()
+
+        val rsc = extractRscPayload(html, json)
+        val chapters = parseCompactChapters(rsc, json)
+
+        assertEquals(2, chapters.size)
+        assertEquals("Cap. 10 - [Especial] Parte 1", chapters[0].name)
+        assertEquals("/ler/obra-x-capitulo-9", chapters[1].url)
+    }
+
+    @Test
+    fun testParseChapterListFromHtml_SkipsCtaWithoutDroppingLatestChapter() {
+        val html = """
+            <html><body>
+                <a class="inline-flex items-center rounded-full bg-vermilion-500" href="/ler/obra-capitulo-1">Iniciar leitura</a>
+                <a class="inline-flex items-center rounded-full border border-ink-600" href="/ler/obra-capitulo-120">Último cap. 120</a>
+                <a class="group flex items-center" href="/ler/obra-capitulo-120"><div class="flex"><span class="tnum">Cap. 120</span></div></a>
+                <a class="group flex items-center" href="/ler/obra-capitulo-119"><div class="flex"><span class="tnum">Cap. 119</span></div></a>
+            </body></html>
+        """.trimIndent()
+
+        val chapters = parseChapterListFromHtml(Jsoup.parse(html))
+        assertEquals(2, chapters.size)
+        assertEquals("/ler/obra-capitulo-120", chapters[0].url)
+        assertEquals("Cap. 120", chapters[0].name)
+        assertEquals("/ler/obra-capitulo-119", chapters[1].url)
+    }
+
+    @Test
+    fun testParsePageList_RscR2DevAndSrcSetNoDuplicates() {
+        val html = """
+            <script>self.__next_f.push([1,"{\"pages\":[{\"imageUrl\":\"https://pub-fd34549394dd487c833b561317c11eed.r2.dev/manga/586959/capitulo-1/page-001-4c8f1edd.webp\",\"srcSet\":\"https://imagens.gomangas.com/m750/x/112902/001.webp 750w, https://imagens.gomangas.com/m1080/x/112902/001.webp 1080w\"},{\"imageUrl\":\"https://pub-fd34549394dd487c833b561317c11eed.r2.dev/manga/586959/capitulo-1/page-002-37b8f9a1.webp\"}]}"])</script>
+        """.trimIndent()
+
+        val pages = parsePageList(html, json)
+        assertEquals(2, pages.size)
+        assertEquals("https://pub-fd34549394dd487c833b561317c11eed.r2.dev/manga/586959/capitulo-1/page-001-4c8f1edd.webp", pages[0].imageUrl)
+        assertEquals("https://pub-fd34549394dd487c833b561317c11eed.r2.dev/manga/586959/capitulo-1/page-002-37b8f9a1.webp", pages[1].imageUrl)
+    }
+
+    @Test
+    fun testExtractFallbackPageUrls_PrefersCanonicalAndHighestRes() {
+        val mixedPayload = """
+            "srcSet":"https://imagens.gomangas.com/m750/x/112902/001.webp 750w, https://imagens.gomangas.com/m1080/x/112902/001.webp 1080w"
+            "imageUrl":"https://pub-fd34549394dd487c833b561317c11eed.r2.dev/manga/586959/capitulo-1/page-001-4c8f1edd.webp"
+            "imageUrl":"https://imagens.gomangas.com/manga/mairimashita-iruma-kun/capitulo-extra-2/page-001.jpg"
+        """.trimIndent()
+        val canonical = extractFallbackPageUrls(mixedPayload)
+        assertEquals(
+            listOf(
+                "https://pub-fd34549394dd487c833b561317c11eed.r2.dev/manga/586959/capitulo-1/page-001-4c8f1edd.webp",
+                "https://imagens.gomangas.com/manga/mairimashita-iruma-kun/capitulo-extra-2/page-001.jpg",
+            ),
+            canonical,
+        )
+
+        val resizedOnly = """
+            "srcSet":"https://imagens.gomangas.com/m750/x/112902/001.webp 750w, https://imagens.gomangas.com/m1080/x/112902/001.webp 1080w, https://imagens.gomangas.com/m750/x/112902/002.webp 750w"
+        """.trimIndent()
+        val resized = extractFallbackPageUrls(resizedOnly)
+        assertEquals(
+            listOf(
+                "https://imagens.gomangas.com/m1080/x/112902/001.webp",
+                "https://imagens.gomangas.com/m750/x/112902/002.webp",
+            ),
+            resized,
+        )
+    }
+
+    @Test
+    fun testBuildGoMangasImageRequest_R2DevAndResizedCdn() {
+        val baseUrl = "https://gomangas.com"
+        val r2Url = "https://pub-fd34549394dd487c833b561317c11eed.r2.dev/manga/586959/capitulo-1/page-001-4c8f1edd.webp"
+        val r2Req = buildGoMangasImageRequest(r2Url, baseUrl)
+        assertNull(r2Req.header("Referer"))
+        assertNull(r2Req.header("Origin"))
+        assertEquals("cross-site", r2Req.header("Sec-Fetch-Site"))
+
+        val resizedUrl = "https://imagens.gomangas.com/m750/x/112902/001.webp"
+        val resizedReq = buildGoMangasImageRequest(resizedUrl, baseUrl)
+        assertEquals("https://gomangas.com/", resizedReq.header("Referer"))
+        assertNull(resizedReq.header("Origin"))
+        assertEquals("same-site", resizedReq.header("Sec-Fetch-Site"))
+    }
 }

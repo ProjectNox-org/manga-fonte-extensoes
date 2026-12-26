@@ -11,7 +11,9 @@ import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
 import keiyoushi.source.model.SMangaUpdate
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -240,7 +242,16 @@ abstract class GoMangas : KeiSource() {
     }
 
     private fun parseChapterList(html: String, doc: Document): List<SChapter> {
-        val jsonMatch = CHAPTERS_JSON_REGEX.find(html)
+        val rscPayload = extractRscPayload(html, json)
+
+        // 1. Primary: Extract compact chapter tuples from Next.js RSC payload
+        val compactChapters = parseCompactChapters(rscPayload.ifEmpty { html }, json)
+        if (compactChapters.isNotEmpty()) {
+            return compactChapters
+        }
+
+        // 2. Secondary: Legacy object array JSON format
+        val jsonMatch = CHAPTERS_JSON_REGEX.find(rscPayload) ?: CHAPTERS_JSON_REGEX.find(html)
         if (jsonMatch != null) {
             try {
                 val unescaped = jsonMatch.groupValues[1]
@@ -257,48 +268,8 @@ abstract class GoMangas : KeiSource() {
             } catch (_: Exception) {}
         }
 
-        // Fallback: Parse from HTML anchor elements
-        val anchors = doc.select("a[href^='/ler/']")
-        val chapters = mutableListOf<SChapter>()
-        val seenUrls = mutableSetOf<String>()
-
-        for (a in anchors) {
-            val href = a.attr("href").trim()
-            if (href.isNotEmpty() && seenUrls.add(href)) {
-                val fullText = a.text().trim()
-                if (fullText.contains("Iniciar leitura") || fullText.contains("Último cap.")) {
-                    continue
-                }
-                val tnumText = a.selectFirst("span.tnum")?.text()?.trim()
-                val titleText = a.selectFirst("span.truncate")?.text()?.trim()
-                val dateText = a.selectFirst("span.text-paper-500, span.shrink-0:not(.tnum)")?.text()?.trim()
-                val slug = href.substringAfter("/ler/").trim()
-                val chapterNum = parseChapterNumberFromText(slug, tnumText ?: fullText)
-                val numStr = if (tnumText != null) {
-                    tnumText.replace(Regex("""^Cap\.?\s*""", RegexOption.IGNORE_CASE), "").trim()
-                } else if (chapterNum >= 0f) {
-                    formatNumberString(chapterNum)
-                } else {
-                    ""
-                }
-                val chapterName = formatChapterName(
-                    numberLabel = numStr,
-                    number = if (chapterNum >= 0f) chapterNum.toDouble() else null,
-                    rawTitle = titleText,
-                )
-                val uploadDate = parsePortugueseDate(dateText)
-                chapters.add(
-                    SChapter.create().apply {
-                        this.url = href
-                        this.name = chapterName
-                        this.chapterNumber = chapterNum
-                        this.dateUpload = uploadDate
-                    },
-                )
-            }
-        }
-
-        return chapters
+        // 3. Fallback: Parse from HTML anchor elements
+        return parseChapterListFromHtml(doc)
     }
 
     // ============================== Pages ================================
@@ -310,33 +281,9 @@ abstract class GoMangas : KeiSource() {
         val response = client.get(fullUrl, headers = headers)
         val html = response.body.string()
 
-        // 1. Primary: Extract from Next.js RSC JSON array
-        val jsonMatch = PAGES_JSON_REGEX.find(html)
-        if (jsonMatch != null) {
-            try {
-                val unescaped = jsonMatch.groupValues[1]
-                    .replace("\\\"", "\"")
-                    .replace("\\\\", "\\")
-                val pagesDto = json.decodeFromString<List<GoMangasPageDto>>(unescaped)
-                val pages = pagesDto
-                    .filter { it.imageUrl.isNotBlank() && !it.imageUrl.contains("/covers/") }
-                    .mapIndexed { index, p -> Page(index, imageUrl = p.imageUrl.trim()) }
-
-                if (pages.isNotEmpty()) {
-                    return pages
-                }
-            } catch (_: Exception) {}
-        }
-
-        // 2. Fallback: Parse URLs via Regex from payload
-        val foundUrls = PAGE_URL_REGEX.findAll(html)
-            .map { it.value.replace("\\\"", "").replace("\\", "").trim() }
-            .filter { it.isNotBlank() && !it.contains("/covers/") }
-            .distinct()
-            .toList()
-
-        if (foundUrls.isNotEmpty()) {
-            return foundUrls.mapIndexed { index, url -> Page(index, imageUrl = url) }
+        val pages = parsePageList(html, json)
+        if (pages.isNotEmpty()) {
+            return pages
         }
 
         throw Exception("Nenhuma página encontrada para este capítulo.")
@@ -347,11 +294,254 @@ abstract class GoMangas : KeiSource() {
     override fun getFilterList(data: JsonElement?): FilterList = GoMangasFilters.get()
 
     companion object {
-        private val CHAPTERS_JSON_REGEX = Regex("""\\?"chapters\\?":\s*(\[\s*\{\\?"id\\?":.+?\}\])""")
-        private val PAGES_JSON_REGEX = Regex("""\\?"pages\\?":\s*(\[\s*\{\\?"imageUrl\\?":.+?\}\])""")
-        private val PAGE_URL_REGEX = Regex("""https://imagens\.gomangas\.com/manga/[^"'\s\\]+\.(?:webp|jpg|png|jpeg)""")
+        internal val CHAPTERS_JSON_REGEX = Regex("""\\?"chapters\\?":\s*(\[\s*\{\\?"id\\?":.+?\}\])""")
+        internal val COMPACT_CHAPTERS_HEADER_REGEX = Regex("""\\?"obraSlug\\?":\s*\\?"([^"\\]+)\\?",\s*\\?"chapters\\?":\s*(?=\[)""")
+        internal val PAGES_HEADER_REGEX = Regex(""""pages"\s*:\s*(?=\[)""")
+        internal val PAGES_JSON_REGEX = Regex("""\\?"pages\\?":\s*(\[\s*\{\\?"imageUrl\\?":.+?\}\])""")
+        internal val CANONICAL_PAGE_URL_REGEX = Regex("""https://(?:pub-[a-z0-9]+\.r2\.dev|imagens\.gomangas\.com)/manga/[^"'\s\\]+\.(?:webp|jpg|png|jpeg|avif)""", RegexOption.IGNORE_CASE)
+        internal val RESIZED_PAGE_URL_REGEX = Regex("""https://imagens\.gomangas\.com/m(\d+)/((?:x|manga)/[^"'\s\\]+\.(?:webp|jpg|png|jpeg|avif))""", RegexOption.IGNORE_CASE)
         private val SCHEMA_BOOK_REGEX = Regex("""(\{"@context":"https?://schema\.org","@type":"Book"[^<>]+\})""")
     }
+}
+
+internal fun extractRscPayload(html: String, json: Json): String {
+    val marker = "self.__next_f.push([1,\""
+    val sb = StringBuilder()
+    var searchFrom = 0
+    while (true) {
+        val start = html.indexOf(marker, searchFrom)
+        if (start == -1) break
+        val quoteStart = start + marker.length - 1
+        var i = quoteStart + 1
+        var escaped = false
+        while (i < html.length) {
+            val ch = html[i]
+            if (escaped) {
+                escaped = false
+            } else if (ch == '\\') {
+                escaped = true
+            } else if (ch == '"') {
+                break
+            }
+            i++
+        }
+        if (i >= html.length) break
+        val jsonLiteral = html.substring(quoteStart, i + 1)
+        try {
+            sb.append(json.decodeFromString<String>(jsonLiteral))
+        } catch (_: Exception) {}
+        searchFrom = i + 1
+    }
+    return sb.toString()
+}
+
+internal fun extractBalancedJsonArray(source: String, startIndex: Int): String? {
+    if (startIndex < 0 || startIndex >= source.length || source[startIndex] != '[') return null
+    var depth = 0
+    var inString = false
+    var escaped = false
+    for (i in startIndex until source.length) {
+        val ch = source[i]
+        if (inString) {
+            if (escaped) {
+                escaped = false
+            } else if (ch == '\\') {
+                escaped = true
+            } else if (ch == '"') {
+                inString = false
+            }
+        } else {
+            when (ch) {
+                '"' -> inString = true
+                '[' -> depth++
+                ']' -> {
+                    depth--
+                    if (depth == 0) {
+                        return source.substring(startIndex, i + 1)
+                    }
+                }
+            }
+        }
+    }
+    return null
+}
+
+internal fun parseCompactChapters(payload: String, json: Json): List<SChapter> {
+    val headerMatch = GoMangas.COMPACT_CHAPTERS_HEADER_REGEX.find(payload) ?: return emptyList()
+    val obraSlug = headerMatch.groupValues[1].trim()
+    if (obraSlug.isEmpty()) return emptyList()
+
+    val rawArray = extractBalancedJsonArray(payload, headerMatch.range.last + 1) ?: return emptyList()
+    val jsonArray = try {
+        json.decodeFromString<JsonArray>(rawArray)
+    } catch (_: Exception) {
+        return emptyList()
+    }
+
+    val chapters = mutableListOf<SChapter>()
+    val seenUrls = mutableSetOf<String>()
+
+    for (entry in jsonArray) {
+        val tuple = entry as? JsonArray ?: continue
+        val label = (tuple.getOrNull(0) as? JsonPrimitive)
+            ?.takeIf { it.isString }
+            ?.content
+            ?.trim()
+            ?.ifEmpty { null }
+            ?: continue
+
+        val rawTitle = (tuple.getOrNull(1) as? JsonPrimitive)
+            ?.takeIf { it.isString }
+            ?.content
+            ?.trim()
+            ?.ifEmpty { null }
+
+        val explicitSlug = (tuple.getOrNull(2) as? JsonPrimitive)
+            ?.takeIf { it.isString }
+            ?.content
+            ?.trim()
+            ?.ifEmpty { null }
+
+        val slug = explicitSlug ?: "$obraSlug-capitulo-$label"
+        val chapterUrl = "/ler/$slug"
+        if (!seenUrls.add(chapterUrl)) continue
+
+        val parsedNumber = label.toDoubleOrNull()
+        val chapterName = if (parsedNumber != null) {
+            formatChapterName(label, parsedNumber, rawTitle)
+        } else {
+            rawTitle ?: label
+        }
+
+        chapters.add(
+            SChapter.create().apply {
+                this.url = chapterUrl
+                this.name = chapterName
+                this.chapterNumber = parsedNumber?.toFloat() ?: -1f
+                this.dateUpload = 0L
+            },
+        )
+    }
+
+    return chapters
+}
+
+internal fun parseChapterListFromHtml(doc: Document): List<SChapter> {
+    val anchors = doc.select("a[href^='/ler/']")
+    val chapters = mutableListOf<SChapter>()
+    val seenUrls = mutableSetOf<String>()
+
+    for (a in anchors) {
+        val href = a.attr("href").trim()
+        if (href.isEmpty()) continue
+        val fullText = a.text().trim()
+        if (a.hasClass("rounded-full") ||
+            fullText.contains("Iniciar leitura", ignoreCase = true) ||
+            fullText.contains("Último cap.", ignoreCase = true)
+        ) {
+            continue
+        }
+        if (!seenUrls.add(href)) continue
+
+        val tnumText = a.selectFirst("span.tnum")?.text()?.trim()
+        val titleText = a.selectFirst("span.truncate")?.text()?.trim()
+        val dateText = a.selectFirst("span.text-paper-500, span.shrink-0:not(.tnum)")?.text()?.trim()
+        val slug = href.substringAfter("/ler/").trim()
+        val chapterNum = parseChapterNumberFromText(slug, tnumText ?: fullText)
+        val numStr = if (tnumText != null) {
+            tnumText.replace(Regex("""^Cap\.?\s*""", RegexOption.IGNORE_CASE), "").trim()
+        } else if (chapterNum >= 0f) {
+            formatNumberString(chapterNum)
+        } else {
+            ""
+        }
+        val chapterName = formatChapterName(
+            numberLabel = numStr,
+            number = if (chapterNum >= 0f) chapterNum.toDouble() else null,
+            rawTitle = titleText,
+        )
+        val uploadDate = parsePortugueseDate(dateText)
+        chapters.add(
+            SChapter.create().apply {
+                this.url = href
+                this.name = chapterName
+                this.chapterNumber = chapterNum
+                this.dateUpload = uploadDate
+            },
+        )
+    }
+
+    return chapters
+}
+
+internal fun parsePageList(html: String, json: Json): List<Page> {
+    val rscPayload = extractRscPayload(html, json)
+
+    // 1. Primary: Extract pages JSON array from decoded Next.js RSC payload
+    if (rscPayload.isNotEmpty()) {
+        val pagesHeader = GoMangas.PAGES_HEADER_REGEX.find(rscPayload)
+        if (pagesHeader != null) {
+            val rawArray = extractBalancedJsonArray(rscPayload, pagesHeader.range.last + 1)
+            if (rawArray != null) {
+                try {
+                    val pagesDto = json.decodeFromString<List<GoMangasPageDto>>(rawArray)
+                    val pages = pagesDto
+                        .filter { it.imageUrl.isNotBlank() && !it.imageUrl.contains("/covers/") && !it.imageUrl.contains("opengraph") }
+                        .mapIndexed { index, p -> Page(index, imageUrl = p.imageUrl.trim()) }
+                    if (pages.isNotEmpty()) {
+                        return pages
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
+    // 2. Secondary: Legacy escaped JSON regex directly on HTML
+    val jsonMatch = GoMangas.PAGES_JSON_REGEX.find(html)
+    if (jsonMatch != null) {
+        try {
+            val unescaped = jsonMatch.groupValues[1]
+                .replace("\\\"", "\"")
+                .replace("\\\\", "\\")
+            val pagesDto = json.decodeFromString<List<GoMangasPageDto>>(unescaped)
+            val pages = pagesDto
+                .filter { it.imageUrl.isNotBlank() && !it.imageUrl.contains("/covers/") && !it.imageUrl.contains("opengraph") }
+                .mapIndexed { index, p -> Page(index, imageUrl = p.imageUrl.trim()) }
+            if (pages.isNotEmpty()) {
+                return pages
+            }
+        } catch (_: Exception) {}
+    }
+
+    // 3. Fallback: Regex URL extraction supporting r2.dev and imagens.gomangas.com (canonical + m\d+)
+    val fallbackUrls = extractFallbackPageUrls(rscPayload.ifEmpty { html })
+        .ifEmpty { extractFallbackPageUrls(html) }
+
+    return fallbackUrls.mapIndexed { index, url -> Page(index, imageUrl = url) }
+}
+
+internal fun extractFallbackPageUrls(payload: String): List<String> {
+    val canonicalUrls = GoMangas.CANONICAL_PAGE_URL_REGEX.findAll(payload)
+        .map { it.value.replace("\\\"", "").replace("\\", "").trim() }
+        .filter { it.isNotBlank() && !it.contains("/covers/") && !it.contains("opengraph") }
+        .distinct()
+        .toList()
+    if (canonicalUrls.isNotEmpty()) {
+        return canonicalUrls
+    }
+
+    val resizedByPath = linkedMapOf<String, Pair<Int, String>>()
+    for (match in GoMangas.RESIZED_PAGE_URL_REGEX.findAll(payload)) {
+        val url = match.value.replace("\\\"", "").replace("\\", "").trim()
+        if (url.isBlank() || url.contains("/covers/") || url.contains("opengraph")) continue
+        val width = match.groupValues[1].toIntOrNull() ?: 0
+        val relativePath = match.groupValues[2]
+        val existing = resizedByPath[relativePath]
+        if (existing == null || width > existing.first) {
+            resizedByPath[relativePath] = width to url
+        }
+    }
+    return resizedByPath.values.map { it.second }
 }
 
 internal fun parseCardElement(element: Element, baseUrl: String): SManga = SManga.create().apply {
