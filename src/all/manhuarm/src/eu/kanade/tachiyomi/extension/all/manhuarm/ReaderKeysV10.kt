@@ -198,11 +198,15 @@ internal class ManhuarmV10Reader(
         return try {
             val page = request.url.pageFragment() ?: throw IOException("Missing page fragment")
             val session = runBlocking { getSession(page.chapter) }
-            val response = chain.proceed(session.imageRequest(request, page.index))
+            val response = chain.proceed(session.imageRequest(request, page.index, baseHeadersProvider()))
             if (response.code != 403) return session.decryptImage(response, page.index)
+            if (isHtmlOrWafChallenge(response)) {
+                response.close()
+                throw HttpException(403)
+            }
             response.close()
             val reopened = runBlocking { getSession(page.chapter, rejected = session) }
-            reopened.decryptImage(chain.proceed(reopened.imageRequest(request, page.index)), page.index)
+            reopened.decryptImage(chain.proceed(reopened.imageRequest(request, page.index, baseHeadersProvider())), page.index)
         } catch (e: Exception) {
             throw e as? IOException ?: IOException(e.message, e)
         }
@@ -219,6 +223,12 @@ internal class ManhuarmV10Reader(
             .fetch(Fetch.DOCUMENT)
             .build()
         val document = callExecutor(client, docRequest).asJsoup()
+        val title = document.title()
+        if (title.contains("Just a moment", ignoreCase = true) ||
+            document.selectFirst("#challenge-form, #cf-challenge-running") != null
+        ) {
+            throw IOException("Cloudflare challenge encountered. Open in WebView to continue.")
+        }
         val plainImages = extractPlainImages(document, chapterUrl)
         val keys = ReaderKeysV10.fromOrNull(document)
         if (keys == null) {
@@ -230,7 +240,6 @@ internal class ManhuarmV10Reader(
                 dialogues = emptyMap(),
                 orderedPageDialogues = emptyList(),
                 plainImages = plainImages,
-                baseHeaders = headers,
             )
         }
         val bootRequest = Request.Builder()
@@ -253,7 +262,6 @@ internal class ManhuarmV10Reader(
             dialogues = dialoguesById,
             orderedPageDialogues = orderedDialogues,
             plainImages = plainImages,
-            baseHeaders = headers,
         )
         if (session.tiles.isNotEmpty()) {
             sessions[chapterUrl] = session
@@ -293,6 +301,25 @@ internal class ManhuarmV10Reader(
             ?: throw IOException("Chapter no longer exposes v10 reader metadata")
     }
 
+    private fun isHtmlOrWafChallenge(response: Response): Boolean {
+        if (response.header("cf-mitigated")?.equals("challenge", ignoreCase = true) == true) {
+            return true
+        }
+        val contentType = response.header("Content-Type") ?: response.body.contentType()?.toString().orEmpty()
+        if (!contentType.contains("text/html", ignoreCase = true)) {
+            return false
+        }
+        val snippet = runCatching { response.peekBody(4096).string() }.getOrDefault("").trim()
+        return snippet.isNotEmpty() && (
+            snippet.startsWith("<") ||
+                snippet.contains("Just a moment", ignoreCase = true) ||
+                snippet.contains("cf-challenge", ignoreCase = true) ||
+                snippet.contains("challenge-form", ignoreCase = true) ||
+                snippet.contains("cloudflare", ignoreCase = true) ||
+                snippet.contains("Attention Required", ignoreCase = true)
+            )
+    }
+
     private class PlainPageImage(
         val domId: String,
         val url: String,
@@ -305,12 +332,11 @@ internal class ManhuarmV10Reader(
         val dialogues: Map<String, List<Dialog>>,
         val orderedPageDialogues: List<List<Dialog>>,
         val plainImages: List<PlainPageImage>,
-        private val baseHeaders: Headers,
     ) {
         private val openedAt = TimeSource.Monotonic.markNow()
         val isExpired: Boolean get() = openedAt.elapsedNow() > SESSION_LIFETIME
 
-        fun imageRequest(request: Request, index: Int): Request {
+        fun imageRequest(request: Request, index: Int, baseHeaders: Headers): Request {
             val activeKeys = keys ?: throw IOException("Missing v10 reader keys")
             val tile = tiles.getOrNull(index)
                 ?: throw IOException("Missing tile metadata for page $index")

@@ -481,6 +481,131 @@ class ManhuarmTest {
     }
 
     @Test
+    fun `v10 reader does not reopen session on HTML WAF 403 and reads live baseHeaders`() = runBlocking {
+        val fakeWebp = ByteArray(128) { i -> (i * 5 + 1).toByte() }.apply {
+            "RIFF".toByteArray().copyInto(this, 0)
+            "WEBP".toByteArray().copyInto(this, 8)
+        }
+        val server = makeSyntheticV10Server(fakeWebp)
+        val htmlGets = AtomicInteger(0)
+        val bootPosts = AtomicInteger(0)
+        val seenUserAgents = Collections.synchronizedList(ArrayList<String?>())
+        var currentUa = "UA-v1"
+        var returnWafHtml403 = false
+
+        val transport = Interceptor { chain ->
+            val req = chain.request()
+            val bodyText = req.body?.let { body -> Buffer().also { body.writeTo(it) }.readUtf8() }
+            when {
+                req.url.encodedPath == "/manga/nightwatcher/chapter-694/" -> {
+                    htmlGets.incrementAndGet()
+                    textResponse(req, 200, server.chapterHtml)
+                }
+                req.url.encodedPath == "/fetch-ocr.php" && bodyText != null && "\"op\":\"boot\"" in bodyText -> {
+                    bootPosts.incrementAndGet()
+                    jsonResponse(req, 200, server.encryptedBootResponse)
+                }
+                req.url.encodedPath == "/fetch-ocr.php" && bodyText != null && "\"op\":\"tile\"" in bodyText -> {
+                    seenUserAgents += req.header("User-Agent")
+                    if (returnWafHtml403) {
+                        textResponse(req, 403, "<html><head><title>Just a moment...</title></head><body><div id='challenge-form'></div></body></html>")
+                    } else {
+                        bytesResponse(req, 200, "application/octet-stream", server.encryptedTileBytes)
+                    }
+                }
+                else -> textResponse(req, 404, "not found")
+            }
+        }
+
+        lateinit var client: OkHttpClient
+        val reader = ManhuarmV10Reader(
+            httpClientProvider = { client },
+            baseHeadersProvider = { Headers.Builder().set("User-Agent", currentUa).build() },
+            callExecutor = { c, r -> c.newCall(r).execute().also { if (!it.isSuccessful) { val code = it.code; it.close(); throw IOException("HTTP error $code") } } },
+        )
+        client = OkHttpClient.Builder()
+            .addInterceptor(reader::intercept)
+            .addInterceptor(transport)
+            .build()
+
+        val pages = reader.getPageListOrNull(
+            "https://manhuarmtl.com/manga/nightwatcher/chapter-694/",
+            Language("en"),
+        )!!
+        val imgUrl = pages[0].imageUrl!!
+
+        // Change UA after session open — tile request must use the new live header, not frozen snapshot
+        currentUa = "UA-v2"
+        client.newCall(Request.Builder().url(imgUrl).fetch(Fetch.IMAGE).build()).execute().use {
+            assertEquals(200, it.code)
+        }
+        assertEquals(listOf("UA-v2"), seenUserAgents)
+
+        // Cloudflare/WAF HTML 403 must NOT reopen session (no second GET HTML or POST boot)
+        returnWafHtml403 = true
+        var threw403 = false
+        try {
+            client.newCall(Request.Builder().url(imgUrl).fetch(Fetch.IMAGE).build()).execute().close()
+        } catch (e: IOException) {
+            threw403 = e.message?.contains("403") == true
+        }
+        assertTrue(threw403)
+        assertEquals(1, htmlGets.get())
+        assertEquals(1, bootPosts.get())
+    }
+
+    @Test
+    fun `v10 reader throws IOException on Cloudflare challenge document`() = runBlocking {
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            textResponse(chain.request(), 200, "<html><head><title>Just a moment...</title></head><body><div id='challenge-form'></div></body></html>")
+        }.build()
+        val reader = ManhuarmV10Reader(
+            httpClientProvider = { client },
+            baseHeadersProvider = { Headers.headersOf() },
+            callExecutor = { c, r -> c.newCall(r).execute() },
+        )
+        var threwCf = false
+        try {
+            reader.getPageListOrNull("https://manhuarmtl.com/manga/test/chapter-1/", Language("en"))
+        } catch (e: IOException) {
+            threwCf = e.message?.contains("Cloudflare", ignoreCase = true) == true
+        }
+        assertTrue(threwCf)
+    }
+
+    @Test
+    fun `alt used header interceptor strips scheme to bare host`() {
+        val seen = ArrayList<String?>()
+        val client = OkHttpClient.Builder()
+            .addInterceptor(AltUsedHeaderInterceptor)
+            .addInterceptor { chain ->
+                seen += chain.request().header("Alt-Used")
+                textResponse(chain.request(), 200, "ok")
+            }
+            .build()
+
+        client.newCall(
+            Request.Builder()
+                .url("https://www.bing.com/ttranslatev3")
+                .header("Alt-Used", "https://www.bing.com")
+                .build(),
+        ).execute().close()
+        client.newCall(
+            Request.Builder()
+                .url("https://translate.googleapis.com/translate_a/single")
+                .header("Alt-Used", "translate.google.com")
+                .build(),
+        ).execute().close()
+        client.newCall(
+            Request.Builder()
+                .url("https://manhuarm.com/manga/")
+                .build(),
+        ).execute().close()
+
+        assertEquals(listOf("www.bing.com", "translate.google.com", null), seen)
+    }
+
+    @Test
     fun `pure plain-page chapter without v10 template returns direct CDN urls`() = runBlocking {
         val html = """
             <html><body>

@@ -22,7 +22,10 @@ import keiyoushi.utils.getPreferencesLazy
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Response
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import java.io.IOException
@@ -77,9 +80,7 @@ abstract class Manhuarm : BaseManhuarm() {
     }
 
     override fun Headers.Builder.configureHeaders(): Headers.Builder = apply {
-        localPrefs.getString(CUSTOM_UA_PREF, "")?.trim()?.takeIf(String::isNotEmpty)?.let {
-            set("User-Agent", it)
-        }
+        // Do not apply customUserAgentPref: overriding User-Agent breaks Cloudflare cf_clearance from WebView.
         // Browsers omit Origin on same-origin GETs; BrowserHeadersInterceptor adds it on POST XHRs.
         removeAll("Origin")
     }
@@ -89,6 +90,7 @@ abstract class Manhuarm : BaseManhuarm() {
         .addInterceptor(TranslationInterceptor({ localSettings }, { localTranslator }))
         .addInterceptor(ComposedImageInterceptor { localSettings })
         .addInterceptor(v10Reader::intercept)
+        .addInterceptor(AltUsedHeaderInterceptor)
         .rateLimit(3, 2.seconds) { it.host == BingTranslator.HOST || it.host == GoogleTranslator.HOST }
         .rateLimit(2)
 
@@ -126,7 +128,7 @@ abstract class Manhuarm : BaseManhuarm() {
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = v10Reader.getPageListOrNull(getChapterUrl(chapter), localSettings)
-        ?: super.getPageList(chapter)
+        ?: throw IOException("Unable to load chapter pages from Manhuarm (unsupported reader layout or missing metadata)")
 
     companion object {
         private const val FONT_SIZE_PREF = "fontSizePref"
@@ -138,6 +140,20 @@ abstract class Manhuarm : BaseManhuarm() {
         private const val TRANSLATOR_PROVIDER_PREF = "translatorProviderPref"
         private const val CUSTOM_UA_PREF = "customUserAgentPref"
         private const val DEFAULT_FONT_SIZE = "28"
+    }
+}
+
+internal object AltUsedHeaderInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val altUsed = request.header("Alt-Used") ?: return chain.proceed(request)
+        if (!altUsed.contains("://")) return chain.proceed(request)
+        val normalized = altUsed.toHttpUrlOrNull()?.host ?: return chain.proceed(request)
+        return chain.proceed(
+            request.newBuilder()
+                .header("Alt-Used", normalized)
+                .build(),
+        )
     }
 }
 
