@@ -12,6 +12,7 @@ import keiyoushi.network.Fetch
 import keiyoushi.network.fetch
 import keiyoushi.network.head
 import keiyoushi.network.post
+import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
 import keiyoushi.source.model.MangasPage
 import keiyoushi.source.model.Page
@@ -23,9 +24,12 @@ import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonRequestBody
 import keiyoushi.utils.toJsonString
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
 import okhttp3.FormBody
 import okhttp3.HttpUrl
@@ -35,6 +39,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 @Source
 abstract class OniSaga :
@@ -50,7 +56,17 @@ abstract class OniSaga :
         classLoader = this::class.java.classLoader!!,
     )
 
-    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = addInterceptor(::interceptPages)
+    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = apply {
+        addInterceptor(::interceptPages)
+        applyOniSagaRateLimit(baseHttpUrl.host)
+    }
+
+    private val ageConfirmationGate by lazy {
+        AgeConfirmationGate(
+            hasCookie = { client.cookieJar.loadForRequest(baseHttpUrl).any { it.name == AGE_COOKIE } },
+            postConfirm = { postAgeConfirmation() },
+        )
+    }
 
     // Sources of other languages may have stated the age already, so the listings leave adult titles out themselves
     private val defaultRatings get() = if (showAdult) null else NON_ADULT_RATINGS
@@ -91,7 +107,11 @@ abstract class OniSaga :
 
     private suspend fun browse(page: Int, input: BrowseInput): MangasPage {
         val listing = input.toJsonString()
-        if (page > 1) input.cursor = cursors[listing]!!
+        if (page > 1) {
+            input.cursor = cursors[listing] ?: return MangasPage(emptyList(), false)
+        } else {
+            cursors.remove(listing)
+        }
         val result = rpc<BrowseInput, BrowseDto>("catalog/browse", input)
         result.nextCursor?.let { cursors.put(listing, it) }
         return MangasPage(result.items.map { it.toSManga(baseHttpUrl) }, result.nextCursor != null)
@@ -175,7 +195,7 @@ abstract class OniSaga :
         if (!request.url.encodedPath.startsWith("/api/media/")) return chain.proceed(request)
 
         // Without a new url the expired one goes out, so the app sees a Cloudflare challenge on it
-        val url = if (request.url.isExpired) signedPage(chain, request.url) ?: request.url else request.url
+        val url = if (isSignedUrlExpired(request.url)) signedPage(chain, request.url) ?: request.url else request.url
         val page = request.newBuilder().url(url).build()
         val response = chain.proceed(page)
         if (response.code != 404) return response
@@ -184,18 +204,15 @@ abstract class OniSaga :
         return chain.proceed(page)
     }
 
-    // Page urls are signed for up to half an hour ("e"), while the app keeps a chapter's page list for longer
-    private val HttpUrl.isExpired get() = queryParameter("e")!!.toLong() <= Clock.System.now().epochSeconds
-
     // The last chapter with expired urls: its new ones by page id
     private var signedPages = emptyMap<String, HttpUrl>()
 
     @Synchronized
     private fun signedPage(chain: Interceptor.Chain, expired: HttpUrl): HttpUrl? {
-        val assetId = expired.pathSegments.last()
-        signedPages[assetId]?.takeUnless { it.isExpired }?.let { return it }
+        val assetId = expired.pathSegments.lastOrNull() ?: return null
+        signedPages[assetId]?.takeUnless { isSignedUrlExpired(it) }?.let { return it }
 
-        val releaseId = expired.queryParameter("r")!!
+        val releaseId = extractReleaseId(expired) ?: return null
         val request = Request.Builder()
             .url("$baseUrl/api/rpc/reader/bootstrap")
             .headers(headers)
@@ -204,7 +221,9 @@ abstract class OniSaga :
             .build()
         signedPages = chain.proceed(request).use { response ->
             if (!response.isSuccessful) return null
-            response.parseAs<RpcBody<BootstrapDto>>().json.pages.associate { it.assetId to baseHttpUrl.resolve(it.url)!! }
+            response.parseAs<RpcBody<BootstrapDto>>().json.pages
+                .mapNotNull { page -> baseHttpUrl.resolve(page.url)?.let { page.assetId to it } }
+                .toMap()
         }
         return signedPages[assetId]
     }
@@ -228,7 +247,8 @@ abstract class OniSaga :
         val response = client.newBuilder().followRedirects(false).build()
             .head(getMangaUrl(manga), ensureSuccess = false)
         val location = response.use { it.header("Location") ?: throw HttpException(it.code) }
-        return baseHttpUrl.resolve(location)!!.pathSegments[1]
+        return baseHttpUrl.resolve(location)?.pathSegments?.getOrNull(1)?.takeIf { it.isNotEmpty() }
+            ?: throw Exception("Invalid redirect location: $location")
     }
 
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
@@ -250,14 +270,17 @@ abstract class OniSaga :
 
     // The statement the site asks guests for before showing titles rated for adults; it keeps it in a cookie for 180 days
     private suspend fun confirmAge() {
-        if (client.cookieJar.loadForRequest(baseHttpUrl).any { it.name == AGE_COOKIE }) return
+        ageConfirmationGate.ensureConfirmed()
+    }
+
+    private suspend fun postAgeConfirmation(): Boolean {
         val form = FormBody.Builder()
             .add("action", "confirm")
             .add("next", "/")
             .build()
-        client.newBuilder().followRedirects(false).build()
+        return client.newBuilder().followRedirects(false).build()
             .post("$baseUrl/api/age-confirmation", Fetch.DOCUMENT, form, ensureSuccess = false)
-            .close()
+            .use { it.isSuccessful || it.isRedirect }
     }
 
     companion object {
@@ -265,5 +288,72 @@ abstract class OniSaga :
         private const val AGE_COOKIE = "__Host-onisaga.age_confirmed"
         private const val SHOW_ADULT_PREF = "show_adult"
         private val NON_ADULT_RATINGS = listOf("safe", "suggestive")
+    }
+}
+
+internal const val AGE_CONFIRM_COOLDOWN_MS = 60_000L
+
+internal fun isSignedUrlExpired(
+    url: HttpUrl,
+    nowEpochSeconds: Long = Clock.System.now().epochSeconds,
+): Boolean {
+    val expires = url.queryParameter("e")?.toLongOrNull() ?: return false
+    return expires <= nowEpochSeconds
+}
+
+internal fun extractReleaseId(url: HttpUrl): String? = url.queryParameter("r")?.takeIf { it.isNotBlank() }
+
+internal fun shouldRateLimitApi(url: HttpUrl, host: String): Boolean = url.host == host && !url.encodedPath.startsWith("/api/media/")
+
+internal fun shouldRateLimitMedia(url: HttpUrl, host: String): Boolean = url.host == host && url.encodedPath.startsWith("/api/media/")
+
+internal fun OkHttpClient.Builder.applyOniSagaRateLimit(host: String): OkHttpClient.Builder = apply {
+    rateLimit(permits = 2, period = 1.seconds, interval = 500.milliseconds) { url ->
+        shouldRateLimitApi(url, host)
+    }
+    rateLimit(permits = 6, period = 1.seconds) { url ->
+        shouldRateLimitMedia(url, host)
+    }
+}
+
+internal class AgeConfirmationGate(
+    private val hasCookie: () -> Boolean,
+    private val postConfirm: suspend () -> Boolean,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val failureCooldownMs: Long = AGE_CONFIRM_COOLDOWN_MS,
+) {
+    private val mutex = Mutex()
+
+    @Volatile
+    private var backoffUntilMs: Long = 0L
+
+    suspend fun ensureConfirmed() {
+        if (hasCookie()) {
+            backoffUntilMs = 0L
+            return
+        }
+        if (clock() < backoffUntilMs) return
+
+        mutex.withLock {
+            if (hasCookie()) {
+                backoffUntilMs = 0L
+                return
+            }
+            if (clock() < backoffUntilMs) return
+
+            val ok = try {
+                postConfirm()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                backoffUntilMs = clock() + failureCooldownMs
+                throw e
+            }
+            if (ok && hasCookie()) {
+                backoffUntilMs = 0L
+            } else {
+                backoffUntilMs = clock() + failureCooldownMs
+            }
+        }
     }
 }
