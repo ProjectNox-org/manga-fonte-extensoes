@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "177Manhua"
-    versionCode = 3
+    versionCode = 4
     contentWarning = ContentWarning.NSFW
 
     source {

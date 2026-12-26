@@ -6,12 +6,12 @@ plugins {
 
 keiyoushi {
     name = "Slow Manga"
-    versionCode = 3
+    versionCode = 4
     contentWarning = ContentWarning.MIXED
     theme = "mangathemesia"
 
     source {
         lang = "th"
-        baseUrl = "https://www.slow-manga.net"
+        baseUrl = "https://www.slowmanga.net"
     }
 }

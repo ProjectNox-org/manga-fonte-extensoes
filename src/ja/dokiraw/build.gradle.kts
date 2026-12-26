@@ -6,14 +6,13 @@ plugins {
 
 keiyoushi {
     name = "Dokiraw"
-    versionCode = 21
+    versionCode = 22
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
 
     source {
         lang = "ja"
         baseUrl {
-            custom("https://dokiraw.quest")
+            custom("https://dokiraw.site")
         }
     }
 
