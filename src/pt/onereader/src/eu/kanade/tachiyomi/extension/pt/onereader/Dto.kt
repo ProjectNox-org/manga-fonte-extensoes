@@ -208,7 +208,7 @@ internal class ChapterDto(
     val postedAt: String? = null,
 ) {
     fun toSChapter(mangaKey: String): SChapter = SChapter.create().apply {
-        val numberString = number.toString().removeSuffix(".0")
+        val numberString = this@ChapterDto.number.toString().removeSuffix(".0")
         url = "$mangaKey/$numberString"
         memo = buildJsonObject {
             put("id", mangaKey)
