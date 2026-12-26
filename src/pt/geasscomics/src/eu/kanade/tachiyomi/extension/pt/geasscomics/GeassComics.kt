@@ -21,6 +21,7 @@ import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Request
 
 @Source
 abstract class GeassComics :
@@ -131,6 +132,13 @@ abstract class GeassComics :
                 Page(index, imageUrl = url)
             }
         }
+
+    override fun getImageRequest(page: Page): Request {
+        val request = super.getImageRequest(page)
+        return request.newBuilder()
+            .headers(buildGeassImageHeaders(request.headers, baseUrl))
+            .build()
+    }
 
     override fun getMangaUrl(manga: SManga): String = "$baseUrl/work/${manga.url}"
 

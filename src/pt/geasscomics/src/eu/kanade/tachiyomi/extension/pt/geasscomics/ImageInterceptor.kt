@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.extension.pt.geasscomics
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import okhttp3.Headers
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Response
@@ -9,12 +10,40 @@ import okhttp3.ResponseBody.Companion.asResponseBody
 import okio.Buffer
 import java.io.IOException
 
-internal class ImageInterceptor : Interceptor {
+internal const val DEFAULT_BASE_URL = "https://geasscomics.xyz"
+private const val IMAGE_ACCEPT_HEADER = "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"
+
+internal fun buildGeassImageHeaders(baseHeaders: Headers, baseUrl: String): Headers {
+    val normalizedBaseUrl = baseUrl.trimEnd('/')
+    return baseHeaders.newBuilder()
+        .set("Accept", IMAGE_ACCEPT_HEADER)
+        .set("Referer", "$normalizedBaseUrl/")
+        .set("Origin", normalizedBaseUrl)
+        .build()
+}
+
+internal class ImageInterceptor(
+    private val baseUrl: String = DEFAULT_BASE_URL,
+) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
-        val request = chain.request()
-        val url = request.url
+        val initialRequest = chain.request()
+        val url = initialRequest.url
+        val isCdnPage = url.host == "cdn.geasscomics.xyz" && url.encodedPath.startsWith("/pages/")
+        val request = if (isCdnPage && initialRequest.header("Referer").isNullOrBlank()) {
+            val normalizedBaseUrl = baseUrl.trimEnd('/')
+            initialRequest.newBuilder()
+                .header("Referer", "$normalizedBaseUrl/")
+                .apply {
+                    if (initialRequest.header("Origin").isNullOrBlank()) {
+                        header("Origin", normalizedBaseUrl)
+                    }
+                }
+                .build()
+        } else {
+            initialRequest
+        }
         val response = chain.proceed(request)
-        if (url.host != "cdn.geasscomics.xyz" || !url.encodedPath.startsWith("/pages/")) return response
+        if (!isCdnPage) return response
         val metadata = url.fragment?.takeIf { it.startsWith("geass:") }?.removePrefix("geass:")
         val scramble = Scramble.parse(metadata) ?: return response
         if (!response.isSuccessful || response.body.contentType()?.type != "image") return response
