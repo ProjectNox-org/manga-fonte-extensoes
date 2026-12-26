@@ -173,8 +173,7 @@ abstract class Swarm :
     // The site's client encrypts the page request: AES-CBC with SHA-256 of a constant from its bundle, "ivHex:ciphertextHex"
     private fun encryptPayload(json: String): String {
         val iv = ByteArray(16).also(secureRandom::nextBytes)
-        val encrypted = json.encodeToByteArray().aesEncrypt(aesCbc(PAYLOAD_SECRET.sha256(), iv, encrypt = true))
-        return "${iv.toHexString()}:${encrypted.toHexString()}"
+        return Companion.encryptPayload(json, iv)
     }
 
     override val supportsFilterFetching = true
@@ -252,7 +251,7 @@ abstract class Swarm :
         private const val POPULAR_LIMIT = 100
         private const val SEARCH_LIMIT = 20
         private const val BROWSE_LIMIT = 50
-        private const val PAYLOAD_SECRET = "e3bca6f9a7e64e369ddc450bb7ff295b3d78e7d4fcb148c10d10ae9385476a5f"
+        internal const val PAYLOAD_SECRET = "swarm-browser-payload-v1"
         private const val PREF_ADULT = "pref_show_adult"
         private const val PREF_CHAPTER_LIST = "pref_chapter_list"
         private const val PREF_PREFERRED_GROUPS = "pref_preferred_groups"
@@ -261,5 +260,10 @@ abstract class Swarm :
         private const val ALL_UPLOADS = "all"
         private const val ONE_PER_GROUP = "group"
         private const val ONE_PER_CHAPTER = "chapter"
+
+        internal fun encryptPayload(json: String, iv: ByteArray): String {
+            val encrypted = json.encodeToByteArray().aesEncrypt(aesCbc(PAYLOAD_SECRET.sha256(), iv, encrypt = true))
+            return "${iv.toHexString()}:${encrypted.toHexString()}"
+        }
     }
 }
