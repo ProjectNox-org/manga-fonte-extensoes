@@ -14,8 +14,10 @@ import kotlin.time.Instant
 
 @Serializable
 class MainPage(
+    @SerialName("top_10")
+    val popular: List<MangaDto> = emptyList(),
     @SerialName("lancamentos")
-    val latest: List<MangaDto>,
+    val latest: List<MangaDto> = emptyList(),
 )
 
 @Serializable
@@ -27,9 +29,9 @@ class SearchResponse(
 @Serializable
 class MangaDto(
     @JsonNames("titulo")
-    private val title: String,
-    private val capa: String,
-    private val slug: String,
+    internal val title: String,
+    internal val capa: String,
+    internal val slug: String,
     @SerialName("is_adult")
     val isAdult: Boolean,
 ) {

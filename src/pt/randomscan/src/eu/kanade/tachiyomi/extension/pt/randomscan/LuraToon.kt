@@ -45,17 +45,21 @@ abstract class LuraToon :
         rateLimit(3)
     }
 
-    override suspend fun getPopularMangaList(page: Int) = getCatalogue {
-        addQueryParameter("order", "rank")
+    private suspend fun getMainPage(): MainPage {
+        val url = apiUrl.newBuilder()
+            .addPathSegments("main/")
+            .build()
+        return client.get(url, Fetch.XHR).parseAs()
+    }
+
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
+        val mangas = getMainPage().popular
+        return MangasPage(mangas.toSMangaList(), false)
     }
 
     override suspend fun getLatestMangaList(page: Int): MangasPage {
-        val url = apiUrl.newBuilder()
-            .addPathSegments("main/")
-            .apply { if (page > 1) addQueryParameter("part", "${page - 1}") }
-            .build()
-        val mangas = client.get(url, Fetch.XHR).parseAs<MainPage>().latest
-        return MangasPage(mangas.toSMangaList(), page == 1)
+        val mangas = getMainPage().latest
+        return MangasPage(mangas.toSMangaList(), false)
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
