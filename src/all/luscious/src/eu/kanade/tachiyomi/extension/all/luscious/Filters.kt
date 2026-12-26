@@ -3,6 +3,8 @@ package eu.kanade.tachiyomi.extension.all.luscious
 import eu.kanade.tachiyomi.source.model.FilterList
 import java.util.Calendar
 
+internal const val PORTUGUESE_LANG_ID = "100"
+
 fun toLusLang(lang: String): String = when (lang) {
     "all" -> FILTER_VALUE_IGNORE
     "en" -> "1"
@@ -13,7 +15,7 @@ fun toLusLang(lang: String): String = when (lang) {
     "fr" -> "6"
     "zh" -> "8"
     "ko" -> "9"
-    "pt-BR" -> "100"
+    "pt-BR" -> PORTUGUESE_LANG_ID
     "th" -> "101"
     else -> "99"
 }
@@ -65,7 +67,7 @@ abstract class SelectFilter(name: String, private val options: List<SelectFilter
 }
 
 class SortBySelectFilter(options: List<SelectFilterOption>, default: Int) : SelectFilter("Sort By", options, default)
-class AlbumTypeSelectFilter(options: List<SelectFilterOption>) : SelectFilter("Album Type", options)
+class AlbumTypeSelectFilter(options: List<SelectFilterOption>, default: Int = 0) : SelectFilter("Album Type", options, default)
 class ContentTypeSelectFilter(options: List<SelectFilterOption>) : SelectFilter("Content Type", options)
 class RestrictGenresSelectFilter(options: List<SelectFilterOption>) : SelectFilter("Restrict Genres", options)
 class SelectionSelectFilter(options: List<SelectFilterOption>) : SelectFilter("Selection", options)
@@ -74,23 +76,32 @@ class TagTextFilters : TextFilter("Tags")
 class CreatorTextFilters : TextFilter("Uploader")
 class FavoriteTextFilters : TextFilter("Favorite by User")
 
-fun getSortFilters(sortState: Int, lusLang: String) = FilterList(
-    SortBySelectFilter(getSortFilters(), sortState),
-    AlbumTypeSelectFilter(getAlbumTypeFilters()),
-    ContentTypeSelectFilter(getContentTypeFilters()),
-    AlbumSizeSelectFilter(getAlbumSizeFilters()),
-    SelectionSelectFilter(getSelectionFilters()),
-    RestrictGenresSelectFilter(getRestrictGenresFilters()),
-    InterestGroupFilter(getInterestFilters()),
-    LanguageGroupFilter(getLanguageFilters(lusLang)),
-    GenreGroupFilter(getGenreFilters()),
-    eu.kanade.tachiyomi.source.model.Filter.Header("Separate tags with commas (,)"),
-    eu.kanade.tachiyomi.source.model.Filter.Header("Prepend with dash (-) to exclude"),
-    TagTextFilters(),
-    eu.kanade.tachiyomi.source.model.Filter.Header("The following require username or ID"),
-    CreatorTextFilters(),
-    FavoriteTextFilters(),
-)
+fun getSortFilters(sortState: Int, lusLang: String): FilterList {
+    val albumTypeFilters = getAlbumTypeFilters()
+    // Luscious GraphQL silently ignores language_ids unless album_type=manga is sent.
+    val defaultAlbumType = if (lusLang == PORTUGUESE_LANG_ID) {
+        albumTypeFilters.indexOfFirst { it.value == "manga" }.coerceAtLeast(0)
+    } else {
+        0
+    }
+    return FilterList(
+        SortBySelectFilter(getSortFilters(), sortState),
+        AlbumTypeSelectFilter(albumTypeFilters, defaultAlbumType),
+        ContentTypeSelectFilter(getContentTypeFilters()),
+        AlbumSizeSelectFilter(getAlbumSizeFilters()),
+        SelectionSelectFilter(getSelectionFilters()),
+        RestrictGenresSelectFilter(getRestrictGenresFilters()),
+        InterestGroupFilter(getInterestFilters()),
+        LanguageGroupFilter(getLanguageFilters(lusLang)),
+        GenreGroupFilter(getGenreFilters()),
+        eu.kanade.tachiyomi.source.model.Filter.Header("Separate tags with commas (,)"),
+        eu.kanade.tachiyomi.source.model.Filter.Header("Prepend with dash (-) to exclude"),
+        TagTextFilters(),
+        eu.kanade.tachiyomi.source.model.Filter.Header("The following require username or ID"),
+        CreatorTextFilters(),
+        FavoriteTextFilters(),
+    )
+}
 
 fun getSortFilters(): List<SelectFilterOption> {
     val sortOptions = mutableListOf<SelectFilterOption>()
