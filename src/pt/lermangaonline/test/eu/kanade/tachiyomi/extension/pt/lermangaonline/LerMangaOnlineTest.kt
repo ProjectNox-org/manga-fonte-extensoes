@@ -1,7 +1,11 @@
 package eu.kanade.tachiyomi.extension.pt.lermangaonline
 
+import eu.kanade.tachiyomi.network.HttpException
 import keiyoushi.source.model.SManga
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
+import okhttp3.Headers
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,6 +13,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 class LerMangaOnlineTest {
 
@@ -170,14 +175,69 @@ class LerMangaOnlineTest {
     }
 
     @Test
-    fun testBuildLerMangaOnlineImageRequest_SameSite() {
+    fun testBuildLerMangaOnlineImageRequest_SameOrigin() {
         val baseUrl = "https://lermangaonline.com.br"
-        val sameSiteUrl = "https://lermangaonline.com.br/uploads/page1.webp"
+        val sameOriginUrl = "https://lermangaonline.com.br/uploads/page1.webp"
+        val webViewUa = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36"
+        val baseHeaders = Headers.Builder().set("User-Agent", webViewUa).build()
 
-        val req = buildLerMangaOnlineImageRequest(sameSiteUrl, baseUrl)
-        assertEquals(sameSiteUrl, req.url.toString())
+        val req = buildLerMangaOnlineImageRequest(sameOriginUrl, baseUrl, baseHeaders)
+        assertEquals(sameOriginUrl, req.url.toString())
+        assertEquals("https://lermangaonline.com.br/", req.header("Referer"))
+        assertEquals("same-origin", req.header("Sec-Fetch-Site"))
+        assertEquals(webViewUa, req.header("User-Agent"))
+    }
+
+    @Test
+    fun testBuildLerMangaOnlineImageRequest_SameSiteSubdomain() {
+        val baseUrl = "https://lermangaonline.com.br"
+        val subDomainUrl = "https://img.lermangaonline.com.br/i/abc123xyz"
+
+        val req = buildLerMangaOnlineImageRequest(subDomainUrl, baseUrl)
+        assertEquals(subDomainUrl, req.url.toString())
         assertEquals("https://lermangaonline.com.br/", req.header("Referer"))
         assertEquals("same-site", req.header("Sec-Fetch-Site"))
+        assertNull("Image request must not inject a hardcoded desktop User-Agent", req.header("User-Agent"))
+    }
+
+    @Test
+    fun testBuildLerMangaOnlineImageRequest_LookalikeHostIsCrossSite() {
+        val baseUrl = "https://lermangaonline.com.br"
+        val lookalikeUrl = "https://fakelermangaonline.com.br/page1.webp"
+
+        val req = buildLerMangaOnlineImageRequest(lookalikeUrl, baseUrl)
+        assertNull(req.header("Referer"))
+        assertEquals("cross-site", req.header("Sec-Fetch-Site"))
+    }
+
+    @Test
+    fun testShouldRateLimitLerMangaOnline() {
+        val baseUrl = "https://lermangaonline.com.br"
+        assertTrue(shouldRateLimitLerMangaOnline("$baseUrl/manga/".toHttpUrl(), baseUrl))
+        assertTrue(shouldRateLimitLerMangaOnline("$baseUrl/wp-admin/admin-ajax.php?action=mlo_chapter_batch_1138&page=2".toHttpUrl(), baseUrl))
+        assertFalse(shouldRateLimitLerMangaOnline("$baseUrl/uploads/page1.webp".toHttpUrl(), baseUrl))
+        assertFalse(shouldRateLimitLerMangaOnline("https://img.lermangaonline.com.br/i/abc123".toHttpUrl(), baseUrl))
+        assertFalse(shouldRateLimitLerMangaOnline("https://pub-fd34549394dd487c833b561317c11eed.r2.dev/page.webp".toHttpUrl(), baseUrl))
+    }
+
+    @Test
+    fun testHasAllChapters_NoTautology() {
+        assertFalse(hasAllChapters(loadedCount = 25, totalExpected = 405))
+        assertFalse(hasAllChapters(loadedCount = 404, totalExpected = 405))
+        assertFalse(hasAllChapters(loadedCount = 0, totalExpected = 0))
+        assertTrue(hasAllChapters(loadedCount = 405, totalExpected = 405))
+        assertTrue(hasAllChapters(loadedCount = 406, totalExpected = 405))
+    }
+
+    @Test
+    fun testIsCloudflareOrBlockingError() {
+        assertTrue(HttpException(403).isCloudflareOrBlockingError())
+        assertTrue(HttpException(429).isCloudflareOrBlockingError())
+        assertTrue(HttpException(503).isCloudflareOrBlockingError())
+        assertTrue(CancellationException("cancelled").isCloudflareOrBlockingError())
+        assertTrue(IOException("Cloudflare bypass failed").isCloudflareOrBlockingError())
+        assertFalse(HttpException(404).isCloudflareOrBlockingError())
+        assertFalse(IllegalArgumentException("bad json").isCloudflareOrBlockingError())
     }
 
     @Test

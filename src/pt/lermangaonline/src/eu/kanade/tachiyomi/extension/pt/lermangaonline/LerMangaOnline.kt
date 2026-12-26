@@ -1,7 +1,10 @@
 package eu.kanade.tachiyomi.extension.pt.lermangaonline
 
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
+import keiyoushi.network.Fetch
+import keiyoushi.network.fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
@@ -11,9 +14,7 @@ import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
 import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -26,12 +27,16 @@ import okhttp3.Request
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import java.io.IOException
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
-private const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
+private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "avif", "bmp", "svg", "jxl")
+private val BLOCKING_HTTP_CODES = setOf(403, 429, 503)
 
 @Source
 abstract class LerMangaOnline : KeiSource() {
@@ -43,14 +48,9 @@ abstract class LerMangaOnline : KeiSource() {
     }
 
     override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = apply {
-        rateLimit(permits = 5)
-    }
-
-    override fun Headers.Builder.configureHeaders(): Headers.Builder = apply {
-        set("User-Agent", USER_AGENT)
-        set("Referer", "$baseUrl/")
-        set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8")
-        set("Accept-Language", "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7")
+        rateLimit(permits = 2, period = 1.seconds, interval = 500.milliseconds) { url ->
+            shouldRateLimitLerMangaOnline(url, baseUrl)
+        }
     }
 
     override fun getImageRequest(page: Page): Request {
@@ -69,7 +69,7 @@ abstract class LerMangaOnline : KeiSource() {
 
             // 1. Top ranking items from aside.mlo-ranking on homepage (most viewed manga)
             try {
-                val homeDoc = client.get(baseUrl, headers = headers).asJsoup()
+                val homeDoc = client.get(baseUrl, headers = headers, fetch = Fetch.DOCUMENT).asJsoup()
                 homeDoc.select("aside.mlo-ranking ol li").forEach { li ->
                     val link = li.selectFirst("h3 a") ?: li.selectFirst("a.mlo-rank-cover") ?: return@forEach
                     val title = li.selectFirst("h3 a")?.text() ?: link.text()
@@ -89,25 +89,27 @@ abstract class LerMangaOnline : KeiSource() {
                     val manga = parseMangaCard(card, baseUrl)
                     if (manga != null) mangas.add(manga)
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                if (e.isCloudflareOrBlockingError()) throw e
+            }
 
             // 2. Supplement with items from /manga/ to provide a full page of 24+ works
             try {
-                val catalogDoc = client.get("$baseUrl/manga/", headers = headers).asJsoup()
+                val catalogDoc = client.get("$baseUrl/manga/", headers = headers, fetch = Fetch.DOCUMENT.from("$baseUrl/")).asJsoup()
                 catalogDoc.select("article.mlo-card").mapNotNull { card ->
                     parseMangaCard(card, baseUrl)
                 }.forEach { mangas.add(it) }
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                if (e.isCloudflareOrBlockingError()) throw e
+            }
 
             val distinctMangas = mangas.distinctBy { it.url }
-            if (distinctMangas.isNotEmpty()) {
-                return MangasPage(distinctMangas, hasNextPage = true)
-            }
+            return MangasPage(distinctMangas, hasNextPage = distinctMangas.isNotEmpty())
         }
 
         // For page > 1: catalog from /manga/page/$page/
         val url = "$baseUrl/manga/page/$page/"
-        val document = client.get(url, headers = headers).asJsoup()
+        val document = client.get(url, headers = headers, fetch = Fetch.DOCUMENT.from("$baseUrl/manga/")).asJsoup()
         val mangas = document.select("article.mlo-card").mapNotNull { card ->
             parseMangaCard(card, baseUrl)
         }.distinctBy { it.url }
@@ -125,7 +127,7 @@ abstract class LerMangaOnline : KeiSource() {
             "$baseUrl/manga/page/$page/"
         }
 
-        val document = client.get(url, headers = headers).asJsoup()
+        val document = client.get(url, headers = headers, fetch = Fetch.DOCUMENT.from("$baseUrl/")).asJsoup()
         val mangas = document.select("article.mlo-card").mapNotNull { card ->
             parseMangaCard(card, baseUrl)
         }.distinctBy { it.url }
@@ -147,7 +149,7 @@ abstract class LerMangaOnline : KeiSource() {
                 "$baseUrl/page/$page/?s=$encodedQuery"
             }
 
-            val document = client.get(url, headers = headers).asJsoup()
+            val document = client.get(url, headers = headers, fetch = Fetch.DOCUMENT.from("$baseUrl/")).asJsoup()
             val mangas = document.select("article.mlo-card, article.mlo-release-card, .mlo-search-results article, article").mapNotNull { card ->
                 parseMangaCard(card, baseUrl)
             }.distinctBy { it.url }
@@ -187,7 +189,7 @@ abstract class LerMangaOnline : KeiSource() {
             }
         }
 
-        val document = client.get(targetUrl, headers = headers).asJsoup()
+        val document = client.get(targetUrl, headers = headers, fetch = Fetch.DOCUMENT.from("$baseUrl/")).asJsoup()
         val mangas = document.select("article.mlo-card, article.mlo-release-card, article").mapNotNull { card ->
             parseMangaCard(card, baseUrl)
         }.distinctBy { it.url }
@@ -221,7 +223,7 @@ abstract class LerMangaOnline : KeiSource() {
         fetchChapters: Boolean,
     ): SMangaUpdate {
         val fullUrl = "$baseUrl${if (manga.url.startsWith("/")) "" else "/"}${manga.url}"
-        val document = client.get(fullUrl, headers = headers).asJsoup()
+        val document = client.get(fullUrl, headers = headers, fetch = Fetch.DOCUMENT.from("$baseUrl/")).asJsoup()
 
         val sManga = if (fetchDetails) {
             manga.apply {
@@ -316,37 +318,41 @@ abstract class LerMangaOnline : KeiSource() {
         val total = config?.total?.toIntOrNull() ?: 0
         val perPage = config?.perPage?.toIntOrNull() ?: 25
 
+        var nextFallbackPage = 2
+
         if (!ajaxUrl.isNullOrEmpty() && !mangaId.isNullOrEmpty()) {
             if (total > perPage) {
                 val totalPages = (total + perPage - 1) / perPage
-                try {
-                    val batches = coroutineScope {
-                        (2..totalPages).map { page ->
-                            async {
-                                val url = "$ajaxUrl?action=mlo_chapter_batch_1138&manga_id=$mangaId&page=$page"
-                                try {
-                                    val resp = client.get(url, headers = headers).body.string()
-                                    val batchDto = json.decodeFromString<LerMangaOnlineChapterBatchDto>(resp)
-                                    page to (batchDto.data?.html ?: "")
-                                } catch (_: Exception) {
-                                    page to ""
-                                }
-                            }
-                        }.awaitAll()
+                for (page in 2..totalPages) {
+                    val url = "$ajaxUrl?action=mlo_chapter_batch_1138&manga_id=$mangaId&page=$page"
+                    val batchDto = try {
+                        val resp = client.get(url, headers = headers, fetch = Fetch.XHR.from(mangaUrl)).use { it.body.string() }
+                        json.decodeFromString<LerMangaOnlineChapterBatchDto>(resp)
+                    } catch (e: Exception) {
+                        if (e.isCloudflareOrBlockingError()) throw e
+                        break
                     }
 
-                    batches.sortedBy { it.first }.forEach { (_, html) ->
-                        if (html.isNotBlank()) {
-                            val fragmentDoc = Jsoup.parseBodyFragment(html, baseUrl)
-                            extractFromDoc(fragmentDoc)
-                        }
+                    val html = batchDto.data?.html.orEmpty()
+                    if (!batchDto.success || html.isBlank()) {
+                        break
                     }
 
-                    if (chapters.size >= total.coerceAtMost(chapters.size)) {
-                        return chapters
+                    val beforeSize = chapters.size
+                    val fragmentDoc = Jsoup.parseBodyFragment(html, baseUrl)
+                    extractFromDoc(fragmentDoc)
+                    if (chapters.size == beforeSize) {
+                        break
                     }
-                } catch (_: Exception) {
-                    // Fall back to standard pagination if AJAX fails
+
+                    nextFallbackPage = page + 1
+                    if (batchDto.data?.hasMore == false) {
+                        break
+                    }
+                }
+
+                if (hasAllChapters(chapters.size, total)) {
+                    return chapters
                 }
             } else {
                 // All chapters fit on page 1
@@ -357,12 +363,12 @@ abstract class LerMangaOnline : KeiSource() {
         // Fallback: standard pagination via ?cap_page=
         var hasNext = initialDoc.selectFirst(".mlo-chapter-pagination a.next, a.mlo-chapter-loadmore__button[data-mlo-chapter-next]") != null
         val baseCleanUrl = mangaUrl.substringBefore("?").trimEnd('/')
-        var page = 2
+        var page = nextFallbackPage
 
         while (hasNext) {
             val pageUrl = "$baseCleanUrl/?cap_page=$page"
             try {
-                val pageDoc = client.get(pageUrl, headers = headers).asJsoup()
+                val pageDoc = client.get(pageUrl, headers = headers, fetch = Fetch.DOCUMENT.from(mangaUrl)).asJsoup()
                 val initialSize = chapters.size
                 extractFromDoc(pageDoc)
 
@@ -372,7 +378,8 @@ abstract class LerMangaOnline : KeiSource() {
 
                 hasNext = pageDoc.selectFirst(".mlo-chapter-pagination a.next, a.mlo-chapter-loadmore__button[data-mlo-chapter-next]") != null
                 page++
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (e.isCloudflareOrBlockingError()) throw e
                 break
             }
         }
@@ -408,8 +415,7 @@ abstract class LerMangaOnline : KeiSource() {
             "$baseUrl${if (chapterUrl.startsWith("/")) "" else "/"}$chapterUrl"
         }
 
-        val response = client.get(fullUrl, headers = headers)
-        val html = response.body.string()
+        val html = client.get(fullUrl, headers = headers, fetch = Fetch.DOCUMENT.from("$baseUrl/")).use { it.body.string() }
         val document = Jsoup.parse(html, baseUrl)
 
         // 1. Check for inline JSON script with {"pages": [...], "originals": [...]}
@@ -475,7 +481,7 @@ abstract class LerMangaOnline : KeiSource() {
     override val supportsFilterFetching: Boolean get() = true
 
     override suspend fun fetchFilterData(): JsonElement {
-        val document = client.get("$baseUrl/generos/", headers = headers).asJsoup()
+        val document = client.get("$baseUrl/generos/", headers = headers, fetch = Fetch.DOCUMENT.from("$baseUrl/")).asJsoup()
         val genreDtos = document.select("a[href*='/genero/']").mapNotNull { a ->
             val href = a.attr("abs:href")
             val slug = href.substringAfter("/genero/").trim('/')
@@ -499,6 +505,37 @@ abstract class LerMangaOnline : KeiSource() {
     override fun getChapterUrl(chapter: SChapter): String = "$baseUrl${if (chapter.url.startsWith("/")) "" else "/"}${chapter.url}"
 }
 
+internal fun shouldRateLimitLerMangaOnline(url: HttpUrl, baseUrl: String): Boolean {
+    val siteHost = baseUrl.toHttpUrlOrNull()?.host ?: return false
+    if (!url.host.equals(siteHost, ignoreCase = true)) return false
+    val lastSegment = url.pathSegments.lastOrNull().orEmpty()
+    val ext = if ('.' in lastSegment) lastSegment.substringAfterLast('.').lowercase(Locale.ROOT) else ""
+    return ext !in IMAGE_EXTENSIONS
+}
+
+internal fun hasAllChapters(loadedCount: Int, totalExpected: Int): Boolean = totalExpected > 0 && loadedCount >= totalExpected
+
+internal fun Throwable.isCloudflareOrBlockingError(): Boolean {
+    if (this is CancellationException || this is IOException) return true
+    if (this is HttpException && code in BLOCKING_HTTP_CODES) return true
+    if (javaClass.simpleName.contains("Cloudflare", ignoreCase = true)) return true
+    val msg = message.orEmpty()
+    return msg.contains("HTTP error 403") || msg.contains("HTTP error 429") || msg.contains("HTTP error 503")
+}
+
+internal fun resolveImageFetchSite(imageUri: HttpUrl, baseUri: HttpUrl?): String {
+    if (baseUri == null) return "cross-site"
+    val imageHost = imageUri.host.lowercase(Locale.ROOT)
+    val baseHost = baseUri.host.lowercase(Locale.ROOT)
+    return when {
+        imageUri.scheme.equals(baseUri.scheme, ignoreCase = true) &&
+            imageHost == baseHost &&
+            imageUri.port == baseUri.port -> "same-origin"
+        imageHost == baseHost || imageHost.endsWith(".$baseHost") -> "same-site"
+        else -> "cross-site"
+    }
+}
+
 internal fun buildLerMangaOnlineImageRequest(imageUrl: String, baseUrl: String, baseHeaders: Headers? = null): Request {
     val trimmed = imageUrl.trim().replace(" ", "%20")
     val fullUrl = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
@@ -508,30 +545,33 @@ internal fun buildLerMangaOnlineImageRequest(imageUrl: String, baseUrl: String, 
     }
 
     val uri = fullUrl.toHttpUrlOrNull() ?: fullUrl.toHttpUrl()
+    val baseUri = baseUrl.toHttpUrlOrNull()
     val builder = baseHeaders?.newBuilder() ?: Headers.Builder()
 
     builder
-        .set("User-Agent", USER_AGENT)
+        // Keep Accept without image/avif to prevent decoder initialization errors.
         .set("Accept", "image/webp,image/png,image/jpeg,image/*;q=0.8")
         .set("Sec-Fetch-Dest", "image")
         .set("Sec-Fetch-Mode", "no-cors")
         .removeAll("Origin")
 
-    val host = uri.host.lowercase()
-    when {
-        host.contains("lermangaonline") -> {
+    val fetchSite = resolveImageFetchSite(uri, baseUri)
+    val fetch = when (fetchSite) {
+        "same-origin", "same-site" -> {
             builder.set("Referer", "$baseUrl/")
-            builder.set("Sec-Fetch-Site", "same-site")
+            Fetch.IMAGE.from("$baseUrl/")
         }
         else -> {
             builder.removeAll("Referer")
-            builder.set("Sec-Fetch-Site", "cross-site")
+            Fetch.IMAGE
         }
     }
+    builder.set("Sec-Fetch-Site", fetchSite)
 
     return Request.Builder()
         .url(uri)
         .headers(builder.build())
+        .fetch(fetch)
         .get()
         .build()
 }
