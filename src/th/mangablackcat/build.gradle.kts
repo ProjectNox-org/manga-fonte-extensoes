@@ -7,7 +7,7 @@ plugins {
 keiyoushi {
     name = "MangaBlackCat"
     pkgName = "th.onemanga"
-    versionCode = 4
+    versionCode = 5
     contentWarning = ContentWarning.MIXED
 
     source {
