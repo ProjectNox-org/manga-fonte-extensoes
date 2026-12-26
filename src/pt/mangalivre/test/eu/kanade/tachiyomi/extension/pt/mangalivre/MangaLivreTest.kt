@@ -205,7 +205,7 @@ class MangaLivreTest {
             clientProvider = { client },
             headersProvider = { Headers.headersOf("User-Agent", "TestBrowser/1.0") },
             baseUrlProvider = { "https://toonlivre.net" },
-            turnstileSolver = {
+            turnstileSolver = { _, _ ->
                 turnstileCalls.incrementAndGet()
                 "turnstile-ok"
             },
@@ -354,7 +354,7 @@ class MangaLivreTest {
                 )
             },
             baseUrlProvider = { "https://toonlivre.net" },
-            turnstileSolver = { "unused" },
+            turnstileSolver = { _, _ -> "unused" },
             transientRetryBaseDelayMs = 1L,
             enableBackgroundTasks = false,
             callExecutor = syncExecutor,
@@ -433,7 +433,7 @@ class MangaLivreTest {
             clientProvider = { client },
             headersProvider = { Headers.headersOf("User-Agent", "Test/1.0") },
             baseUrlProvider = { "https://toonlivre.net" },
-            turnstileSolver = { "unused" },
+            turnstileSolver = { _, _ -> "unused" },
             transientRetryBaseDelayMs = 1L,
             enableBackgroundTasks = false,
             callExecutor = syncExecutor,
@@ -503,7 +503,7 @@ class MangaLivreTest {
             clientProvider = { client },
             headersProvider = { Headers.headersOf("User-Agent", "Test/1.0") },
             baseUrlProvider = { "https://toonlivre.net" },
-            turnstileSolver = { "unused" },
+            turnstileSolver = { _, _ -> "unused" },
             transientRetryBaseDelayMs = 1L,
             enableBackgroundTasks = true,
             callExecutor = syncExecutor,
@@ -630,7 +630,7 @@ class MangaLivreTest {
             clientProvider = { client },
             headersProvider = { Headers.headersOf("User-Agent", "TestBrowser/1.0") },
             baseUrlProvider = { "https://toonlivre.net" },
-            turnstileSolver = {
+            turnstileSolver = { _, _ ->
                 turnstileCalls.incrementAndGet()
                 "turnstile-ok"
             },
@@ -687,7 +687,7 @@ class MangaLivreTest {
             clientProvider = { client },
             headersProvider = { Headers.headersOf("User-Agent", "Test/1.0") },
             baseUrlProvider = { "https://toonlivre.net" },
-            turnstileSolver = { "unused" },
+            turnstileSolver = { _, _ -> "unused" },
             transientRetryBaseDelayMs = 1L,
             enableBackgroundTasks = false,
             callExecutor = syncExecutor,
@@ -704,9 +704,152 @@ class MangaLivreTest {
         assertEquals(1, accessRequests.get())
     }
 
-    private fun fakeManga(): SManga = createPropertyBagProxy(SManga::class.java)
+    @Test
+    fun `forwards valid turnstileCData from 403 responses and ignores invalid values`() = runBlocking {
+        val observedCData = mutableListOf<String?>()
+        val failStep2Once = AtomicBoolean(true)
+        val failGrantPageOnce = AtomicBoolean(true)
+        val mode = AtomicInteger(0) // 0 = protected sequence, 1 = grant mode
 
-    private fun fakeChapter(): SChapter = createPropertyBagProxy(SChapter::class.java).apply {
+        val client = createMockClient { request ->
+            val path = request.url.encodedPath
+            when {
+                path == "/api/reader/chapter/access" -> {
+                    val bodyStr = request.bodyString()
+                    if (!bodyStr.contains("turnstileToken")) {
+                        val cData = if (mode.get() == 0) {
+                            "qwL57XlT58mgbzX4_Ydo3shVGtheX6qA4ultq34tATc"
+                        } else {
+                            "bad value!"
+                        }
+                        jsonResponse(
+                            request,
+                            403,
+                            """{"error":"Reader verification required","requiresTurnstile":true,"turnstileCData":"$cData"}""",
+                        )
+                    } else if (mode.get() == 0) {
+                        jsonResponse(
+                            request,
+                            200,
+                            """
+                            {
+                              "chapter": {"pageCount": 2, "pages": []},
+                              "protectedPages": true,
+                              "firstHandle": {"token": "seq-1", "pageNumber": 1, "pageCount": 2}
+                            }
+                            """.trimIndent(),
+                        )
+                    } else {
+                        jsonResponse(
+                            request,
+                            200,
+                            """
+                            {
+                              "chapter": {"pageCount": 1, "pages": []},
+                              "protectedPages": false,
+                              "grant": {"token": "grant-ok", "expiresAt": ${System.currentTimeMillis() + 60_000L}}
+                            }
+                            """.trimIndent(),
+                        )
+                    }
+                }
+                path == "/api/seq-1" -> jsonResponse(
+                    request,
+                    200,
+                    """
+                    {
+                      "imageUrl": "https://cdn.toonlivre.net/obras/obra-cd/1/001.webp",
+                      "protectedEdge": false,
+                      "pageNumber": 1,
+                      "pageCount": 2,
+                      "nextHandle": {"token": "seq-2", "pageNumber": 2, "pageCount": 2}
+                    }
+                    """.trimIndent(),
+                )
+                path == "/api/seq-2" -> {
+                    if (failStep2Once.compareAndSet(true, false)) {
+                        jsonResponse(
+                            request,
+                            403,
+                            """{"error":"Reader verification required","requiresTurnstile":true,"turnstileCData":"step2-cData_123"}""",
+                        )
+                    } else {
+                        jsonResponse(
+                            request,
+                            200,
+                            """
+                            {
+                              "imageUrl": "https://cdn.toonlivre.net/obras/obra-cd/1/002.webp",
+                              "protectedEdge": false,
+                              "pageNumber": 2,
+                              "pageCount": 2
+                            }
+                            """.trimIndent(),
+                        )
+                    }
+                }
+                path == "/api/reader/chapter/obra-grant/cap-1/page/1" -> {
+                    if (failGrantPageOnce.compareAndSet(true, false)) {
+                        jsonResponse(
+                            request,
+                            403,
+                            """{"error":"Reader verification required","requiresTurnstile":true,"turnstileCData":"grant-cData_456"}""",
+                        )
+                    } else {
+                        jsonResponse(
+                            request,
+                            200,
+                            """
+                            {
+                              "imageUrl": "https://cdn.toonlivre.net/obras/obra-grant/1/001.webp",
+                              "protectedEdge": false,
+                              "pageNumber": 1,
+                              "pageCount": 1
+                            }
+                            """.trimIndent(),
+                        )
+                    }
+                }
+                else -> jsonResponse(request, 404, """{}""")
+            }
+        }
+
+        val coordinator = ReaderCoordinator(
+            clientProvider = { client },
+            headersProvider = { Headers.headersOf("User-Agent", "Test/1.0") },
+            baseUrlProvider = { "https://toonlivre.net" },
+            turnstileSolver = { _, cData ->
+                observedCData.add(cData)
+                "turnstile-ok"
+            },
+            transientRetryBaseDelayMs = 1L,
+            enableBackgroundTasks = false,
+            callExecutor = syncExecutor,
+        )
+
+        val protectedPages = coordinator.getPageList("obra-cd", "cap-1", "https://toonlivre.net/obra-cd/1", null)
+        assertEquals(2, protectedPages.size)
+        assertEquals("https://cdn.toonlivre.net/obras/obra-cd/1/002.webp", coordinator.getImageUrl(protectedPages[1].url))
+
+        mode.set(1)
+        val grantPages = coordinator.getPageList("obra-grant", "cap-1", "https://toonlivre.net/obra-grant/1", null)
+        assertEquals(1, grantPages.size)
+        assertEquals("https://cdn.toonlivre.net/obras/obra-grant/1/001.webp", grantPages[0].imageUrl)
+
+        assertEquals(
+            listOf(
+                "qwL57XlT58mgbzX4_Ydo3shVGtheX6qA4ultq34tATc",
+                "step2-cData_123",
+                null,
+                "grant-cData_456",
+            ),
+            observedCData,
+        )
+    }
+
+    private fun fakeManga(): SManga = SManga.create()
+
+    private fun fakeChapter(): SChapter = SChapter.create().apply {
         memo = buildJsonObject {}
     }
 

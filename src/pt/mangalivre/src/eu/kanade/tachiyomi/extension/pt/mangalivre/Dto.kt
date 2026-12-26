@@ -163,7 +163,16 @@ class ReaderAccessErrorDto(
     val error: String? = null,
     val requiresTurnstile: Boolean = false,
     val interactivePending: Boolean = false,
-)
+    val turnstileCData: String? = null,
+) {
+    fun validTurnstileCData(): String? = turnstileCData
+        ?.trim()
+        ?.takeIf { TURNSTILE_CDATA_REGEX.matches(it) }
+
+    companion object {
+        private val TURNSTILE_CDATA_REGEX = Regex("^[a-zA-Z0-9_-]{1,255}$")
+    }
+}
 
 @Serializable
 class ChapterDto(

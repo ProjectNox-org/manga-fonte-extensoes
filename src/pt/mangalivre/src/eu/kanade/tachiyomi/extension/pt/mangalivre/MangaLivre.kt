@@ -89,11 +89,12 @@ abstract class MangaLivre :
             clientProvider = { client },
             headersProvider = { headers },
             baseUrlProvider = { baseUrl },
-            turnstileSolver = { readerUrl ->
+            turnstileSolver = { readerUrl, cData ->
                 getTurnstileToken(
                     url = readerUrl,
                     siteKey = TURNSTILE_SITE_KEY,
                     action = TURNSTILE_ACTION,
+                    cData = cData,
                 )
             },
         )
@@ -398,7 +399,7 @@ internal class ReaderCoordinator(
     private val clientProvider: () -> OkHttpClient,
     private val headersProvider: () -> Headers,
     private val baseUrlProvider: () -> String,
-    private val turnstileSolver: suspend (readerUrl: String) -> String,
+    private val turnstileSolver: suspend (readerUrl: String, cData: String?) -> String,
     private val transientRetryBaseDelayMs: Long = 350L,
     private val enableBackgroundTasks: Boolean = true,
     private val callExecutor: (suspend (OkHttpClient, Request, Boolean) -> Response)? = null,
@@ -580,7 +581,7 @@ internal class ReaderCoordinator(
                                     session.nextHandle = null
                                     false
                                 }
-                                StepOutcome.VerificationRequired -> false
+                                is StepOutcome.VerificationRequired -> false
                             }
                         }
                         if (!shouldContinue) break
@@ -815,12 +816,13 @@ internal class ReaderCoordinator(
                         expiredDuringLoop = true
                         break
                     }
-                    StepOutcome.VerificationRequired -> {
+                    is StepOutcome.VerificationRequired -> {
                         val verifiedAccess = requestChapterAccess(
                             session.mangaId,
                             session.chapterId,
                             readerUrl,
                             forceVerify = true,
+                            initialTurnstileCData = step.turnstileCData,
                         )
                         session.applyAccess(verifiedAccess, session.totalPages)
                         if (!session.protectedPages) {
@@ -864,7 +866,7 @@ internal class ReaderCoordinator(
             if (response.code == 403) {
                 val error = runCatching { response.parseAs<ReaderAccessErrorDto>() }.getOrNull()
                 if (error?.requiresTurnstile == true || error?.error == MangaLivre.READER_VERIFICATION_REQUIRED) {
-                    return@use StepOutcome.VerificationRequired
+                    return@use StepOutcome.VerificationRequired(error?.validTurnstileCData())
                 }
                 throw IOException(error?.error ?: "Acesso negado à página (HTTP 403).")
             }
@@ -1053,6 +1055,7 @@ internal class ReaderCoordinator(
                                     session.chapterId,
                                     readerUrl,
                                     forceVerify = true,
+                                    initialTurnstileCData = error?.validTurnstileCData(),
                                 )
                                 session.applyAccess(verified, session.totalPages)
                             }
@@ -1110,23 +1113,36 @@ internal class ReaderCoordinator(
         chapterId: String,
         readerUrl: String,
         forceVerify: Boolean,
+        initialTurnstileCData: String? = null,
     ): ReaderAccessResponseDto {
         val generationBefore = verificationGeneration.get()
+        var turnstileCData = initialTurnstileCData
         if (!forceVerify) {
-            postAccessRequest(mangaId, chapterId, readerUrl, turnstileToken = null)?.let { return it }
+            when (val initial = postAccessRequest(mangaId, chapterId, readerUrl, turnstileToken = null)) {
+                is AccessOutcome.Success -> return initial.response
+                is AccessOutcome.VerificationRequired -> turnstileCData = initial.turnstileCData ?: turnstileCData
+            }
         }
 
         return verificationMutex.withLock {
             if (!forceVerify && verificationGeneration.get() != generationBefore) {
-                postAccessRequest(mangaId, chapterId, readerUrl, turnstileToken = null)?.let { return@withLock it }
+                when (val retry = postAccessRequest(mangaId, chapterId, readerUrl, turnstileToken = null)) {
+                    is AccessOutcome.Success -> return@withLock retry.response
+                    is AccessOutcome.VerificationRequired -> turnstileCData = retry.turnstileCData ?: turnstileCData
+                }
             }
 
-            val token = turnstileSolver(readerUrl)
-            val verified = postAccessRequest(mangaId, chapterId, readerUrl, turnstileToken = token)
-                ?: throw IOException("Não foi possível validar o acesso ao leitor. Tente novamente.")
-            verificationGeneration.incrementAndGet()
-            runCatching { CookieManager.getInstance().flush() }
-            verified
+            val token = turnstileSolver(readerUrl, turnstileCData)
+            when (val verified = postAccessRequest(mangaId, chapterId, readerUrl, turnstileToken = token)) {
+                is AccessOutcome.Success -> {
+                    verificationGeneration.incrementAndGet()
+                    runCatching { CookieManager.getInstance().flush() }
+                    verified.response
+                }
+                is AccessOutcome.VerificationRequired -> {
+                    throw IOException("Não foi possível validar o acesso ao leitor. Tente novamente.")
+                }
+            }
         }
     }
 
@@ -1135,7 +1151,7 @@ internal class ReaderCoordinator(
         chapterId: String,
         readerUrl: String,
         turnstileToken: String?,
-    ): ReaderAccessResponseDto? {
+    ): AccessOutcome {
         val csrf = csrfToken()
         val reqHeaders = headers.newBuilder().apply {
             if (csrf != null) {
@@ -1158,7 +1174,7 @@ internal class ReaderCoordinator(
 
         return executeRequest(request, ensureSuccess = false).use { response ->
             if (response.isSuccessful) {
-                return@use response.parseJson<ReaderAccessResponseDto>()
+                return@use AccessOutcome.Success(response.parseJson())
             }
             if (response.code == 429) {
                 val error = runCatching { response.parseAs<ReaderAccessErrorDto>() }.getOrNull()
@@ -1169,7 +1185,7 @@ internal class ReaderCoordinator(
                 if (turnstileToken == null &&
                     (error?.requiresTurnstile == true || error?.error == MangaLivre.READER_VERIFICATION_REQUIRED)
                 ) {
-                    return@use null
+                    return@use AccessOutcome.VerificationRequired(error?.validTurnstileCData())
                 }
                 if (error?.interactivePending == true) {
                     throw IOException("A verificação anti-bot está pendente. Aguarde alguns instantes e tente novamente.")
@@ -1277,7 +1293,12 @@ internal class ReaderCoordinator(
         ) : StepOutcome
 
         data object ExpiredHandle : StepOutcome
-        data object VerificationRequired : StepOutcome
+        class VerificationRequired(val turnstileCData: String? = null) : StepOutcome
+    }
+
+    private sealed interface AccessOutcome {
+        class Success(val response: ReaderAccessResponseDto) : AccessOutcome
+        class VerificationRequired(val turnstileCData: String?) : AccessOutcome
     }
 
     companion object {
