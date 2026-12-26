@@ -24,6 +24,7 @@ import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
+import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
 import keiyoushi.source.model.MangasPage
 import keiyoushi.source.model.Page
@@ -33,6 +34,7 @@ import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.getLocalStorage
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
@@ -42,6 +44,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import java.text.Normalizer
+import kotlin.time.Duration.Companion.seconds
 
 @Source
 abstract class Roxinha :
@@ -54,9 +57,12 @@ abstract class Roxinha :
     @Volatile
     private var cachedToken: String? = null
 
+    private val tokenSyncGate = TokenSyncGate()
+
     override val imageFetch: Fetch get() = Fetch.IMAGE.from(baseUrl)
 
-    override fun OkHttpClient.Builder.configureClient() = addInterceptor(::authIntercept)
+    override fun OkHttpClient.Builder.configureClient() = rateLimit(2, 1.seconds)
+        .addInterceptor(::authIntercept)
 
     override suspend fun getPopularMangaList(page: Int) = getSearchMangaList(page, "", SortFilter.POPULAR)
 
@@ -123,12 +129,14 @@ abstract class Roxinha :
         val chapterUrl = "$apiUrl/manga/chapter/${chapter.url}"
         val chapterFetch = Fetch.XHR.from(getChapterUrl(chapter))
 
-        // Pick up a fresh WebView login before hitting /access when no token is cached yet.
-        if (currentToken() == null) {
-            syncTokenFromWebView()
+        var accessRes = client.get("$chapterUrl/access", chapterFetch, ensureSuccess = false)
+        if (accessRes.code == 401 && currentToken() == null) {
+            val synced = syncTokenFromWebView()
+            if (synced != null) {
+                accessRes.close()
+                accessRes = client.get("$chapterUrl/access", chapterFetch, ensureSuccess = false)
+            }
         }
-
-        val accessRes = client.get("$chapterUrl/access", chapterFetch, ensureSuccess = false)
         if (!accessRes.isSuccessful) {
             val code = accessRes.code
             val message = accessRes.errorMessage()
@@ -190,6 +198,7 @@ abstract class Roxinha :
             summary = "Remove a sessão salva da Roxinha neste aplicativo."
             setOnPreferenceClickListener {
                 clearToken()
+                tokenSyncGate.deferUntilCooldown(System.currentTimeMillis())
                 clearWebViewStorage(screen.context)
                 updateUi(false)
                 true
@@ -225,10 +234,20 @@ abstract class Roxinha :
             return response
         }
 
-        val freshToken = syncTokenFromWebView(staleToken = activeToken)
-        if (freshToken == null) {
+        val updatedToken = currentToken()
+        if (updatedToken != null && updatedToken != activeToken) {
+            response.close()
+            return chain.proceed(request.withToken(updatedToken))
+        }
+
+        // Only run the blocking WebView fallback when replacing a stale saved token.
+        // Initial unauthenticated discovery runs in suspending getPageList.
+        if (activeToken == null) {
             return response
         }
+
+        val freshToken = syncTokenFromWebViewBlocking(staleToken = activeToken)
+            ?: return response
 
         response.close()
         return chain.proceed(request.withToken(freshToken))
@@ -254,29 +273,59 @@ abstract class Roxinha :
         return saved
     }
 
-    @Synchronized
-    private fun syncTokenFromWebView(staleToken: String? = null): String? {
+    private suspend fun syncTokenFromWebView(staleToken: String? = null): String? {
         if (staleToken != null) {
-            clearToken()
+            clearTokenIfMatches(staleToken)
         }
 
-        val fromStorage = runCatching {
-            runBlocking { getLocalStorage(baseUrl, LOCAL_STORAGE_TOKEN_KEY) }
-        }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
-
-        if (fromStorage == null || fromStorage == staleToken) {
+        if (!tokenSyncGate.tryBegin(System.currentTimeMillis())) {
             return null
         }
 
-        saveToken(fromStorage)
-        return fromStorage
+        var succeeded = false
+        var cancelled = false
+        return try {
+            val fromStorage = getLocalStorage(baseUrl, LOCAL_STORAGE_TOKEN_KEY)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() && it != "null" && it != staleToken }
+            if (fromStorage != null) {
+                saveToken(fromStorage)
+                succeeded = true
+            }
+            fromStorage
+        } catch (e: CancellationException) {
+            cancelled = true
+            throw e
+        } catch (_: Throwable) {
+            null
+        } finally {
+            if (cancelled) {
+                tokenSyncGate.reset()
+            } else {
+                tokenSyncGate.finish(succeeded, System.currentTimeMillis())
+            }
+        }
     }
 
+    private fun syncTokenFromWebViewBlocking(staleToken: String?): String? = runCatching {
+        runBlocking { syncTokenFromWebView(staleToken) }
+    }.getOrNull()
+
+    @Synchronized
     private fun saveToken(token: String) {
         cachedToken = token
+        tokenSyncGate.reset()
         preferences.edit().putString(TOKEN_PREF, token).apply()
     }
 
+    @Synchronized
+    private fun clearTokenIfMatches(expected: String) {
+        if (currentToken() == expected) {
+            clearToken()
+        }
+    }
+
+    @Synchronized
     private fun clearToken() {
         cachedToken = null
         preferences.edit().remove(TOKEN_PREF).apply()
@@ -392,6 +441,7 @@ abstract class Roxinha :
             domStorageEnabled = true
             useWideViewPort = true
             loadWithOverviewMode = true
+            resolveWebViewUserAgent(headers["User-Agent"])?.let { userAgentString = it }
         }
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
@@ -453,4 +503,41 @@ internal fun isTokenErrorMessage(error: String): Boolean {
         "token invalido" in normalized ||
         "token expirado" in normalized ||
         "usuario inativo" in normalized
+}
+
+internal fun resolveWebViewUserAgent(headerUserAgent: String?): String? = headerUserAgent?.trim()?.takeIf { it.isNotEmpty() }
+
+internal class TokenSyncGate(
+    private val cooldownMs: Long = DEFAULT_SYNC_COOLDOWN_MS,
+) {
+    private var inFlight = false
+    private var nextAllowedAtMs = 0L
+
+    @Synchronized
+    fun tryBegin(nowMs: Long): Boolean {
+        if (inFlight || nowMs < nextAllowedAtMs) return false
+        inFlight = true
+        return true
+    }
+
+    @Synchronized
+    fun finish(succeeded: Boolean, nowMs: Long) {
+        inFlight = false
+        nextAllowedAtMs = if (succeeded) 0L else nowMs + cooldownMs
+    }
+
+    @Synchronized
+    fun deferUntilCooldown(nowMs: Long) {
+        nextAllowedAtMs = maxOf(nextAllowedAtMs, nowMs + cooldownMs)
+    }
+
+    @Synchronized
+    fun reset() {
+        inFlight = false
+        nextAllowedAtMs = 0L
+    }
+
+    companion object {
+        const val DEFAULT_SYNC_COOLDOWN_MS = 60_000L
+    }
 }

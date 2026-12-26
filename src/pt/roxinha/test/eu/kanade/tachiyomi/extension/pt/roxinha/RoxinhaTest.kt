@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.extension.pt.roxinha
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -83,5 +84,41 @@ class RoxinhaTest {
 
         val ticketDto = json.decodeFromString<TicketDto>("""{"ticket":"abc123"}""")
         assertEquals("abc123", ticketDto.ticket)
+    }
+
+    @Test
+    fun tokenSyncGatePreventsConcurrentAndRepeatedWebViewCalls() {
+        val gate = TokenSyncGate(cooldownMs = 60_000L)
+
+        // First attempt is allowed; concurrent attempt is rejected while in flight.
+        assertTrue(gate.tryBegin(nowMs = 1_000L))
+        assertFalse(gate.tryBegin(nowMs = 1_500L))
+
+        // Failed sync triggers cooldown until 62_000ms.
+        gate.finish(succeeded = false, nowMs = 2_000L)
+        assertFalse(gate.tryBegin(nowMs = 2_001L))
+        assertFalse(gate.tryBegin(nowMs = 61_999L))
+        assertTrue(gate.tryBegin(nowMs = 62_000L))
+
+        // Successful sync clears cooldown immediately.
+        gate.finish(succeeded = true, nowMs = 63_000L)
+        assertTrue(gate.tryBegin(nowMs = 63_001L))
+        gate.finish(succeeded = false, nowMs = 63_500L)
+
+        // Logout defer and explicit login reset behave as expected.
+        gate.deferUntilCooldown(nowMs = 100_000L)
+        assertFalse(gate.tryBegin(nowMs = 159_999L))
+        gate.reset()
+        assertTrue(gate.tryBegin(nowMs = 159_999L))
+    }
+
+    @Test
+    fun resolveWebViewUserAgentTrimsOrReturnsNullForBlank() {
+        assertNull(resolveWebViewUserAgent(null))
+        assertNull(resolveWebViewUserAgent("   "))
+        assertEquals(
+            "Mozilla/5.0 TestAgent/1.0",
+            resolveWebViewUserAgent("  Mozilla/5.0 TestAgent/1.0  "),
+        )
     }
 }
