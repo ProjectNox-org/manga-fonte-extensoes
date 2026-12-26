@@ -16,12 +16,14 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import java.time.Instant
 
 @Source
 abstract class Auratoons : KeiSource() {
-    override suspend fun getPopularMangaList(page: Int) = home(page, "MAIS LIDOS NO MOMENTO")
+    override suspend fun getPopularMangaList(page: Int) = home(page, POPULAR_SECTION_TITLE)
 
     override suspend fun getLatestMangaList(page: Int): MangasPage {
         if (page > 1) return MangasPage(emptyList(), false)
@@ -42,14 +44,7 @@ abstract class Auratoons : KeiSource() {
     private suspend fun home(page: Int, sectionTitle: String): MangasPage {
         if (page > 1) return MangasPage(emptyList(), false)
         val doc = client.get(baseUrl).asJsoup()
-        return MangasPage(
-            doc.selectFirst("section:has(h2:contains($sectionTitle))")
-                ?.select("a[href^=/manga/]:has(img[alt])")
-                .orEmpty()
-                .mapNotNull(::toManga)
-                .distinctBy { it.url },
-            false,
-        )
+        return MangasPage(parseHomeSection(doc, baseUrl, sectionTitle), false)
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
@@ -84,28 +79,19 @@ abstract class Auratoons : KeiSource() {
     }
     override suspend fun getPageList(chapter: SChapter): List<Page> {
         val id = chapter.memo["id"]?.jsonPrimitive?.content ?: chapter.url.substringAfterLast('/')
-        val dto = client.get("$baseUrl/api/nxtoons/chapter-pages?chapterId=$id").parseAs<PagesDto>()
-        return dto.urls.mapIndexed { i, url -> Page(i, imageUrl = "$baseUrl$url") }
+        val slug = extractMangaSlug(chapter.url)
+        val url = buildChapterPagesUrl(baseUrl, id, slug).toString()
+        val dto = client.get(url).parseAs<PagesDto>()
+        return dto.urls.mapIndexed { i, pageUrl -> Page(i, imageUrl = absoluteUrl(pageUrl)) }
     }
     override fun getMangaUrl(manga: SManga) = "$baseUrl${manga.url}"
     override fun getChapterUrl(chapter: SChapter) = "$baseUrl${chapter.url}"
 
-    private fun toManga(a: Element): SManga? {
-        val url = a.attr("href").substringBefore('#').takeIf { it.count { c -> c == '/' } == 2 } ?: return null
-        val image = a.selectFirst("img[alt]") ?: return null
-        return toManga(url, image)
-    }
+    private fun toManga(a: Element): SManga? = toManga(a, baseUrl)
 
-    private fun toManga(url: String, image: Element): SManga? {
-        val mangaUrl = url.substringBefore('#').takeIf { it.count { c -> c == '/' } == 2 } ?: return null
-        return SManga.create().apply {
-            this.url = mangaUrl
-            title = image.attr("alt").trim()
-            thumbnailUrl = image.attr("src").let(::absoluteUrl)
-        }.takeIf { it.title.isNotBlank() }
-    }
+    private fun toManga(url: String, image: Element): SManga? = toManga(url, image, baseUrl)
 
-    private fun absoluteUrl(url: String) = if (url.startsWith("http")) url else "$baseUrl$url"
+    private fun absoluteUrl(url: String) = absoluteUrl(url, baseUrl)
 
     private companion object {
         val chapterPattern = Regex(
@@ -115,3 +101,43 @@ abstract class Auratoons : KeiSource() {
 }
 
 @Serializable internal class PagesDto(val urls: List<String> = emptyList())
+
+internal const val POPULAR_SECTION_TITLE = "MAIS LIDOS AGORA"
+
+internal fun parseHomeSection(doc: Document, baseUrl: String, sectionTitle: String): List<SManga> = doc.selectFirst("section:has(h2:contains($sectionTitle))")
+    ?.select("a[href^=/manga/]:has(img[alt])")
+    .orEmpty()
+    .mapNotNull { toManga(it, baseUrl) }
+    .distinctBy { it.url }
+
+internal fun extractMangaSlug(chapterUrl: String): String = chapterUrl
+    .substringBefore('?')
+    .substringBefore('#')
+    .substringAfter("/manga/", "")
+    .substringBefore('/')
+
+internal fun buildChapterPagesUrl(baseUrl: String, chapterId: String, mangaSlug: String): HttpUrl = "$baseUrl/api/nxtoons/chapter-pages".toHttpUrl().newBuilder()
+    .addQueryParameter("chapterId", chapterId)
+    .apply {
+        if (mangaSlug.isNotBlank()) {
+            addQueryParameter("mangaSlug", mangaSlug)
+        }
+    }
+    .build()
+
+internal fun toManga(a: Element, baseUrl: String): SManga? {
+    val url = a.attr("href").substringBefore('#').takeIf { it.count { c -> c == '/' } == 2 } ?: return null
+    val image = a.selectFirst("img[alt]") ?: return null
+    return toManga(url, image, baseUrl)
+}
+
+internal fun toManga(url: String, image: Element, baseUrl: String): SManga? {
+    val mangaUrl = url.substringBefore('#').takeIf { it.count { c -> c == '/' } == 2 } ?: return null
+    return SManga.create().apply {
+        this.url = mangaUrl
+        title = image.attr("alt").trim()
+        thumbnailUrl = absoluteUrl(image.attr("src"), baseUrl)
+    }.takeIf { it.title.isNotBlank() }
+}
+
+internal fun absoluteUrl(url: String, baseUrl: String): String = if (url.startsWith("http")) url else "$baseUrl$url"
