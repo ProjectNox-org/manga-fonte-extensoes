@@ -28,6 +28,23 @@ class ComicData(
     // Listings show the Japanese title when the gallery has one
     val title get() = Parser.unescapeEntities(japaneseTitle ?: englishTitle, false)
 
+    // Multi-language packs can list only the primary language in `language` while tagging Portuguese in `tags`
+    internal val languageNames: List<String>
+        get() {
+            val primary = language.map { it.name.trim() }.filter { it.isNotEmpty() }
+            val tagLanguages = tags
+                .asSequence()
+                .filter { it.type == "language" }
+                .map { it.name.trim() }
+                .filter { it.isNotEmpty() && it.lowercase(Locale.ROOT) !in NON_LANGUAGE_TAGS }
+                .map { name -> name.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() } }
+                .filter { tag ->
+                    primary.none { it.equals(tag, ignoreCase = true) || it.startsWith("$tag ", ignoreCase = true) }
+                }
+                .toList()
+            return (primary + tagLanguages).distinctBy { it.lowercase(Locale.ROOT) }
+        }
+
     fun toSManga(manga: SManga, cover: String?) = manga.apply {
         val tagNames = tags.groupBy({ it.type }, { it.name }).mapValues { it.value.distinct() }
         val votes = turnout?.toIntOrNull() ?: 0
@@ -37,7 +54,7 @@ class ComicData(
         genres = (category.map { it.name } + GENRE_TYPES.flatMap { tagNames[it].orEmpty() })
         description = MarkdownDescription.Builder()
             .rating(score?.toDoubleOrNull()?.takeIf { votes > 0 }, votes = votes)
-            .info(this@ComicData.language.firstOrNull()?.name, "${imgs.size} pages")
+            .info(languageNames.joinToString().takeIf { it.isNotEmpty() }, "${imgs.size} pages")
             .field("Favorites", favorites)
             .field("Parodies", tagNames["parody"].orEmpty())
             .field("Characters", tagNames["character"].orEmpty())
@@ -56,6 +73,7 @@ class ComicData(
 
     companion object {
         private val GENRE_TYPES = listOf("female", "male", "mixed", "other")
+        private val NON_LANGUAGE_TAGS = setOf("translated", "rewrite")
         private val DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.ROOT)
     }
 }
