@@ -38,8 +38,8 @@ abstract class Sexkomix : KeiSource() {
     // ============================== Search ==============================
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
-        val encoded = URLEncoder.encode(query.trim(), "UTF-8")
-        val response = client.get("$baseUrl/search/?lang=pt&s=$encoded&page=$page".toHttpUrl())
+        val url = buildSexkomixSearchUrl(baseUrl, page, query)
+        val response = client.get(url.toHttpUrl())
         return parseMangaList(response.body.string(), response.request.url.toString())
     }
 
@@ -83,44 +83,31 @@ abstract class Sexkomix : KeiSource() {
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
         val response = client.get(buildAbsUrl(chapter.url).toHttpUrl())
-        val doc = Jsoup.parse(response.body.string(), response.request.url.toString())
-        return doc.select("#comix_box #comix_pages_ul img.gallery-img").mapIndexed { i, el ->
-            val src = el.attr("data-src").ifBlank { el.attr("src") }
-            Page(i, "", resolveUrl(src, response.request.url.toString()))
-        }
+        return parseSexkomixPages(response.body.string(), response.request.url.toString(), baseUrl)
+            .mapIndexed { i, url -> Page(i, "", url) }
     }
 
     // ============================== Helpers ==============================
 
     private fun parseMangaList(html: String, baseUrlStr: String): MangasPage {
-        val doc = Jsoup.parse(html, baseUrlStr)
-        val mangas = doc.select("#comix_directory li.comix").mapNotNull { el ->
-            val a = el.selectFirst("a[href*='/comicsx_pt/']") ?: return@mapNotNull null
+        val parsed = parseSexkomixList(html, baseUrlStr, baseUrl)
+        val mangas = parsed.items.map { item ->
             SManga.create().apply {
-                val href = resolveUrl(a.attr("href"), baseUrlStr)
-                setUrlWithoutDomain(href)
-                title = el.selectFirst(".comix_title h2 p, .comix_title h2")?.text()?.trim()
-                    ?: el.selectFirst("img.comix_img")?.attr("alt")?.trim()
-                    ?: href.trimEnd('/').substringAfterLast("/")
-                thumbnailUrl = el.selectFirst("img.comix_img")?.let {
-                    resolveUrl(it.attr("data-src").ifBlank { it.attr("src") }, baseUrlStr)
-                }
+                setUrlWithoutDomain(item.href)
+                title = item.title
+                thumbnailUrl = item.thumbnailUrl
             }
         }
-        val hasNext = doc.selectFirst("a.pstr-next") != null
-        return MangasPage(mangas, hasNext)
+        return MangasPage(mangas, parsed.hasNextPage)
     }
 
     private fun parseMangaDetails(html: String, baseUrlStr: String): SManga {
-        val doc = Jsoup.parse(html, baseUrlStr)
+        val details = parseSexkomixDetails(html, baseUrlStr, baseUrl)
         return SManga.create().apply {
-            title = doc.selectFirst("h1, .comix_title h1, .comix_title h2")?.text()?.trim().orEmpty()
-            thumbnailUrl = doc.selectFirst("img.comix_img, .comix_img_box img")?.let {
-                resolveUrl(it.attr("data-src").ifBlank { it.attr("src") }, baseUrlStr)
-            }
-            description = doc.selectFirst(".description, .sinopsis, .comix_description")?.text()?.trim()
-            genre = doc.select(".right_box .info_box a[href*='/categories/'], .right_box .info_box a[href*='/tag_pagex/']")
-                .joinToString { it.text().trim() }
+            title = details.title
+            thumbnailUrl = details.thumbnailUrl
+            description = details.description
+            genre = details.genre
         }
     }
 
@@ -130,17 +117,98 @@ abstract class Sexkomix : KeiSource() {
         path.startsWith("/") -> "$baseUrl$path"
         else -> "$baseUrl/$path"
     }
+}
 
-    private fun resolveUrl(src: String, base: String): String {
-        if (src.isBlank()) return ""
-        return when {
-            src.startsWith("http") -> src
-            src.startsWith("//") -> "https:$src"
-            src.startsWith("/") -> {
-                val u = base.toHttpUrl()
-                "${u.scheme}://${u.host}$src"
-            }
-            else -> "$baseUrl/$src"
+internal data class SexkomixMangaItem(
+    val title: String,
+    val href: String,
+    val thumbnailUrl: String?,
+)
+
+internal data class SexkomixParsedList(
+    val items: List<SexkomixMangaItem>,
+    val hasNextPage: Boolean,
+)
+
+internal data class SexkomixParsedDetails(
+    val title: String,
+    val thumbnailUrl: String?,
+    val description: String?,
+    val genre: String,
+)
+
+internal fun buildSexkomixSearchUrl(baseUrl: String, page: Int, query: String): String {
+    val encoded = URLEncoder.encode(query.trim(), "UTF-8")
+    return "$baseUrl/search/?lang=pt&q=$encoded&page=$page"
+}
+
+internal fun parseSexkomixList(html: String, baseUrlStr: String, siteBaseUrl: String): SexkomixParsedList {
+    val doc = Jsoup.parse(html, baseUrlStr)
+    val items = doc.select("#sorting_block_box ~ ul#comix_directory > li.comix").mapNotNull { el ->
+        val a = el.selectFirst("a[href*='/comicsx_pt/']") ?: return@mapNotNull null
+        val href = resolveSexkomixUrl(a.attr("href"), baseUrlStr, siteBaseUrl)
+        val title = el.selectFirst(".comix_title h2 p, .comix_title h2")?.text()?.trim()
+            ?: el.selectFirst("img.comix_img")?.attr("alt")?.trim()
+            ?: href.trimEnd('/').substringAfterLast("/")
+        val thumbnailUrl = el.selectFirst("img.comix_img")?.let {
+            resolveSexkomixUrl(it.attr("data-src").ifBlank { it.attr("src") }, baseUrlStr, siteBaseUrl)
         }
+        SexkomixMangaItem(title = title, href = href, thumbnailUrl = thumbnailUrl)
+    }
+    val hasNext = doc.selectFirst("a.pstr-next") != null
+    return SexkomixParsedList(items = items, hasNextPage = hasNext)
+}
+
+internal fun parseSexkomixDetails(html: String, baseUrlStr: String, siteBaseUrl: String): SexkomixParsedDetails {
+    val doc = Jsoup.parse(html, baseUrlStr)
+    val title = listOf(
+        ".right_box .info_box h1 a",
+        ".right_box .info_box h1",
+        ".comix_title h1",
+        ".comix_title h2",
+        "h1",
+    ).firstNotNullOfOrNull { doc.selectFirst(it)?.text()?.trim()?.takeIf(String::isNotBlank) }.orEmpty()
+    val thumbnailUrl = listOf(
+        "#comix_cover_img",
+        "img.comix_img",
+        ".comix_img_box img",
+    ).firstNotNullOfOrNull { sel ->
+        doc.selectFirst(sel)?.let {
+            resolveSexkomixUrl(it.attr("data-src").ifBlank { it.attr("src") }, baseUrlStr, siteBaseUrl)
+        }?.takeIf(String::isNotBlank)
+    }
+    val description = listOf(
+        ".right_box .info_box > p:not(#image-count)",
+        ".description",
+        ".sinopsis",
+        ".comix_description",
+    ).firstNotNullOfOrNull { doc.selectFirst(it)?.text()?.trim()?.takeIf(String::isNotBlank) }
+    return SexkomixParsedDetails(
+        title = title,
+        thumbnailUrl = thumbnailUrl,
+        description = description,
+        genre = doc.select(".right_box .info_box a[href*='/categories/'], .right_box .info_box a[href*='/tag_pagex/']")
+            .joinToString { it.text().trim() },
+    )
+}
+
+internal fun parseSexkomixPages(html: String, baseUrlStr: String, siteBaseUrl: String): List<String> {
+    val doc = Jsoup.parse(html, baseUrlStr)
+    return doc.select("#comix_box #comix_pages_ul img.gallery-img").map { el ->
+        val src = el.attr("data-src").ifBlank { el.attr("src") }
+        resolveSexkomixUrl(src, baseUrlStr, siteBaseUrl)
+    }
+}
+
+internal fun resolveSexkomixUrl(src: String, base: String, siteBaseUrl: String): String {
+    if (src.isBlank()) return ""
+    return when {
+        src.startsWith("http") -> src
+        src.startsWith("//") -> "https:$src"
+        src.startsWith("/") -> {
+            val u = base.toHttpUrl()
+            "${u.scheme}://${u.host}$src"
+        }
+        else -> "$siteBaseUrl/$src"
     }
 }
