@@ -145,7 +145,8 @@ abstract class CorujaToon :
         }
 
         val details = apiSeries?.toSManga() ?: parsed?.details ?: manga
-        val apiChapters = apiSeries?.chapter.orEmpty()
+        val apiChapters = apiSeries?.allChapters.orEmpty()
+            .filter { it.id.isNotBlank() }
             .map { it.toSChapter(slug, id) }
             .sortedByDescending { it.chapterNumber }
         val chapterList = parsed?.chapters?.takeIf(List<SChapter>::isNotEmpty)

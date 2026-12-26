@@ -46,9 +46,13 @@ internal class SeriesDto(
     val type: String? = null,
     val artist: String? = null,
     val author: String? = null,
-    @SerialName("SeriesGenre") val genres: List<SeriesGenreDto> = emptyList(),
+    @SerialName("SeriesGenre") val seriesGenres: List<SeriesGenreDto> = emptyList(),
+    val genres: List<GenreDto> = emptyList(),
     @SerialName("Chapter") val chapter: List<ChapterDto> = emptyList(),
+    val chapters: List<ChapterDto> = emptyList(),
 ) {
+    val allChapters: List<ChapterDto> get() = chapter.ifEmpty { chapters }
+
     fun toSManga() = SManga.create().apply {
         url = "$slug|$id"
         title = this@SeriesDto.title.trim()
@@ -56,7 +60,8 @@ internal class SeriesDto(
         description = this@SeriesDto.description
         author = this@SeriesDto.author?.takeIf(String::isNotBlank)
         artist = this@SeriesDto.artist?.takeIf(String::isNotBlank)
-        genres = this@SeriesDto.genres.mapNotNull { it.Genre?.name }
+        genres = this@SeriesDto.genres.mapNotNull { it.name?.takeIf(String::isNotBlank) }
+            .ifEmpty { seriesGenres.mapNotNull { it.Genre?.name?.takeIf(String::isNotBlank) } }
         status = this@SeriesDto.status.toStatus()
     }
 }
@@ -65,7 +70,7 @@ internal class SeriesDto(
 internal class SeriesGenreDto(val Genre: GenreDto? = null)
 
 internal fun List<SeriesDto>.orderedByNewestChapter() = distinctBy { it.id }.sortedByDescending { series ->
-    series.chapter.maxOfOrNull { it.publishedAt.orEmpty() }.orEmpty()
+    series.allChapters.maxOfOrNull { it.publishedAt.orEmpty() }.orEmpty()
 }
 
 internal fun List<SeriesDto>.selectSeries(slug: String, id: String): SeriesDto? = firstOrNull { it.id == id } ?: firstOrNull { it.slug == slug }
@@ -75,7 +80,7 @@ internal class GenreDto(val name: String? = null)
 
 @Serializable
 internal class ChapterDto(
-    val id: String,
+    val id: String = "",
     val number: Double,
     val title: String? = null,
     val publishedAt: String? = null,
