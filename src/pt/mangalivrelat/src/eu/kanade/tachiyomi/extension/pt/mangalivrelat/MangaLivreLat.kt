@@ -159,16 +159,6 @@ abstract class MangaLivreLat : KeiSource() {
         return SMangaUpdate(updatedManga, updatedChapters)
     }
 
-    private fun parseChapterList(document: Document): List<SChapter> = document.select("ul.chapters-list li.chapter-item").map { el ->
-        SChapter.create().apply {
-            val link = el.selectFirst("a.chapter-link") ?: el.selectFirst("a")!!
-            setUrlWithoutDomain(link.attr("abs:href"))
-            val rawName = el.selectFirst(".chapter-number")?.text()?.trim() ?: link.text().trim()
-            name = formatChapterName(rawName)
-            dateUpload = parseRelativeDate(el.selectFirst(".chapter-date")?.text())
-        }
-    }
-
     // ============================== Pages ================================
     override suspend fun getPageList(chapter: SChapter): List<Page> {
         val document = client.get(getChapterUrl(chapter)).asJsoup()
@@ -188,6 +178,16 @@ abstract class MangaLivreLat : KeiSource() {
 }
 
 // ============================== Helpers ================================
+internal fun parseChapterList(document: Document): List<SChapter> = document.select("ul.chapters-list li.chapter-item").map { el ->
+    SChapter.create().apply {
+        val link = el.selectFirst("a.chapter-link") ?: el.selectFirst("a")!!
+        setUrlWithoutDomain(link.attr("abs:href"))
+        val rawName = el.selectFirst(".chapter-number")?.text()?.trim() ?: link.text().trim()
+        name = formatChapterName(rawName)
+        dateUpload = parseRelativeDate(el.selectFirst(".chapter-date")?.text())
+    }
+}.distinctBy { it.url }
+
 internal fun cleanThumbnailUrl(url: String): String = url.replace(Regex("""-\d+x\d+"""), "")
 
 internal fun formatChapterName(name: String): String = name

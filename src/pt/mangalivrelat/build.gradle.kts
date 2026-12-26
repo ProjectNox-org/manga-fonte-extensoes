@@ -6,16 +6,17 @@ plugins {
 
 keiyoushi {
     name = "MangaLivre.lat"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.MIXED
     libVersion = "1.6"
 
     source {
         lang = "pt-BR"
-        baseUrl = "https://mangalivre.lat"
+        baseUrl = "https://mangaler.site"
     }
 
     deeplink {
+        host("mangaler.site")
         host("mangalivre.lat")
         path("/manga/..*")
         path("/capitulo/..*")
