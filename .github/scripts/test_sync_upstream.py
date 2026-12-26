@@ -644,6 +644,34 @@ class PreservedInfraTest(GitFixture):
         self.assertEqual(Path("core/build.gradle.kts").read_text(), 'project(":stub")\n')
         self.assertEqual(Path("stub/src/Model.kt").read_text(), "new api\n")
 
+    def test_reconcile_updates_stale_upstream_core_files_and_keeps_nox_owned(self):
+        lang = "core/src/main/kotlin/keiyoushi/utils/Language.kt"
+        okhttp = "core/src/main/kotlin/keiyoushi/network/OkHttp.kt"
+        compat = "core/src/main/kotlin/keiyoushi/network/NoxAwaitCompat.kt"
+        self.write(lang, "old lang\n")
+        self.write(okhttp, "nox okhttp\n")
+        self.write(compat, "nox compat\n")
+        self.commit("nox head")
+        branch = self.git("rev-parse", "--abbrev-ref", "HEAD")
+        self.git("checkout", "-q", "-b", "upstream")
+        self.write(lang, "upstream comicTypeLanguage\n")
+        self.write(okhttp, "upstream okhttp\n")
+        self.git("rm", "-q", "--", compat)
+        self.commit("upstream core")
+        self.git("checkout", "-q", branch)
+
+        import contextlib
+        import io
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            sync_upstream.reconcile_upstream_owned_files("upstream")
+
+        self.assertEqual(Path(lang).read_text(), "upstream comicTypeLanguage\n")
+        self.assertEqual(Path(okhttp).read_text(), "nox okhttp\n")
+        self.assertEqual(Path(compat).read_text(), "nox compat\n")
+        self.assertIn(f"UPSTREAM_CORE_RECONCILED: {lang}", stdout.getvalue())
+        self.assertNotIn(f"UPSTREAM_CORE_RECONCILED: {okhttp}", stdout.getvalue())
+
     def test_new_upstream_core_file_is_kept(self):
         self.write("core/src/main/kotlin/keiyoushi/source/model/Exist.kt", "local\n")
         self.commit("base")

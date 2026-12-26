@@ -1690,12 +1690,37 @@ def _follows_upstream(path: str) -> bool:
 UPSTREAM_OWNED_FILES = ("core/build.gradle.kts", "stub")
 
 
+def _tree_blob_shas(ref: str, paths: tuple[str, ...]) -> dict[str, str]:
+    out = git("ls-tree", "-r", ref, "--", *paths)
+    blobs: dict[str, str] = {}
+    for line in out.splitlines():
+        if "\t" not in line:
+            continue
+        meta, path = line.split("\t", 1)
+        parts = meta.split()
+        if len(parts) >= 3 and parts[1] == "blob":
+            blobs[path] = parts[2]
+    return blobs
+
+
 def reconcile_upstream_owned_files(upstream_ref: str) -> None:
     """Force files that must track upstream even when upstream did not touch them."""
     for path in UPSTREAM_OWNED_FILES:
         if path_exists(upstream_ref, path):
             git("checkout", upstream_ref, "--", path)
             print(f"UPSTREAM_OWNED_APPLIED: {path}")
+
+    upstream_core = _tree_blob_shas(upstream_ref, CORE_UPSTREAM_PREFIXES)
+    local_core = _tree_blob_shas("HEAD", CORE_UPSTREAM_PREFIXES)
+    stale = sorted(
+        path
+        for path, sha in upstream_core.items()
+        if _follows_upstream(path) and local_core.get(path) != sha
+    )
+    if stale:
+        git("checkout", upstream_ref, "--", *stale)
+        for path in stale:
+            print(f"UPSTREAM_CORE_RECONCILED: {path}")
 
 
 def preserve_infra_paths(base: str, upstream_ref: str) -> list[str]:
