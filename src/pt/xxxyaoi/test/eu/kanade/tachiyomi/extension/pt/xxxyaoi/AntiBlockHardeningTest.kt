@@ -507,4 +507,60 @@ class AntiBlockHardeningTest {
         }
         assertTrue("Unexpected diagnostic/global markers in: ${offending.map { it.name }}", offending.isEmpty())
     }
+
+    @Test fun cleanProxyClientPreservesRateLimitAndTaggingInterceptorsWhileStrippingImagePipeline() {
+        class TaggingInterceptor : okhttp3.Interceptor {
+            override fun intercept(chain: okhttp3.Interceptor.Chain) = chain.proceed(chain.request())
+        }
+
+        class RateLimitInterceptor : okhttp3.Interceptor {
+            override fun intercept(chain: okhttp3.Interceptor.Chain) = chain.proceed(chain.request())
+        }
+        val tagging = TaggingInterceptor()
+        val rateLimiter = RateLimitInterceptor()
+        val transient = TransientRetryInterceptor()
+        val content = ImageContentInterceptor()
+        val recovery = ImageRecoveryInterceptor(
+            baseUrl = { "https://3xyaoi.com" },
+            cache = ChapterRuntimeCache(),
+            refreshClearance = {},
+            renewGate = { _, _ -> },
+            healViaWebView = { null },
+        )
+        val baseClient = OkHttpClient.Builder()
+            .addInterceptor(transient)
+            .addInterceptor(content)
+            .addInterceptor(recovery)
+            .addInterceptor(tagging)
+            .addNetworkInterceptor(rateLimiter)
+            .build()
+
+        val clean = buildCleanProxyClient(baseClient, imageRecovery = recovery, transientRetry = transient)
+        assertTrue(clean.interceptors.contains(tagging))
+        assertTrue(clean.networkInterceptors.contains(rateLimiter))
+        assertFalse(clean.interceptors.any { it is TransientRetryInterceptor })
+        assertFalse(clean.interceptors.any { it is ImageContentInterceptor })
+        assertFalse(clean.interceptors.any { it is ImageRecoveryInterceptor })
+
+        val mainCode = File("src/eu/kanade/tachiyomi/extension/pt/xxxyaoi/XXXYaoi.kt").readText()
+        assertFalse(
+            "cleanProxyClient must not remove RateLimitInterceptor",
+            mainCode.contains("it.javaClass.simpleName == \"RateLimitInterceptor\""),
+        )
+        assertFalse(
+            "cleanProxyClient must not remove TaggingInterceptor",
+            mainCode.contains("it.javaClass.simpleName == \"TaggingInterceptor\""),
+        )
+    }
+
+    @Test fun libraryRetryStopsOnCloudflareAndHardBlocks() {
+        assertTrue(shouldStopLibraryRetry(IOException(CLOUDFLARE_BLOCKED)))
+        assertTrue(shouldStopLibraryRetry(IOException("wrapped", IOException(CLOUDFLARE_BLOCKED))))
+        assertTrue(shouldStopLibraryRetry(IOException(SITE_PERMANENT_BAN)))
+        assertTrue(shouldStopLibraryRetry(IOException(CLOUDFLARE_WAF_BLOCKED)))
+        assertTrue(shouldStopLibraryRetry(IOException(SITE_RESTRICTED)))
+        assertTrue(shouldStopLibraryRetry(IOException(RATE_LIMITED)))
+        assertTrue(shouldStopLibraryRetry(IOException(WEBVIEW_UPDATE_REQUIRED)))
+        assertFalse(shouldStopLibraryRetry(IOException("A biblioteca do site recusou o pedido, tente novamente")))
+    }
 }

@@ -188,19 +188,11 @@ abstract class XXXYaoi : KeiSource() {
     }
 
     private val cleanProxyClient: OkHttpClient by lazy {
-        client.newBuilder().apply {
-            interceptors().removeAll {
-                it === imageRecovery ||
-                    it === transientRetry ||
-                    it is ImageRecoveryInterceptor ||
-                    it is TransientRetryInterceptor ||
-                    it is ImageContentInterceptor ||
-                    it.javaClass.simpleName == "TaggingInterceptor"
-            }
-            networkInterceptors().removeAll {
-                it.javaClass.simpleName == "RateLimitInterceptor"
-            }
-        }.build()
+        buildCleanProxyClient(
+            baseClient = client,
+            imageRecovery = imageRecovery,
+            transientRetry = transientRetry,
+        )
     }
 
     override fun Headers.Builder.configureHeaders() = apply {
@@ -282,7 +274,7 @@ abstract class XXXYaoi : KeiSource() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
-                if (e.isHardBlockError()) throw e
+                if (shouldStopLibraryRetry(e)) throw e
                 libraryConfig = null
             } catch (e: Exception) {
                 libraryConfig = null
@@ -347,7 +339,7 @@ abstract class XXXYaoi : KeiSource() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (e.isHardBlockError()) throw e
+                if (shouldStopLibraryRetry(e)) throw e
                 libraryConfig = null
                 if (attempt == 1) {
                     SafeLog.w("library: AJAX failed after retry (${e.message})")
@@ -399,13 +391,22 @@ abstract class XXXYaoi : KeiSource() {
             .build()
         // Use ensureSuccess=false to read response.code directly without calling HttpException.getCode(),
         // which throws NoSuchMethodError on Project Nox v0.3.7 and some Mihon forks.
-        var (code, retryAfter, text) = try {
+        var (code, cfMitigated, retryAfter, text) = try {
             client.post(ajaxUrl, Fetch.XHR.from(libraryUrl.toString()), body, ensureSuccess = false).use { response ->
-                Triple(response.code, response.header("Retry-After")?.trim()?.toLongOrNull(), response.body.string())
+                Quad(
+                    response.code,
+                    response.header("cf-mitigated"),
+                    response.header("Retry-After")?.trim()?.toLongOrNull(),
+                    response.body.string(),
+                )
             }
         } catch (e: IOException) {
-            if (e.isHardBlockError()) throw e
+            if (shouldStopLibraryRetry(e)) throw e
             throw IOException(LIBRARY_REFUSED, e)
+        }
+        circuitBreaker.tripFromBodyIfBlocked(text)?.let { throw it }
+        if (cfMitigated.equals("challenge", ignoreCase = true) || isCloudflareChallengeBody(text)) {
+            throw IOException(CLOUDFLARE_BLOCKED)
         }
         // Fallback to GET if server returns 405 Method Not Allowed on the AJAX endpoint
         if (code == 405) {
@@ -421,13 +422,22 @@ abstract class XXXYaoi : KeiSource() {
                 .addQueryParameter("page", page.toString())
                 .build()
             val getResult = client.get(getUrl, Fetch.XHR.from(libraryUrl.toString()), ensureSuccess = false).use { response ->
-                Triple(response.code, response.header("Retry-After")?.trim()?.toLongOrNull(), response.body.string())
+                Quad(
+                    response.code,
+                    response.header("cf-mitigated"),
+                    response.header("Retry-After")?.trim()?.toLongOrNull(),
+                    response.body.string(),
+                )
             }
-            code = getResult.first
-            retryAfter = getResult.second
-            text = getResult.third
+            code = getResult.code
+            cfMitigated = getResult.cfMitigated
+            retryAfter = getResult.retryAfter
+            text = getResult.body
+            circuitBreaker.tripFromBodyIfBlocked(text)?.let { throw it }
+            if (cfMitigated.equals("challenge", ignoreCase = true) || isCloudflareChallengeBody(text)) {
+                throw IOException(CLOUDFLARE_BLOCKED)
+            }
         }
-        circuitBreaker.tripFromBodyIfBlocked(text)?.let { throw it }
         if (code == 429) throw circuitBreaker.tripRateLimit(retryAfter)
         if (code !in 200..299) {
             SafeLog.w("library: AJAX HTTP $code")
@@ -733,6 +743,31 @@ abstract class XXXYaoi : KeiSource() {
         private const val GATE_REFUSED = "O site não liberou as imagens do capítulo, tente novamente"
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
     }
+}
+
+internal fun buildCleanProxyClient(
+    baseClient: OkHttpClient,
+    imageRecovery: Interceptor? = null,
+    transientRetry: Interceptor? = null,
+): OkHttpClient = baseClient.newBuilder().apply {
+    // Keep TaggingInterceptor and RateLimitInterceptor so hidden WebView proxied GETs still obey 1/1s.
+    interceptors().removeAll {
+        (imageRecovery != null && it === imageRecovery) ||
+            (transientRetry != null && it === transientRetry) ||
+            it is ImageRecoveryInterceptor ||
+            it is TransientRetryInterceptor ||
+            it is ImageContentInterceptor
+    }
+}.build()
+
+internal fun shouldStopLibraryRetry(error: Throwable): Boolean = generateSequence(error) { it.cause }.any { cause ->
+    val msg = cause.message
+    msg == SITE_PERMANENT_BAN ||
+        msg == CLOUDFLARE_WAF_BLOCKED ||
+        msg == SITE_RESTRICTED ||
+        msg == RATE_LIMITED ||
+        msg == WEBVIEW_UPDATE_REQUIRED ||
+        msg == CLOUDFLARE_BLOCKED
 }
 
 internal fun parseCatalogCards(document: Document): List<SManga> {
