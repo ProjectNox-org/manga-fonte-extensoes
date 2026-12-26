@@ -54,20 +54,7 @@ abstract class HqDeSexo : KeiSource() {
         return fetchList(url)
     }
 
-    private suspend fun fetchList(url: String): MangasPage {
-        val document = client.get(url, Fetch.DOCUMENT).asJsoup()
-        // Ads in the grid link to /anuncio/click/ instead of a comic page
-        val mangas = document.select(".listamaster .thumb:has(h3.titulo a[href$=.html])").map { card ->
-            val link = card.selectFirst("h3.titulo a")!!
-            SManga.create().apply {
-                setUrlWithoutDomain(link.absUrl("href"))
-                title = link.text()
-                thumbnailUrl = card.selectFirst(".img img")?.absUrl("src")
-            }
-        }
-
-        return MangasPage(mangas, document.selectFirst(".paginacao li.current + li > a") != null)
-    }
+    private suspend fun fetchList(url: String): MangasPage = parseHqDeSexoListing(client.get(url, Fetch.DOCUMENT).asJsoup())
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         if (url.host != host || url.pathSegments.size != 1 || !url.encodedPath.endsWith(".html")) return null
@@ -147,4 +134,24 @@ abstract class HqDeSexo : KeiSource() {
         private const val PAGE_SELECTOR = "article.post img.full"
         private val DATE_FORMAT = DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH)
     }
+}
+
+private const val NOT_FOUND_HEADING = "Conteúdo não encontrado"
+
+internal fun parseHqDeSexoListing(document: Document): MangasPage {
+    if (document.selectFirst("main .titspace > h2")?.text().equals(NOT_FOUND_HEADING, ignoreCase = true)) {
+        return MangasPage(emptyList(), false)
+    }
+
+    // Ads in the grid link to /anuncio/click/ instead of a comic page
+    val mangas = document.select(".listamaster .thumb:has(h3.titulo a[href$=.html])").map { card ->
+        val link = card.selectFirst("h3.titulo a")!!
+        SManga.create().apply {
+            setUrlWithoutDomain(link.absUrl("href"))
+            title = link.text()
+            thumbnailUrl = card.selectFirst(".img img")?.absUrl("src")
+        }
+    }
+
+    return MangasPage(mangas, document.selectFirst(".paginacao li.current + li > a") != null)
 }
