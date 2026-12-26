@@ -2,8 +2,10 @@ package eu.kanade.tachiyomi.extension.all.miauscan
 
 import eu.kanade.tachiyomi.multisrc.mangathemesia.MangaThemesia
 import keiyoushi.annotation.Source
+import keiyoushi.source.model.Page
 import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
@@ -47,6 +49,12 @@ abstract class MiauScan : MangaThemesia() {
         dateUpload = element.selectFirst(".lm4-chapter-date")?.text().parseChapterDate()
     }
 
+    override fun pageListParse(document: Document): List<Page> = super.pageListParse(document).map { page ->
+        val imageUrl = page.imageUrl ?: return@map page
+        val rewritten = rewriteLegacyImageUrl(imageUrl, baseUrl)
+        if (rewritten == imageUrl) page else Page(page.index, imageUrl = rewritten)
+    }
+
     override fun Element.imgAttr(): String = when {
         hasAttr("data-lm-orig-src") -> attr("abs:data-lm-orig-src")
         hasAttr("data-lazy-src") -> attr("abs:data-lazy-src")
@@ -61,5 +69,19 @@ abstract class MiauScan : MangaThemesia() {
         const val PORTUGUESE_GENRE_ID = "307"
 
         val PORTUGUESE_SUFFIX = "^\\(\\s*Portugu[êe]s\\s*\\)\\s*".toRegex(RegexOption.IGNORE_CASE)
+
+        private val LEGACY_IMAGE_HOSTS = setOf("miauscans.com", "www.miauscans.com")
+
+        internal fun rewriteLegacyImageUrl(url: String, targetBaseUrl: String): String {
+            val parsed = url.toHttpUrlOrNull() ?: return url
+            if (parsed.host.lowercase() !in LEGACY_IMAGE_HOSTS) return url
+            val target = targetBaseUrl.toHttpUrlOrNull() ?: return url
+            return parsed.newBuilder()
+                .scheme(target.scheme)
+                .host(target.host)
+                .port(target.port)
+                .build()
+                .toString()
+        }
     }
 }
