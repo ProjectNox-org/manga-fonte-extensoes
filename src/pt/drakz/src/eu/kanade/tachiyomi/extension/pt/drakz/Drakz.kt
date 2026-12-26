@@ -130,7 +130,7 @@ abstract class Drakz : KeiSource() {
     }
 
     private suspend fun getChapters(manhwaId: String) = client.get(
-        "$REST_URL/manhwa_chapters?select=chapterNumber,title,created_at&manhwa_id=eq.$manhwaId&order=chapterNumber.desc",
+        "$REST_URL/manhwa_chapters?select=chapter_number,title,created_at&manhwa_id=eq.$manhwaId&order=chapter_number.desc",
     ).parseAs<List<ChapterDto>>().map { it.toSChapter(manhwaId) }
 
     private suspend fun paginate(works: List<WorkDto>, page: Int): MangasPage {

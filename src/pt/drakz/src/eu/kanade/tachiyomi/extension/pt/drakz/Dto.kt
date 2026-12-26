@@ -56,15 +56,15 @@ internal class ChapterSummaryDto(
 
 @Serializable
 internal class ChapterDto(
-    @SerialName("chapterNumber") private val chapterNumber: Float,
+    @SerialName("chapter_number") private val chapterNumber: Float,
     private val title: String? = null,
     @SerialName("created_at") private val createdAt: String? = null,
 ) {
     fun toSChapter(manhwaId: String) = SChapter.create().apply {
-        val number = chapterNumber.display()
+        val number = this@ChapterDto.chapterNumber.display()
         url = "$manhwaId/$number"
         name = title?.takeIf(String::isNotBlank) ?: "Capítulo $number"
-        this.chapterNumber = chapterNumber
+        this.chapterNumber = this@ChapterDto.chapterNumber
         dateUpload = createdAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrDefault(0L) } ?: 0L
     }
 }
