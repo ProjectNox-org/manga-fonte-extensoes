@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.extension.pt.tankouhentai
 
-import eu.kanade.tachiyomi.multisrc.madara.Madara
-import eu.kanade.tachiyomi.multisrc.madara.MadaraBase.ChapterMode
+import eu.kanade.tachiyomi.multisrc.madara.MadaraNoAjax
 import keiyoushi.annotation.Source
 import keiyoushi.network.rateLimit
 import okhttp3.OkHttpClient
@@ -10,9 +9,16 @@ import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
 
 @Source
-abstract class TankouHentai : Madara() {
+abstract class TankouHentai : MadaraNoAjax() {
     override val chapterMode = ChapterMode.MangaAjax
-    override val chapterDateFormat = DateTimeFormatter.ofPattern("dd 'de' MMMM 'de' yyyy", Locale("pt", "BR"))
+    override val chapterDateFormat = DateTimeFormatter.ofPattern("d 'de' MMMM 'de' yyyy", Locale("pt", "BR"))
+
+    // Search HTML omits data-post-id, /feed/ returns HTTP 500, and HEAD has no shortlink header;
+    // disabling post IDs avoids sequential fallback requests per search and preserves pagination.
+    override val supportsPostId = false
+
+    // /manga/ does not expose div.genres or /manga-genre/ links; sort filter still works offline.
+    override val supportsFilterFetching = false
 
     override fun OkHttpClient.Builder.configureClient() = rateLimit(1, 2.seconds) { !it.encodedPath.startsWith("/wp-content/uploads/") }
 }
