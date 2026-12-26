@@ -47,19 +47,7 @@ abstract class HentaiYaoi : KeiSource() {
     private fun listUrl(path: String, page: Int): HttpUrl = (if (page > 1) "$baseUrl/${path}page/$page/" else "$baseUrl/$path").toHttpUrl()
 
     // The listings mix in cards for a partner site
-    private fun mangaListParse(document: Document): MangasPage {
-        val host = baseUrl.toHttpUrl().host
-        val mangas = document.select(".lista .thumb-conteudo > a[href]")
-            .filter { it.absUrl("href").toHttpUrlOrNull()?.host == host }
-            .map { anchor ->
-                SManga.create().apply {
-                    setUrlWithoutDomain(anchor.absUrl("href"))
-                    title = anchor.selectFirst(".thumb-titulo")!!.text()
-                    thumbnailUrl = anchor.selectFirst("img")?.absUrl("src")
-                }
-            }
-        return MangasPage(mangas, document.selectFirst("ul.paginacao li.next") != null)
-    }
+    private fun mangaListParse(document: Document): MangasPage = parseHentaiYaoiMangaList(document, baseUrl)
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         if (url.host != baseUrl.toHttpUrl().host) return null
@@ -116,4 +104,24 @@ abstract class HentaiYaoi : KeiSource() {
         .mapIndexed { index, img -> Page(index, imageUrl = img.absUrl("src")) }
 
     override fun getFilterList(data: JsonElement?) = getFilters()
+}
+
+internal fun parseHentaiYaoiMangaList(document: Document, baseUrl: String): MangasPage {
+    val hasNoResults = document.select(".pagina-titulo, h1, h2")
+        .any { heading -> heading.ownText().contains("Nenhum resultado", ignoreCase = true) }
+    if (hasNoResults) {
+        return MangasPage(emptyList(), false)
+    }
+
+    val host = baseUrl.toHttpUrl().host
+    val mangas = document.select(".lista .thumb-conteudo > a[href]")
+        .filter { it.absUrl("href").toHttpUrlOrNull()?.host == host }
+        .map { anchor ->
+            SManga.create().apply {
+                setUrlWithoutDomain(anchor.absUrl("href"))
+                title = anchor.selectFirst(".thumb-titulo")!!.text()
+                thumbnailUrl = anchor.selectFirst("img")?.absUrl("src")
+            }
+        }
+    return MangasPage(mangas, document.selectFirst("ul.paginacao li.next") != null)
 }
