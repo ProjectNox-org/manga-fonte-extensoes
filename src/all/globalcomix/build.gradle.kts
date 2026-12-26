@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "GlobalComix"
-    versionCode = 4
+    versionCode = 5
     contentWarning = ContentWarning.MIXED
 
     listOf(
@@ -31,7 +31,20 @@ keiyoushi {
     }
 }
 
-dependencies {
+android {
+    sourceSets.named("test") {
+        kotlin.directories.add("test")
+    }
+}
 
+dependencies {
     implementation(project(":lib:i18n"))
+
+    testImplementation(libs.junit)
+    testImplementation(libs.bundles.common)
+    testImplementation(libs.tachiyomi.lib.v16)
+}
+
+tasks.matching { it.name.startsWith("ksp") && it.name.contains("UnitTest") }.configureEach {
+    enabled = false
 }

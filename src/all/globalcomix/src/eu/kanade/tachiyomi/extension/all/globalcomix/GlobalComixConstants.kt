@@ -19,6 +19,8 @@ const val API_URL = "https://api.globalcomix.com/v1"
 const val API_MANGA_URL = "$API_URL/read"
 const val API_CHAPTER_URL = "$API_URL/readV2"
 const val API_SEARCH_URL = "$API_URL/comics"
+const val API_TEXT_SEARCH_URL = "$API_URL/search/query"
+const val SEARCH_PAGE_SIZE = 24
 
 const val CLIENT_ID = "gck_d0f170d5729446dcb3b55e6b3ebc7bf6"
 

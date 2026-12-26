@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.extension.all.globalcomix.dto.EntityDto
 import eu.kanade.tachiyomi.extension.all.globalcomix.dto.MangaDataDto.Companion.createManga
 import eu.kanade.tachiyomi.extension.all.globalcomix.dto.MangaDto
 import eu.kanade.tachiyomi.extension.all.globalcomix.dto.MangasDto
+import eu.kanade.tachiyomi.extension.all.globalcomix.dto.SearchQueryResponseDto
 import eu.kanade.tachiyomi.extension.all.globalcomix.dto.UnknownEntity
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.FilterList
@@ -89,13 +90,12 @@ abstract class GlobalComix :
 
     override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(3)
 
-    private suspend fun simpleQuery(page: Int, orderBy: String?, query: String?): MangasPage {
+    private suspend fun simpleQuery(page: Int, orderBy: String?): MangasPage {
         val url = API_SEARCH_URL.toHttpUrl().newBuilder()
             .addQueryParameter("lang_id[]", extLang)
             .addQueryParameter("p", page.toString())
 
         orderBy?.let { url.addQueryParameter("sort", it) }
-        query?.let { url.addQueryParameter("q", it) }
 
         return client.get(url.build(), Fetch.XHR).parseAs<MangasDto>().payload!!.let { dto ->
             MangasPage(
@@ -105,9 +105,9 @@ abstract class GlobalComix :
         }
     }
 
-    override suspend fun getPopularMangaList(page: Int): MangasPage = simpleQuery(page, orderBy = null, query = null)
+    override suspend fun getPopularMangaList(page: Int): MangasPage = simpleQuery(page, orderBy = null)
 
-    override suspend fun getLatestMangaList(page: Int): MangasPage = simpleQuery(page, "recent", query = null)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = simpleQuery(page, "recent")
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         if (url.host != baseUrl.toHttpUrl().host) return null
@@ -116,7 +116,16 @@ abstract class GlobalComix :
         return fetchMangaBySlug(mangaSlugId)
     }
 
-    override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = simpleQuery(page, orderBy = "relevance", query)
+    override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
+        val trimmedQuery = query.trim()
+        if (trimmedQuery.isEmpty()) {
+            return simpleQuery(page, orderBy = null)
+        }
+
+        val url = buildSearchUrl(extLang, page, trimmedQuery)
+        val response = client.get(url, Fetch.XHR).parseAs<SearchQueryResponseDto>()
+        return parseSearchPage(response, page)
+    }
 
     override fun getMangaUrl(manga: SManga): String = "$WEB_COMIC_URL/${resolveSlug(manga)}"
 
@@ -210,6 +219,26 @@ abstract class GlobalComix :
         fun titleToSlug(title: String) = title.trim()
             .lowercase(Locale.US)
             .replace(titleSpecialCharactersRegex, "-")
+
+        internal fun buildSearchUrl(extLang: String, page: Int, query: String): HttpUrl = API_TEXT_SEARCH_URL.toHttpUrl().newBuilder()
+            .addQueryParameter("context", "series")
+            .addQueryParameter("lang_id[]", extLang)
+            .addQueryParameter("p", page.toString())
+            .addQueryParameter("perpage", SEARCH_PAGE_SIZE.toString())
+            .addQueryParameter("sort", "relevance")
+            .addQueryParameter("q", query)
+            .build()
+
+        internal fun parseSearchPage(
+            response: SearchQueryResponseDto,
+            page: Int,
+            pageSize: Int = SEARCH_PAGE_SIZE,
+        ): MangasPage {
+            val series = response.payload?.results?.series ?: return MangasPage(emptyList(), false)
+            val mangas = series.items.map { it.toSManga() }
+            val hasNextPage = mangas.isNotEmpty() && page * pageSize < series.total
+            return MangasPage(mangas, hasNextPage)
+        }
 
         val titleSpecialCharactersRegex = "[^a-z0-9]+".toRegex()
         val dateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
