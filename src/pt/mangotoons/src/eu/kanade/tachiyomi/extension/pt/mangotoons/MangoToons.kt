@@ -21,7 +21,9 @@ import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
+import keiyoushi.network.Fetch
 import keiyoushi.network.call
+import keiyoushi.network.fetch
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
 import keiyoushi.source.model.MangasPage
@@ -271,7 +273,6 @@ internal class MangoToonsSessionManager(
         .set("Accept", "application/json")
         .set("Origin", baseUrl)
         .set("Referer", "$baseUrl/")
-        .set("X-Requested-With", "XMLHttpRequest")
         .apply {
             if (!token.isNullOrBlank()) {
                 set("Authorization", "Bearer $token")
@@ -366,6 +367,7 @@ internal class MangoToonsSessionManager(
         val req = Request.Builder()
             .url("$apiUrl/auth/login")
             .headers(loginHeaders)
+            .fetch(Fetch.XHR.from("$baseUrl/"))
             .post(payload.toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
@@ -448,6 +450,7 @@ internal class MangoToonsSessionManager(
         val request = Request.Builder()
             .url(url)
             .headers(apiHeaders(token))
+            .fetch(Fetch.XHR.from("$baseUrl/"))
             .get()
             .build()
         return requestExecutor(request)

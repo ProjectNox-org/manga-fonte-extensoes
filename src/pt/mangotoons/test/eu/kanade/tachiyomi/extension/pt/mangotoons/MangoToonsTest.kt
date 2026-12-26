@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.extension.pt.mangotoons
 
+import keiyoushi.network.Fetch
 import keiyoushi.source.model.SManga
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -127,11 +128,16 @@ class MangoToonsTest {
                         val body = req.body!!.let { b -> Buffer().also { b.writeTo(it) }.readUtf8() }
                         assertTrue(body.contains("\"email\":\"user@example.com\""))
                         assertTrue(body.contains("\"password\":\"secret-pass\""))
-                        assertEquals("XMLHttpRequest", req.header("X-Requested-With"))
+                        assertNull(req.header("X-Requested-With"))
+                        assertEquals(Fetch.Kind.XHR, req.tag(Fetch.Kind::class.java))
+                        assertEquals("https://mangotoons.com", req.header("Origin"))
+                        assertEquals("https://mangotoons.com/", req.header("Referer"))
                         makeResponse(req, 200, "application/json", """{"token":{"access_token":"fresh.jwt.token"}}""")
                     }
                     "/api/v1/obras" -> {
                         assertEquals("Bearer fresh.jwt.token", req.header("Authorization"))
+                        assertNull(req.header("X-Requested-With"))
+                        assertEquals(Fetch.Kind.XHR, req.tag(Fetch.Kind::class.java))
                         assertEquals("https://mangotoons.com", req.header("Origin"))
                         assertEquals("https://mangotoons.com/", req.header("Referer"))
                         makeResponse(req, 200, "application/json", """{"pagina":1,"total_paginas":1,"obras":[]}""")
@@ -311,6 +317,27 @@ class MangoToonsTest {
         val body = mgr.getJson("https://api.mangotoons.com/api/v1/obras".toHttpUrl())
         assertTrue(body.contains("\"obras\":[]"))
         assertEquals("web.jwt.token", store.getToken())
+    }
+
+    @Test
+    fun `apiHeaders omits X-Requested-With and sets bearer auth only when token is present`() {
+        val mgr = MangoToonsSessionManager(
+            baseUrl = "https://mangotoons.com",
+            apiUrl = "https://api.mangotoons.com/api/v1",
+            credentials = FakeCreds("", ""),
+            tokenStore = FakeTokenStore(null),
+            requestExecutor = { error("Should not hit network") },
+        )
+        val unauth = mgr.apiHeaders(token = null)
+        assertNull(unauth["X-Requested-With"])
+        assertNull(unauth["Authorization"])
+        assertEquals("application/json", unauth["Accept"])
+        assertEquals("https://mangotoons.com", unauth["Origin"])
+        assertEquals("https://mangotoons.com/", unauth["Referer"])
+
+        val auth = mgr.apiHeaders(token = "jwt.token")
+        assertNull(auth["X-Requested-With"])
+        assertEquals("Bearer jwt.token", auth["Authorization"])
     }
 
     private class FakeCreds(var emailValue: String, var passwordValue: String) : MangoToonsCredentialStore {
