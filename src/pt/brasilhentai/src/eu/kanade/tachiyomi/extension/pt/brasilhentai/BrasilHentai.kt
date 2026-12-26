@@ -19,8 +19,10 @@ import keiyoushi.utils.tryParse
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
 import kotlin.time.Instant
 
 @Source
@@ -32,15 +34,15 @@ abstract class BrasilHentai : KeiSource() {
     override suspend fun getPopularMangaList(page: Int) = popularMangaParse(client.get("$baseUrl/page/$page", Fetch.DOCUMENT).asJsoup())
 
     private fun popularMangaParse(document: Document): MangasPage {
-        val mangas = document.select(".content-area article").map { element ->
+        val mangas = selectMangaArticles(document).mapNotNull { element ->
+            val anchor = element.selectFirst("a[title]") ?: return@mapNotNull null
             SManga.create().apply {
-                val anchor = element.selectFirst("a[title]")!!
                 title = anchor.attr("title")
                 thumbnailUrl = element.selectFirst("img")?.absUrl("src")
                 setUrlWithoutDomain(anchor.absUrl("href"))
             }
         }
-        val hasNextPage = document.selectFirst(".next.page-numbers") != null
+        val hasNextPage = mangas.isNotEmpty() && document.selectFirst(".next.page-numbers") != null
         return MangasPage(mangas, hasNextPage)
     }
 
@@ -77,6 +79,19 @@ abstract class BrasilHentai : KeiSource() {
         fetchChapters: Boolean,
     ): SMangaUpdate {
         val doc = client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup()
+        val chapterList = if (isTufosAffiliateDetail(doc)) {
+            emptyList()
+        } else {
+            listOf(
+                SChapter.create().apply {
+                    name = "Capítulo único"
+                    url = manga.url
+                    dateUpload = Instant.tryParse(
+                        doc.selectFirst(".entry-date.published")?.attr("datetime"),
+                    )
+                },
+            )
+        }
 
         return SMangaUpdate(
             SManga.create().apply {
@@ -89,22 +104,18 @@ abstract class BrasilHentai : KeiSource() {
                 author = doc.selectFirst(".author")?.text()
                 status = SManga.Status.COMPLETED
             },
-            listOf(
-                SChapter.create().apply {
-                    name = "Capítulo único"
-                    url = manga.url
-                    dateUpload = Instant.tryParse(
-                        doc.selectFirst(".entry-date.published")?.attr("datetime"),
-                    )
-                },
-            ),
+            chapterList,
         )
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
         val document = client.get(getChapterUrl(chapter), Fetch.DOCUMENT).asJsoup()
-        return document.select(".entry-content p > img").mapIndexed { index, element ->
-            Page(index, imageUrl = element.absUrl("src"))
+        val imageUrls = parsePageUrls(document)
+        if (imageUrls.isEmpty() && isTufosAffiliateDetail(document)) {
+            throw Exception("Post promocional externo (Tufos) sem páginas disponíveis no site.")
+        }
+        return imageUrls.mapIndexed { index, imageUrl ->
+            Page(index, imageUrl = imageUrl)
         }
     }
 
@@ -123,4 +134,29 @@ abstract class BrasilHentai : KeiSource() {
                 ?.let { CategoryFilter("Categoria", it.toList()) },
         ),
     )
+}
+
+private val TUFOS_HOST_REGEX = Regex("""(?:^|\.)tufos\.com\.br$""", RegexOption.IGNORE_CASE)
+
+internal fun isTufosAffiliateUrl(rawUrl: String): Boolean {
+    val url = rawUrl.trim().toHttpUrlOrNull() ?: return false
+    return TUFOS_HOST_REGEX.containsMatchIn(url.host)
+}
+
+internal fun isTufosAffiliateCard(article: Element): Boolean {
+    val entryContent = article.selectFirst(".entry-content") ?: return false
+    val hasTufosLink = entryContent.select("a[href]").any { isTufosAffiliateUrl(it.absUrl("href")) }
+    return hasTufosLink && entryContent.selectFirst("a.more-link") == null
+}
+
+internal fun selectMangaArticles(document: Document): List<Element> = document.select(".content-area article").filterNot(::isTufosAffiliateCard)
+
+internal fun parsePageUrls(document: Document): List<String> = document.select(".entry-content p > img")
+    .map { it.absUrl("src") }
+    .filter { it.isNotBlank() }
+
+internal fun isTufosAffiliateDetail(document: Document): Boolean {
+    val entryContent = document.selectFirst(".entry-content") ?: return false
+    if (parsePageUrls(document).isNotEmpty()) return false
+    return entryContent.select("a[href]").any { isTufosAffiliateUrl(it.absUrl("href")) }
 }
