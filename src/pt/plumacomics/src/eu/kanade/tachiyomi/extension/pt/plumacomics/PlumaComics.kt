@@ -18,14 +18,26 @@ import keiyoushi.utils.parseAs
 import keiyoushi.utils.string
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import kotlin.time.Duration.Companion.seconds
 
 @Source
 abstract class PlumaComics : KeiSource() {
+    override val imageFetch: Fetch get() = Fetch.IMAGE.from(baseUrl)
+
     override fun OkHttpClient.Builder.configureClient() = rateLimit(3, 1.seconds)
+
+    override fun getImageRequest(page: Page): Request {
+        val imageUrl = page.imageUrl
+        if (imageUrl.isNullOrBlank()) {
+            return super.getImageRequest(page)
+        }
+        return buildPlumaImageRequest(imageUrl, baseUrl, headers)
+    }
 
     override suspend fun getPopularMangaList(page: Int): MangasPage = getSearchMangaList(
         page,
@@ -77,9 +89,14 @@ abstract class PlumaComics : KeiSource() {
         val document = client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup()
 
         manga.apply {
-            title = document.selectFirst("meta[property*=title]")!!.text().substringBeforeLast("|")
+            title = document.selectFirst("meta[property*=title]")
+                ?.attr("content")
+                ?.substringBeforeLast("|")
+                ?.trim()
+                ?.takeIf(String::isNotEmpty)
+                ?: document.selectFirst("h1")!!.text()
             thumbnailUrl = document.selectFirst("img.object-cover")?.absUrl("src")
-            description = document.selectFirst("div p.text-neutral-300.text-sm")?.text()
+            description = document.selectFirst("p.whitespace-pre-line, div p.text-neutral-300.text-sm")?.text()
             genre = document.select("a[href*='?genre=']").joinToString { it.text() }
         }
 
@@ -103,4 +120,16 @@ abstract class PlumaComics : KeiSource() {
     ) : Filter.Select<String>(displayName, vals.map { it.first }.toTypedArray(), 0) {
         val selected: String get() = vals[state].second
     }
+}
+
+internal fun buildPlumaImageRequest(imageUrl: String, baseUrl: String, baseHeaders: Headers): Request {
+    val referer = "${baseUrl.trimEnd('/')}/"
+    val imageHeaders = baseHeaders.newBuilder()
+        .set("Referer", referer)
+        .build()
+
+    return Request.Builder()
+        .url(imageUrl)
+        .headers(imageHeaders)
+        .build()
 }
