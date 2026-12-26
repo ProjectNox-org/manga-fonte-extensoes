@@ -518,6 +518,59 @@ class BlackoutComicsTest {
     }
 
     @Test
+    fun parsePopularCardsSupportsRkItemRankingLayoutAndFallbacks() {
+        val rankingDoc = Jsoup.parse(
+            """
+            <html><body>
+              <ol class="rk-list">
+                <li class="rk-item rk-place-1 rk-podium">
+                  <a href="$baseUrl/comics/262" class="rk-link" aria-label="1º lugar: O Celular da Professora">
+                    <div class="rk-visual">
+                      <svg class="rk-num" aria-hidden="true"></svg>
+                      <div class="rk-cover">
+                        <img src="$baseUrl/projects/6b2de745aa3a2/info/cover1.webp" class="server-cover-image" alt="O Celular da Professora">
+                      </div>
+                    </div>
+                    <div class="rk-info">
+                      <h2 class="rk-title">O Celular da Professora</h2>
+                    </div>
+                  </a>
+                </li>
+                <li class="rk-item rk-place-2 rk-podium">
+                  <a href="$baseUrl/comics/258" class="rk-link" aria-label="2º lugar: Fallback Aria">
+                    <img src="$baseUrl/media/badge.png" alt="Badge">
+                    <div class="rk-cover">
+                      <img src="$baseUrl/projects/abc/info/cover2.webp" alt="Conexão Sem Fio Onahole">
+                    </div>
+                  </a>
+                </li>
+                <li class="rk-item rk-place-3 rk-podium">
+                  <a href="$baseUrl/comics/161" class="rk-link" aria-label="3º lugar: Troca de Mães">
+                    <div class="rk-cover">
+                      <img src="$baseUrl/projects/def/info/cover3.webp" alt="">
+                    </div>
+                  </a>
+                </li>
+              </ol>
+            </body></html>
+            """.trimIndent(),
+            baseUrl,
+        )
+
+        val popular = BlackoutComics.parsePopularCardData(rankingDoc)
+        assertEquals(3, popular.size)
+        assertEquals("/comics/262", popular[0].url)
+        assertEquals("O Celular da Professora", popular[0].title)
+        assertEquals("$baseUrl/projects/6b2de745aa3a2/info/cover1.webp", popular[0].thumbnailUrl)
+        assertEquals("/comics/258", popular[1].url)
+        assertEquals("Conexão Sem Fio Onahole", popular[1].title)
+        assertEquals("$baseUrl/projects/abc/info/cover2.webp", popular[1].thumbnailUrl)
+        assertEquals("/comics/161", popular[2].url)
+        assertEquals("Troca de Mães", popular[2].title)
+        assertEquals("$baseUrl/projects/def/info/cover3.webp", popular[2].thumbnailUrl)
+    }
+
+    @Test
     fun parseMangaDetailsAndChapterListPreserveUrlsAndMetadata() {
         val detailHtml = """
             <html><body>
@@ -563,7 +616,7 @@ class BlackoutComicsTest {
         assertEquals("Drama, Romance", manga.genre)
         assertTrue(manga.description.contains("Sinopse da obra."))
         assertTrue(manga.description.contains("Someone stop her!"))
-        assertEquals(SManga.Status.ONGOING, manga.status)
+        assertEquals(SManga.Status.ONGOING.ordinal, manga.status)
         assertEquals("https://blackoutcomics.com/projects/68f50eb151be2/info/sharp.webp", manga.thumbnailUrl)
 
         val chapters = BlackoutComics.parseChapterDataList(doc, "/comics/147")

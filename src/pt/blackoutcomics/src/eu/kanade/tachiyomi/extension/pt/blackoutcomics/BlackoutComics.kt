@@ -456,6 +456,7 @@ abstract class BlackoutComics :
         private val CHAPTER_URL_REGEX = Regex("""/comics/\d+/ler/[a-zA-Z0-9_-]+|https?://[^'"]+/comics/\d+/ler/[a-zA-Z0-9_-]+""")
         private val PAGE_LIST_SCRIPT_REGEX = Regex("""\bS\s*=\s*(\[[\s\S]*?])""")
         private val WHITESPACE_REGEX = Regex("""\s+""")
+        private val RANKING_ARIA_PREFIX_REGEX = Regex("""^\d+[º°o]?\s+lugar:\s*""", RegexOption.IGNORE_CASE)
         private val ISO_DATE_FORMATTER = DateTimeFormatter.ISO_LOCAL_DATE
         private val BR_SHORT_DATE_FORMATTER = DateTimeFormatter.ofPattern("dd.MM.yy")
 
@@ -466,7 +467,8 @@ abstract class BlackoutComics :
 
         internal fun parsePopularCardData(document: Document): List<ParsedMangaCard> {
             val cards = document.select(
-                "section.ranking-featured-grid a.ranking-featured-card, " +
+                "li.rk-item a.rk-link, " +
+                    "section.ranking-featured-grid a.ranking-featured-card, " +
                     "section.ranking-standard-grid a.webtoon-card, " +
                     "div.ranking-grid a.webtoon-card, " +
                     "div.ranking-grid a.ranking-item, " +
@@ -494,13 +496,18 @@ abstract class BlackoutComics :
             val href = element.absUrl("href").ifBlank { element.attr("href") }
             if (href.isBlank() || href.contains("\${")) return null
 
-            val title = element.selectFirst("div.card-title span, div.ranking-featured-info h2, h2")
+            val coverImg = element.selectFirst(".rk-cover img") ?: element.selectFirst("img")
+            val title = element.selectFirst(".rk-title, div.card-title span, div.ranking-featured-info h2, h2")
                 ?.text()
                 ?.takeIf { it.isNotBlank() }
-                ?: element.selectFirst("img")?.attr("alt")?.takeIf { it.isNotBlank() }
+                ?: coverImg?.attr("alt")?.takeIf { it.isNotBlank() }
+                ?: element.attr("aria-label")
+                    .replace(RANKING_ARIA_PREFIX_REGEX, "")
+                    .trim()
+                    .takeIf { it.isNotBlank() }
                 ?: return null
 
-            val cover = extractBestImageUrl(element.selectFirst("img"))
+            val cover = extractBestImageUrl(coverImg)
             return ParsedMangaCard(
                 url = toRelativeUrl(href),
                 title = title,
