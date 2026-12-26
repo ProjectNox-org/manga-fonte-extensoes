@@ -16,7 +16,7 @@ class ChapterListDto(
 
     fun toSChapterList(lang: String, dedupe: Boolean, names: Map<String, String>): List<SChapter> {
         val inLang = groups.mapNotNull { group ->
-            group.variants.filter { it.language == lang }
+            group.variants.filter { it.language.equals(lang, ignoreCase = true) }
                 .takeIf { it.isNotEmpty() }
                 ?.let { group to it }
         }

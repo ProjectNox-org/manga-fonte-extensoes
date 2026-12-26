@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
+import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
 import keiyoushi.source.model.MangasPage
 import keiyoushi.source.model.Page
@@ -26,9 +27,11 @@ import keiyoushi.utils.int
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.sha256
 import keiyoushi.utils.toJsonElement
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.TextNode
@@ -45,6 +48,10 @@ abstract class YaoiMe :
     private val preferences by getPreferencesLazy()
 
     private val siteLang get() = lang.lowercase()
+
+    override fun OkHttpClient.Builder.configureClient() = apply {
+        rateLimit(2)
+    }
 
     override suspend fun getPopularMangaList(page: Int): MangasPage = getSearchMangaList(page, "", SortFilter.POPULAR)
 
@@ -107,7 +114,7 @@ abstract class YaoiMe :
 
         val chapterList = document.extractNextJs<ChapterListDto>()?.let { list ->
             // Only the reader API has the display names
-            val names = list.anyVariant?.let { readerChapter(it.s, it.id).sources }.orEmpty()
+            val names = resolveSourceNames(list.anyVariant) { s, id -> readerChapter(s, id).sources }
             list.toSChapterList(siteLang, preferences.getBoolean(PREF_DEDUPE, false), names)
         }.orEmpty()
         return SMangaUpdate(document.toSManga(), chapterList)
@@ -242,5 +249,14 @@ abstract class YaoiMe :
         private const val SEAL_KEY = "10dd8dff9911000f9286d3dfd8b9f72b3f763c2f783f89f5c384cff4a11988ac"
 
         private const val PREF_DEDUPE = "pref_dedupe_chapters"
+
+        internal suspend fun resolveSourceNames(
+            variant: VariantDto?,
+            fetchSources: suspend (Int, Long) -> Map<String, String>,
+        ): Map<String, String> = variant?.let {
+            runCatching { fetchSources(it.s, it.id) }
+                .onFailure { error -> if (error is CancellationException) throw error }
+                .getOrNull()
+        }.orEmpty()
     }
 }
