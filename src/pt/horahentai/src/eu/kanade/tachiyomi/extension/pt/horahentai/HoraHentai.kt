@@ -58,20 +58,7 @@ abstract class HoraHentai : KeiSource() {
 
     private fun pagePath(page: Int): String = if (page > 1) "page/$page/" else ""
 
-    private fun parseListing(document: Document): MangasPage {
-        val mangas = document.select(".lista li.novo-card-item a.novo-card-link-img").map { element ->
-            SManga.create().apply {
-                url = element.absUrl("href").toHttpUrl().encodedPath
-                title = element.attr("title")
-                thumbnailUrl = element.selectFirst("img")?.absUrl("src")
-            }
-        }
-
-        return MangasPage(
-            mangas,
-            hasNextPage = document.selectFirst("ul.paginacao li.next a") != null,
-        )
-    }
+    private fun parseListing(document: Document): MangasPage = parseHoraHentaiListing(document)
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         if (url.host != baseUrl.toHttpUrl().host) return null
@@ -192,4 +179,28 @@ abstract class HoraHentai : KeiSource() {
     companion object {
         private val CHAPTER_NUMBER_REGEX = Regex("""(\d+(?:\.\d+)?)""")
     }
+}
+
+private val ZERO_RESULTS_REGEX = Regex("""^0\s+resultados$""", RegexOption.IGNORE_CASE)
+
+internal fun parseHoraHentaiListing(document: Document): MangasPage {
+    if (
+        document.selectFirst(".busca-sem-resultados") != null ||
+        document.selectFirst("h1.pagina-titulo")?.text()?.trim()?.matches(ZERO_RESULTS_REGEX) == true
+    ) {
+        return MangasPage(emptyList(), hasNextPage = false)
+    }
+
+    val mangas = document.select(".lista li.novo-card-item a.novo-card-link-img").map { element ->
+        SManga.create().apply {
+            url = element.absUrl("href").toHttpUrl().encodedPath
+            title = element.attr("title")
+            thumbnailUrl = element.selectFirst("img")?.absUrl("src")
+        }
+    }
+
+    return MangasPage(
+        mangas,
+        hasNextPage = document.selectFirst("ul.paginacao li.next a") != null,
+    )
 }
