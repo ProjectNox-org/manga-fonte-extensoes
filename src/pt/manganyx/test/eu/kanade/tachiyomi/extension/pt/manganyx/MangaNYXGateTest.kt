@@ -1,5 +1,8 @@
 package eu.kanade.tachiyomi.extension.pt.manganyx
 
+import keiyoushi.network.Fetch
+import keiyoushi.source.model.Page
+import okhttp3.Headers
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -7,6 +10,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -70,5 +74,35 @@ class MangaNYXGateTest {
         assertEquals("https://manganyx.com", seen.single().header("Origin"))
         assertEquals("manganyx.com", seen.single().url.host)
         assertEquals("POST", seen.single().method)
+    }
+
+    @Test
+    fun imageRequestUsesCanonicalRefererAndStripsAltUsedOnCdn() {
+        val request = buildMangaNyxImageRequest(
+            page = Page(0, imageUrl = "https://cdn.snipercache.example/ch/1.webp"),
+            headersBuilder = Headers.Builder()
+                .set("Referer", "https://manganyx.org/")
+                .set("Alt-Used", "manganyx.org"),
+        )
+
+        assertEquals("https://cdn.snipercache.example/ch/1.webp", request.url.toString())
+        assertEquals("https://manganyx.com/", request.header("Referer"))
+        assertNull(request.header("Alt-Used"))
+        assertEquals(Fetch.Kind.IMAGE, request.tag(Fetch.Kind::class.java))
+    }
+
+    @Test
+    fun imageRequestSetsCanonicalRefererAndAltUsedOnCanonicalHost() {
+        val request = buildMangaNyxImageRequest(
+            page = Page(0, imageUrl = "https://manganyx.com/media/1.webp"),
+            headersBuilder = Headers.Builder()
+                .set("Referer", "https://manganyx.org/")
+                .set("Alt-Used", "manganyx.org"),
+        )
+
+        assertEquals("https://manganyx.com/media/1.webp", request.url.toString())
+        assertEquals("https://manganyx.com/", request.header("Referer"))
+        assertEquals("manganyx.com", request.header("Alt-Used"))
+        assertEquals(Fetch.Kind.IMAGE, request.tag(Fetch.Kind::class.java))
     }
 }
