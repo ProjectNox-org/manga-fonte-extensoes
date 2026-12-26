@@ -1,15 +1,33 @@
 package eu.kanade.tachiyomi.extension.pt.portalyaoi
 
 import eu.kanade.tachiyomi.multisrc.madara.MadaraNoAjax
+import eu.kanade.tachiyomi.network.HttpException
 import keiyoushi.annotation.Source
+import keiyoushi.network.Fetch
+import keiyoushi.network.get
+import keiyoushi.network.post
 import keiyoushi.network.rateLimit
 import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
+import keiyoushi.utils.asJsoup
+import keiyoushi.utils.getTurnstileToken
+import keiyoushi.utils.parseAs
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import okhttp3.Dns
+import okhttp3.FormBody
 import okhttp3.Headers
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import java.io.IOException
 import java.net.Inet4Address
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -113,12 +131,118 @@ abstract class PortalYaoi : MadaraNoAjax() {
         }
     }
 
+    override suspend fun getPageList(chapter: SChapter): List<Page> {
+        val chapterUrl = getChapterUrl(chapter)
+        val first = fetchChapterDocument(chapterUrl)
+        val document = if (first.selectFirst("#single-pager") != null) {
+            client.get(chapterUrl.toHttpUrl().newBuilder().addQueryParameter("style", "list").build(), Fetch.DOCUMENT).asJsoup()
+        } else {
+            first
+        }
+        ensureNotChallenged(document)
+        val pyIdxImgs = document.select(".wp-manga-chapter-img[data-py-idx]")
+        if (pyIdxImgs.isNotEmpty()) {
+            return fetchPyIdxPages(document, chapterUrl, pyIdxImgs)
+        }
+        return parsePages(document)
+    }
+
+    private suspend fun fetchPyIdxPages(
+        document: Document,
+        chapterUrl: String,
+        pyIdxImgs: List<Element>,
+    ): List<Page> {
+        val config = extractPyStreamConfig(document, baseUrl, pyIdxImgs)
+            ?: throw IOException("ID do capítulo não encontrado no leitor do Portal Yaoi.")
+        var verified = false
+        val collected = LinkedHashMap<String, String>()
+
+        suspend fun loadStage(stage: Int) {
+            var response = fetchPyStreamStage(config.ajaxUrl, chapterUrl, config.chapId, stage)
+            if (response == null && !verified) {
+                verifyPyTurnstile(config.ajaxUrl, chapterUrl, config.siteKey)
+                verified = true
+                response = fetchPyStreamStage(config.ajaxUrl, chapterUrl, config.chapId, stage)
+            }
+            if (response == null) throw HttpException(401)
+            collected.putAll(decodePyStreamResponse(response, config.chapId))
+        }
+
+        loadStage(1)
+        if (config.indices.any { it !in collected }) {
+            loadStage(2)
+        }
+        val pages = config.indices.mapIndexedNotNull { pageIndex, pyIdx ->
+            val url = collected[pyIdx]?.let(::normalizePageUrl)
+            url?.takeUnless { it.isBlank() || it.startsWith("data:") }?.let {
+                Page(pageIndex, chapterUrl, it)
+            }
+        }
+        if (pages.isEmpty()) {
+            throw IOException("Nenhuma página retornada pelo leitor do Portal Yaoi.")
+        }
+        return pages
+    }
+
+    private fun ajaxHeaders(): Headers = headersBuilder()
+        .set("Accept", "*/*")
+        .set("X-Requested-With", "XMLHttpRequest")
+        .set("Origin", baseUrl.trimEnd('/'))
+        .build()
+
+    private suspend fun fetchPyStreamStage(
+        ajaxUrl: String,
+        chapterUrl: String,
+        chapId: String,
+        stage: Int,
+    ): PyStreamResponse? {
+        val body = FormBody.Builder()
+            .add("action", "py_r_stream")
+            .add("cid", chapId)
+            .add("stage", stage.toString())
+            .build()
+        val response = client.post(ajaxUrl, ajaxHeaders(), Fetch.XHR.from(chapterUrl), body, ensureSuccess = false)
+        if (response.code == 401) {
+            response.close()
+            return null
+        }
+        if (!response.isSuccessful) {
+            val code = response.code
+            response.close()
+            throw HttpException(code)
+        }
+        return response.parseAs()
+    }
+
+    private suspend fun verifyPyTurnstile(
+        ajaxUrl: String,
+        chapterUrl: String,
+        siteKey: String,
+    ) {
+        val token = getTurnstileToken(chapterUrl, siteKey)
+        val body = FormBody.Builder()
+            .add("action", "py_r_verify")
+            .add("token", token)
+            .build()
+        val response = client.post(ajaxUrl, ajaxHeaders(), Fetch.XHR.from(chapterUrl), body, ensureSuccess = false)
+        if (!response.isSuccessful) {
+            val code = response.code
+            response.close()
+            throw HttpException(code)
+        }
+        val result = runCatching { response.parseAs<PyVerifyResponse>() }.getOrNull()
+        if (result?.success == false) {
+            throw IOException("O Portal Yaoi recusou a verificação de segurança.")
+        }
+    }
+
     public override fun parsePages(document: Document): List<Page> {
         ensureNotChallenged(document)
         val pages = parsePagesFromDocument(document)
         if (pages.isEmpty()) {
             System.err.println(
                 "[PortalYaoi] pages=0 html=${document.html().length} at=${document.location()} " +
+                    "pyIdx=${document.selectFirst("img[data-py-idx]") != null} " +
                     "pySrc=${document.selectFirst("img[data-py-src]") != null} " +
                     "pyKey=${extractPySrcKey(document).isNotEmpty()} " +
                     "streamToken=${document.selectFirst("img[data-stream-token]") != null} " +
@@ -175,6 +299,104 @@ abstract class PortalYaoi : MadaraNoAjax() {
     companion object {
         const val DEFAULT_NODE_KEY = "8a4346524681d2d9322f02ebb94cf4bd7f4f57f1811d326936efc760cf140a88"
         const val DEFAULT_VNODE_KEY = "ec348a190c6be32a50747ae7be0dcbdda3da8e0bd3a0b76bf1a4bfa3b0dc3903"
+        const val DEFAULT_TURNSTILE_SITE_KEY = "0x4AAAAAAHBFLB0k0vopn5X5"
+
+        private val PY_AJAX_URL_REGEX = """(?:var|let|const)\s+ajaxUrl\s*=\s*["']([^"']+)["']""".toRegex()
+        private val PY_SITE_KEY_REGEX = """(?:var|let|const)\s+tsSiteKey\s*=\s*["']([^"']+)["']""".toRegex()
+
+        internal class PyStreamConfig(
+            val chapId: String,
+            val ajaxUrl: String,
+            val siteKey: String,
+            val indices: List<String>,
+        )
+
+        private fun isSameOrigin(candidate: String, baseUrl: String): Boolean {
+            val c = candidate.toHttpUrlOrNull() ?: return false
+            val b = baseUrl.toHttpUrlOrNull() ?: return false
+            return c.scheme == b.scheme && c.host == b.host && c.port == b.port
+        }
+
+        private fun normalizePageUrl(raw: String): String {
+            val trimmed = raw.trim()
+            return if (trimmed.startsWith("//")) "https:$trimmed" else trimmed
+        }
+
+        internal fun extractPyStreamConfig(
+            document: Document,
+            baseUrl: String,
+            pyIdxImgs: List<Element> = document.select(".wp-manga-chapter-img[data-py-idx]"),
+        ): PyStreamConfig? {
+            val chapId = document.selectFirst("#wp-manga-current-chap")?.attr("data-id")?.trim().orEmpty()
+            if (chapId.isEmpty()) return null
+            val cleanBase = baseUrl.trimEnd('/')
+            val scripts = document.select("script:containsData(py_r_stream)")
+                .ifEmpty { document.select("script:containsData(tsSiteKey)") }
+            var ajaxRaw: String? = null
+            var siteKeyRaw: String? = null
+            for (script in scripts) {
+                val data = script.data()
+                if (ajaxRaw == null) ajaxRaw = PY_AJAX_URL_REGEX.find(data)?.groupValues?.get(1)
+                if (siteKeyRaw == null) siteKeyRaw = PY_SITE_KEY_REGEX.find(data)?.groupValues?.get(1)
+            }
+            val ajaxUrl = ajaxRaw?.let { raw ->
+                val unescaped = raw.replace("\\/", "/").trim()
+                val resolved = if (unescaped.startsWith("/") && !unescaped.startsWith("//")) {
+                    "$cleanBase$unescaped"
+                } else {
+                    unescaped
+                }
+                resolved.takeIf { isSameOrigin(it, cleanBase) }
+            } ?: "$cleanBase/wp-admin/admin-ajax.php"
+            val siteKey = siteKeyRaw?.trim()?.takeIf(String::isNotEmpty) ?: DEFAULT_TURNSTILE_SITE_KEY
+            val indices = pyIdxImgs.mapNotNull { it.attr("data-py-idx").trim().takeIf(String::isNotEmpty) }
+            return PyStreamConfig(chapId, ajaxUrl, siteKey, indices)
+        }
+
+        fun unpackPyStreamPayload(value: String, key: String): String {
+            if (value.isBlank() || key.isEmpty()) return ""
+            return runCatching {
+                val raw = try {
+                    java.util.Base64.getDecoder().decode(value.trim())
+                } catch (_: Throwable) {
+                    android.util.Base64.decode(value.trim(), android.util.Base64.DEFAULT)
+                }
+                val keyBytes = key.toByteArray(Charsets.ISO_8859_1)
+                val out = ByteArray(raw.size) { i ->
+                    ((raw[i].toInt() and 0xFF) xor (keyBytes[i % keyBytes.size].toInt() and 0xFF)).toByte()
+                }
+                String(out, Charsets.UTF_8).trim()
+            }.getOrDefault("")
+        }
+
+        internal fun parsePyStreamPages(element: JsonElement): Map<String, String> = when (element) {
+            is JsonObject -> buildMap {
+                for ((key, value) in element) {
+                    val url = (value as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.trim()
+                    if (!url.isNullOrEmpty()) put(key, url)
+                }
+            }
+            is JsonArray -> buildMap {
+                element.forEachIndexed { index, value ->
+                    val url = (value as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.trim()
+                    if (!url.isNullOrEmpty()) put(index.toString(), url)
+                }
+            }
+            else -> emptyMap()
+        }
+
+        internal fun decodePyStreamResponse(
+            response: PyStreamResponse,
+            chapId: String,
+        ): Map<String, String> {
+            if (response.success != true || chapId.isBlank()) return emptyMap()
+            val data = response.data ?: return emptyMap()
+            val payload = data.p?.takeIf(String::isNotBlank) ?: return emptyMap()
+            val key = data.k?.takeIf(String::isNotBlank) ?: return emptyMap()
+            val unpacked = unpackPyStreamPayload(payload, "$key:$chapId")
+            if (unpacked.isBlank()) return emptyMap()
+            return runCatching { parsePyStreamPages(unpacked.parseAs<JsonElement>()) }.getOrDefault(emptyMap())
+        }
 
         const val NEXT_PAGE_SELECTOR = "nav.pyh-pagination a.next.page-numbers, a.next.page-numbers, div.nav-previous, a.nextpostslink, #navigation-ajax"
         const val CHAPTER_LIST_SELECTOR = "a.pyh-chap-card, li.c-manga-chapter"
@@ -555,3 +777,20 @@ abstract class PortalYaoi : MadaraNoAjax() {
         }
     }
 }
+
+@Serializable
+internal class PyStreamResponse(
+    val success: Boolean?,
+    val data: PyStreamData?,
+)
+
+@Serializable
+internal class PyStreamData(
+    val p: String?,
+    val k: String?,
+)
+
+@Serializable
+private class PyVerifyResponse(
+    val success: Boolean?,
+)

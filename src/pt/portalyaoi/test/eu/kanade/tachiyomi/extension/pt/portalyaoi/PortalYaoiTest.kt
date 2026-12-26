@@ -1,5 +1,9 @@
 package eu.kanade.tachiyomi.extension.pt.portalyaoi
 
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -512,5 +516,74 @@ class PortalYaoiTest {
             pages[0].imageUrl,
         )
         assertEquals("", PortalYaoi.decodePySrc(token, ""))
+    }
+
+    @Test
+    fun test22_extractPyStreamConfig_extractsMetadataAndRejectsCrossOriginAjaxUrl() {
+        val html = """
+            <html><body>
+                <input type="hidden" id="wp-manga-current-chap" data-id="126056" value="capitulo-40" />
+                <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-py-idx="0" class="wp-manga-chapter-img" />
+                <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-py-idx="1" class="wp-manga-chapter-img" />
+                <script>
+                    var ajaxUrl = "https://portalyaoi.com/wp-admin/admin-ajax.php";
+                    var tsSiteKey = "0x4AAAAAAHBFLB0k0vopn5X5";
+                    xhr.send('action=py_r_stream&cid=126056&stage=1');
+                </script>
+            </body></html>
+        """.trimIndent()
+        val doc = Jsoup.parse(html, "https://portalyaoi.com/manga/shining-summer/capitulo-40/")
+        val config = PortalYaoi.extractPyStreamConfig(doc, "https://portalyaoi.com")
+        assertNotNull(config)
+        assertEquals("126056", config!!.chapId)
+        assertEquals("https://portalyaoi.com/wp-admin/admin-ajax.php", config.ajaxUrl)
+        assertEquals("0x4AAAAAAHBFLB0k0vopn5X5", config.siteKey)
+        assertEquals(listOf("0", "1"), config.indices)
+
+        val evilHtml = html.replace("https://portalyaoi.com/wp-admin/admin-ajax.php", "https://evil.example/ajax")
+        val evilDoc = Jsoup.parse(evilHtml, "https://portalyaoi.com/manga/shining-summer/capitulo-40/")
+        val evilConfig = PortalYaoi.extractPyStreamConfig(evilDoc, "https://portalyaoi.com")
+        assertEquals("https://portalyaoi.com/wp-admin/admin-ajax.php", evilConfig!!.ajaxUrl)
+    }
+
+    @Test
+    fun test23_unpackPyStreamPayload_andParsePyStreamPages() {
+        val rawJson = """{"0":"https://cdn.portalyaoi.com/001.webp","1":"https://cdn.portalyaoi.com/002.webp"}"""
+        val key = "secretKey:126056"
+        val keyBytes = key.toByteArray(Charsets.ISO_8859_1)
+        val rawBytes = rawJson.toByteArray(Charsets.UTF_8)
+        val xored = ByteArray(rawBytes.size) { i ->
+            ((rawBytes[i].toInt() and 0xFF) xor (keyBytes[i % keyBytes.size].toInt() and 0xFF)).toByte()
+        }
+        val b64 = Base64.getEncoder().encodeToString(xored)
+        assertEquals(rawJson, PortalYaoi.unpackPyStreamPayload(b64, key))
+        assertEquals("", PortalYaoi.unpackPyStreamPayload(b64, ""))
+
+        val objMap = PortalYaoi.parsePyStreamPages(
+            JsonObject(
+                mapOf(
+                    "0" to JsonPrimitive("https://cdn.portalyaoi.com/001.webp"),
+                    "1" to JsonNull,
+                    "2" to JsonPrimitive(123),
+                ),
+            ),
+        )
+        assertEquals(mapOf("0" to "https://cdn.portalyaoi.com/001.webp"), objMap)
+
+        val arrMap = PortalYaoi.parsePyStreamPages(
+            JsonArray(
+                listOf(
+                    JsonPrimitive("https://cdn.portalyaoi.com/001.webp"),
+                    JsonPrimitive("https://cdn.portalyaoi.com/002.webp"),
+                ),
+            ),
+        )
+        assertEquals(
+            mapOf(
+                "0" to "https://cdn.portalyaoi.com/001.webp",
+                "1" to "https://cdn.portalyaoi.com/002.webp",
+            ),
+            arrMap,
+        )
     }
 }
