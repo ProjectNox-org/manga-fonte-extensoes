@@ -19,7 +19,9 @@ import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import org.jsoup.select.Elements
 import kotlin.time.Duration.Companion.seconds
 
 @Source
@@ -50,7 +52,8 @@ abstract class MundoHentai : KeiSource() {
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val document = if (query.isNotEmpty()) {
-            val url = baseUrl.toHttpUrl().newBuilder()
+            val pageStr = if (page != 1) "page/$page/" else ""
+            val url = "$baseUrl/$pageStr".toHttpUrl().newBuilder()
                 .addQueryParameter("s", query)
                 .build()
             client.get(url, Fetch.DOCUMENT).asJsoup()
@@ -74,6 +77,23 @@ abstract class MundoHentai : KeiSource() {
             .select("div.lista > ul > li div.thumb-conteudo:has(a[href^=$baseUrl]):not(:contains(Tufos)):not(:has(span.selo-tipo:contains(Legendado)))")
             .map(::genericMangaFromElement)
         val hasNextPage = document.selectFirst("ul.paginacao li.next") != null
+
+        if (query.isNotEmpty()) {
+            val resultCount = parseSearchResultCount(document)
+            if (isSearchFallback(page, resultCount, catalogCount = null)) {
+                return MangasPage(emptyList(), false)
+            }
+            if (resultCount != null && hasNextPage) {
+                val catalogUrl = baseUrl.toHttpUrl().newBuilder()
+                    .addQueryParameter("s", "")
+                    .build()
+                val catalogCount = parseSearchResultCount(client.get(catalogUrl, Fetch.DOCUMENT).asJsoup())
+                if (isSearchFallback(page, resultCount, catalogCount)) {
+                    return MangasPage(emptyList(), false)
+                }
+            }
+        }
+
         return MangasPage(mangas, hasNextPage)
     }
 
@@ -90,11 +110,11 @@ abstract class MundoHentai : KeiSource() {
         val updatedManga = SManga.create().apply {
             url = manga.url
             title = manga.title
-            author = post.select("ul.post-itens li:contains(Artista:) a").text()
+            author = extractDetailAuthor(post)
             genre = post.select("ul.post-itens li:contains(Tags:) a").joinToString { it.text() }
             description = post.select("ul.post-itens li:contains(Cor:)").text()
             status = SManga.Status.COMPLETED
-            thumbnailUrl = post.select("div.post-capa img").attr("src")
+            thumbnailUrl = extractDetailThumbnailUrl(document, manga.thumbnailUrl)
             updateStrategy = if (multipleChapters.isNotEmpty()) UpdateStrategy.ALWAYS_UPDATE else UpdateStrategy.ONLY_FETCH_ONCE
         }
 
@@ -145,3 +165,49 @@ abstract class MundoHentai : KeiSource() {
 
     override suspend fun getLatestMangaList(page: Int): MangasPage = throw UnsupportedOperationException()
 }
+
+private val SEARCH_COUNT_REGEX = Regex("""^\s*(\d+)\s*-\s*Resultados\s+para:""", RegexOption.IGNORE_CASE)
+
+internal fun parseSearchResultCount(document: Document): Int? {
+    val heading = document.selectFirst("h1.pagina-titulo")?.text() ?: return null
+    return SEARCH_COUNT_REGEX.find(heading)?.groupValues?.get(1)?.toIntOrNull()
+}
+
+internal fun isSearchFallback(
+    page: Int,
+    resultCount: Int?,
+    catalogCount: Int?,
+): Boolean {
+    if (resultCount == 0) return true
+    if (page > 1 && resultCount == null) return true
+    if (resultCount != null && catalogCount != null && resultCount >= catalogCount) return true
+    return false
+}
+
+private fun Element.nonDataUrl(attr: String): String = absUrl(attr)
+    .ifEmpty { this.attr(attr).trim() }
+    .takeUnless { it.startsWith("data:") }
+    .orEmpty()
+
+internal fun extractDetailThumbnailUrl(document: Document, fallback: String? = null): String? {
+    val coverImg = document.selectFirst("div.post-box div.post-capa img")
+        ?: document.selectFirst("div.post-capa img")
+    val fromCover = coverImg?.let { el ->
+        el.nonDataUrl("src")
+            .ifEmpty { el.nonDataUrl("data-src") }
+            .ifEmpty { el.nonDataUrl("data-lazy-src") }
+    }?.ifEmpty { null }
+
+    return fromCover
+        ?: document.selectFirst("meta[property=og:image]")?.attr("content")?.trim()?.ifEmpty { null }
+        ?: fallback
+}
+
+internal fun extractDetailAuthor(post: Elements): String? = post
+    .select("ul.post-itens li:contains(Artista:) a")
+    .filterNot { el ->
+        val href = el.attr("href")
+        href.contains("/entrar") || href.contains("/cadastro")
+    }
+    .joinToString { it.text().trim() }
+    .ifEmpty { null }
