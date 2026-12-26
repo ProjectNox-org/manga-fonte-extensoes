@@ -29,6 +29,9 @@ abstract class NhentaiBR : KeiSource() {
 
     private val feedPageSignatures = ConcurrentHashMap<String, FeedState>()
 
+    @Volatile
+    private var catalogBaseline: CatalogBaseline? = null
+
     override fun OkHttpClient.Builder.configureClient() = this
         .rateLimit(1, 1.seconds) { !it.encodedPath.startsWith("/wp-content/uploads/") }
 
@@ -42,22 +45,54 @@ abstract class NhentaiBR : KeiSource() {
     override suspend fun getLatestMangaList(page: Int): MangasPage = fetchListing(pageUrl("$baseUrl/ultimos/", page), page, "latest")
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
+        val trimmed = query.trim()
         val url = searchUrl(baseUrl, page, query)
-        return fetchListing(url.toString(), page, "search:${query.trim().lowercase()}")
+        return fetchListing(url.toString(), page, "search:${trimmed.lowercase()}", searchQuery = trimmed)
     }
 
-    private suspend fun fetchListing(url: String, page: Int, feedKey: String): MangasPage {
-        val response = client.get(url, ensureSuccess = false)
-        return response.use { res ->
+    private suspend fun fetchListing(
+        url: String,
+        page: Int,
+        feedKey: String,
+        searchQuery: String? = null,
+    ): MangasPage {
+        val document = client.get(url, ensureSuccess = false).use { res ->
             if (res.code == 404 && page > 1) {
-                return@use MangasPage(emptyList(), false)
+                return MangasPage(emptyList(), false)
             }
             if (!res.isSuccessful) {
                 throw IOException("Erro HTTP ${res.code} ao carregar listagem ($url)")
             }
-            val document = res.asJsoup()
+            res.asJsoup()
+        }
+        val parsed = parseMangas(document, baseUrl)
+        if (searchQuery != null) {
+            if (searchQuery.isEmpty() && page == 1) {
+                catalogBaseline = parseCatalogBaseline(document, parsed)
+            } else if (searchQuery.isNotEmpty() && isSearchNoResults(document)) {
+                val resultCount = parseResultCount(document)
+                val baseline = getCatalogBaseline(resultCount)
+                if (baseline != null && isCatalogFallback(resultCount, parsed, page, baseline)) {
+                    return MangasPage(emptyList(), false)
+                }
+            }
+        }
+        return applyAntiLoop(feedKey, page, parsed)
+    }
+
+    private suspend fun getCatalogBaseline(currentCount: Int?): CatalogBaseline? {
+        val cached = catalogBaseline
+        if (cached != null && (currentCount == null || cached.count == null || currentCount <= cached.count)) {
+            return cached
+        }
+        return try {
+            val document = client.get(searchUrl(baseUrl, 1, ""), ensureSuccess = false).use { res ->
+                if (!res.isSuccessful) null else res.asJsoup()
+            } ?: return cached
             val parsed = parseMangas(document, baseUrl)
-            applyAntiLoop(feedKey, page, parsed)
+            parseCatalogBaseline(document, parsed).also { catalogBaseline = it }
+        } catch (_: IOException) {
+            cached
         }
     }
 
@@ -182,9 +217,39 @@ abstract class NhentaiBR : KeiSource() {
         val lastPage: Int,
     )
 
+    internal data class CatalogBaseline(
+        val count: Int?,
+        val firstPageUrls: List<String>,
+    )
+
     internal companion object {
         private val IMAGE_SIZE = Regex("-\\d+x\\d+(?=\\.(?:jpe?g|png|webp|avif)$)")
         private val NUMBER = Regex("(\\d+(?:\\.\\d+)?)")
+        private val RESULT_COUNT = Regex("^\\s*([\\d.,]+)\\s*-\\s*Resultados\\s+para:", RegexOption.IGNORE_CASE)
+
+        internal fun isSearchNoResults(document: Document): Boolean = document.body()?.hasClass("search-no-results") == true
+
+        internal fun parseResultCount(document: Document): Int? = document.selectFirst("h1.pagina-titulo")?.text()
+            ?.let { RESULT_COUNT.find(it)?.groupValues?.get(1) }
+            ?.filter(Char::isDigit)
+            ?.toIntOrNull()
+
+        internal fun parseCatalogBaseline(document: Document, parsed: MangasPage): CatalogBaseline = CatalogBaseline(
+            count = parseResultCount(document),
+            firstPageUrls = parsed.mangas.map { it.url },
+        )
+
+        internal fun isCatalogFallback(
+            resultCount: Int?,
+            parsed: MangasPage,
+            page: Int,
+            baseline: CatalogBaseline,
+        ): Boolean {
+            if (resultCount == null || baseline.count == null || resultCount != baseline.count) {
+                return false
+            }
+            return page > 1 || (parsed.mangas.isNotEmpty() && parsed.mangas.map { it.url } == baseline.firstPageUrls)
+        }
 
         internal fun pageUrl(url: String, page: Int): String {
             val clean = url.trimEnd('/')

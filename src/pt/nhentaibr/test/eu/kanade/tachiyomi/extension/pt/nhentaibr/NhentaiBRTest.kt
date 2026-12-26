@@ -71,4 +71,86 @@ class NhentaiBRTest {
         assertFalse(page.hasNextPage)
         assertEquals(1, page.mangas.size)
     }
+
+    @Test
+    fun `isCatalogFallback detects empty search fallback without rejecting taxonomy matches`() {
+        val baseUrl = "https://nhentai.net.br"
+        val baselineDoc = Jsoup.parse(
+            """
+            <html><body class="search search-results wp-theme-tema-a43_6">
+            <h1 class="pagina-titulo">8909 - Resultados para: <strong></strong></h1>
+            <div class="lista"><ul>
+              <li><div class="thumb-conteudo"><a href="https://nhentai.net.br/obra-1/">
+                <span class="thumb-imagem"><img class="wp-post-image" src="https://nhentai.net.br/1.jpg"></span>
+                <span class="thumb-titulo">Obra 1</span>
+              </a></div></li>
+              <li><div class="thumb-conteudo"><a href="https://nhentai.net.br/obra-2/">
+                <span class="thumb-imagem"><img class="wp-post-image" src="https://nhentai.net.br/2.jpg"></span>
+                <span class="thumb-titulo">Obra 2</span>
+              </a></div></li>
+            </ul></div>
+            </body></html>
+            """.trimIndent(),
+            "$baseUrl/?s=",
+        )
+        val baseline = NhentaiBR.parseCatalogBaseline(baselineDoc, NhentaiBR.parseMangas(baselineDoc, baseUrl))
+        assertEquals(8909, baseline.count)
+        assertFalse(NhentaiBR.isSearchNoResults(baselineDoc))
+
+        val fallbackDoc = Jsoup.parse(
+            """
+            <html><body class="search search-no-results wp-theme-tema-a43_6">
+            <h1 class="pagina-titulo">8909 - Resultados para: <strong>zxqv998123notfound</strong></h1>
+            <div class="lista"><ul>
+              <li><div class="thumb-conteudo"><a href="https://nhentai.net.br/obra-1/">
+                <span class="thumb-imagem"><img class="wp-post-image" src="https://nhentai.net.br/1.jpg"></span>
+                <span class="thumb-titulo">Obra 1</span>
+              </a></div></li>
+              <li><div class="thumb-conteudo"><a href="https://nhentai.net.br/obra-2/">
+                <span class="thumb-imagem"><img class="wp-post-image" src="https://nhentai.net.br/2.jpg"></span>
+                <span class="thumb-titulo">Obra 2</span>
+              </a></div></li>
+            </ul></div>
+            </body></html>
+            """.trimIndent(),
+            "$baseUrl/?s=zxqv998123notfound",
+        )
+        val fallbackPage = NhentaiBR.parseMangas(fallbackDoc, baseUrl)
+        assertTrue(NhentaiBR.isSearchNoResults(fallbackDoc))
+        assertTrue(NhentaiBR.isCatalogFallback(NhentaiBR.parseResultCount(fallbackDoc), fallbackPage, 1, baseline))
+        assertTrue(NhentaiBR.isCatalogFallback(NhentaiBR.parseResultCount(fallbackDoc), fallbackPage, 2, baseline))
+
+        val taxonomyDoc = Jsoup.parse(
+            """
+            <html><body class="search search-no-results wp-theme-tema-a43_6">
+            <h1 class="pagina-titulo">17 - Resultados para: <strong>colorido</strong></h1>
+            <div class="lista"><ul>
+              <li><div class="thumb-conteudo"><a href="https://nhentai.net.br/obra-colorida/">
+                <span class="thumb-imagem"><img class="wp-post-image" src="https://nhentai.net.br/c.jpg"></span>
+                <span class="thumb-titulo">Sex no Yoshuu</span>
+              </a></div></li>
+            </ul></div>
+            </body></html>
+            """.trimIndent(),
+            "$baseUrl/?s=colorido",
+        )
+        val taxonomyPage = NhentaiBR.parseMangas(taxonomyDoc, baseUrl)
+        assertTrue(NhentaiBR.isSearchNoResults(taxonomyDoc))
+        assertFalse(NhentaiBR.isCatalogFallback(NhentaiBR.parseResultCount(taxonomyDoc), taxonomyPage, 1, baseline))
+
+        assertFalse(NhentaiBR.isCatalogFallback(null, fallbackPage, 1, baseline))
+        assertFalse(NhentaiBR.isCatalogFallback(8909, NhentaiBR.parseMangas(taxonomyDoc, baseUrl), 1, baseline))
+    }
+
+    @Test
+    fun `parseResultCount handles formatted integers and missing headers`() {
+        assertEquals(
+            8909,
+            NhentaiBR.parseResultCount(Jsoup.parse("""<h1 class="pagina-titulo">8.909 - Resultados para: <strong>abc</strong></h1>""")),
+        )
+        assertEquals(
+            null,
+            NhentaiBR.parseResultCount(Jsoup.parse("""<h1 class="pagina-titulo">Sem contagem</h1>""")),
+        )
+    }
 }
