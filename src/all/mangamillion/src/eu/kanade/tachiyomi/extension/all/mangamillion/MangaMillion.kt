@@ -5,6 +5,7 @@ import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
+import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
 import keiyoushi.source.model.MangasPage
 import keiyoushi.source.model.Page
@@ -17,6 +18,7 @@ import keiyoushi.utils.parseAs
 import keiyoushi.utils.parseAsProto
 import keiyoushi.utils.string
 import keiyoushi.utils.toJsonElement
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
@@ -24,9 +26,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
 import okhttp3.Headers
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import kotlin.time.Duration.Companion.seconds
 
 @Source
 abstract class MangaMillion : KeiSource() {
@@ -34,44 +40,53 @@ abstract class MangaMillion : KeiSource() {
     private val apiUrl get() = "https://api.$domain/api"
     private val preferences by getPreferencesLazy()
     private val tokenMutex = Mutex()
+
+    @Volatile
+    private var tokenRefreshBackoffUntilMs = 0L
     private val serviceLang: String
         get() = if (lang in SERVICE_LANGUAGES) lang else "en"
 
     private val token: String
-        get() = preferences.getString(TOKEN_PREF_KEY, "")!!
+        get() = preferences.getString(TOKEN_PREF_KEY, "").orEmpty()
 
     override fun OkHttpClient.Builder.configureClient() = apply {
+        val siteHost = domain
+        val apiHost = "api.$siteHost"
+        rateLimit(permits = 3, period = 1.seconds) { shouldRateLimitMangaMillion(it, siteHost, apiHost) }
         addInterceptor(ImageInterceptor())
-        addInterceptor {
-            val request = it.request()
-            if (request.url.host != "api.$domain" || request.url.pathSegments.last() == "register") return@addInterceptor it.proceed(request)
-
-            val usedToken = request.header("Access-Token").orEmpty()
-            if (usedToken.isNotEmpty()) {
-                val response = it.proceed(request)
-                if (response.code != 403) return@addInterceptor response
-                response.close()
-            }
-
-            val newToken = runBlocking { getToken(rejected = usedToken) }
-            it.proceed(request.newBuilder().header("Access-Token", newToken).build())
-        }
+        addInterceptor(
+            MangaMillionAuthInterceptor(
+                apiHost = apiHost,
+                refreshToken = { rejected -> runBlocking { getToken(rejected = rejected) } },
+            ),
+        )
     }
 
     override fun Headers.Builder.configureHeaders() = apply {
         if (token.isNotEmpty()) set("Access-Token", token)
-        set("Accept-Language", "de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7")
     }
 
-    private suspend fun getToken(rejected: String): String = tokenMutex.withLock {
+    private suspend fun getToken(rejected: String): String? = tokenMutex.withLock {
         token.takeIf { it.isNotEmpty() && it != rejected }?.let { return it }
+        if (rejected.isNotEmpty() && token == rejected && System.currentTimeMillis() < tokenRefreshBackoffUntilMs) {
+            return null
+        }
 
         val url = "$apiUrl/register".toHttpUrl().newBuilder()
             .addQueryParameter("service_language", serviceLang)
             .build()
 
-        client.post(url, Fetch.XHR, EMPTY_BODY).parseAsProto<TokenResponse>().token.accessToken
-            .also { preferences.edit().putString(TOKEN_PREF_KEY, it).apply() }
+        val newToken = try {
+            client.post(url, Fetch.XHR, EMPTY_BODY).parseAsProto<TokenResponse>().token.accessToken
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            tokenRefreshBackoffUntilMs = System.currentTimeMillis() + TOKEN_REFRESH_COOLDOWN_MS
+            throw e
+        }
+        preferences.edit().putString(TOKEN_PREF_KEY, newToken).apply()
+        tokenRefreshBackoffUntilMs = System.currentTimeMillis() + TOKEN_REFRESH_COOLDOWN_MS
+        newToken
     }
 
     override suspend fun getPopularMangaList(page: Int): MangasPage {
@@ -224,9 +239,70 @@ abstract class MangaMillion : KeiSource() {
 
     companion object {
         private const val TOKEN_PREF_KEY = "access_token"
+        private const val TOKEN_REFRESH_COOLDOWN_MS = 30_000L
         private val EMPTY_BODY = ByteArray(0).toRequestBody()
         private val SERVICE_LANGUAGES = setOf(
             "de", "en", "es", "fr", "hi", "id", "it", "ja", "ko-KR", "pt-BR", "ru", "th", "vi", "zh-CN",
         )
     }
 }
+
+internal fun shouldRateLimitMangaMillion(url: HttpUrl, siteHost: String, apiHost: String): Boolean = url.host == apiHost || url.host == siteHost
+
+internal fun isCloudflareOrHtmlBlock(response: Response): Boolean {
+    if (response.header("cf-mitigated")?.equals("challenge", ignoreCase = true) == true) return true
+    val contentType = response.header("Content-Type") ?: response.body.contentType()?.toString().orEmpty()
+    if (contentType.contains("text/html", ignoreCase = true)) return true
+    val bodySnippet = runCatching { response.peekBody(2048).string() }.getOrDefault("")
+    return bodySnippet.isNotEmpty() && CLOUDFLARE_BLOCK_MARKERS.any { bodySnippet.contains(it, ignoreCase = true) }
+}
+
+internal fun shouldAttemptTokenRefresh(response: Response): Boolean = response.code == 403 && !isCloudflareOrHtmlBlock(response)
+
+internal class MangaMillionAuthInterceptor(
+    private val apiHost: String,
+    private val refreshToken: (rejected: String) -> String?,
+) : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        if (request.url.host != apiHost || request.url.pathSegments.lastOrNull() == "register") {
+            return chain.proceed(request)
+        }
+
+        val usedToken = request.header("Access-Token").orEmpty()
+        if (usedToken.isNotEmpty()) {
+            val response = chain.proceed(request)
+            if (!shouldAttemptTokenRefresh(response)) return response
+
+            val newToken = try {
+                refreshToken(usedToken)
+            } catch (e: Exception) {
+                response.close()
+                throw e
+            }
+            if (newToken.isNullOrEmpty() || newToken == usedToken) {
+                return response
+            }
+            response.close()
+            return chain.proceed(request.newBuilder().header("Access-Token", newToken).build())
+        }
+
+        val newToken = refreshToken(usedToken)
+        val nextRequest = if (newToken.isNullOrEmpty()) {
+            request
+        } else {
+            request.newBuilder().header("Access-Token", newToken).build()
+        }
+        return chain.proceed(nextRequest)
+    }
+}
+
+private val CLOUDFLARE_BLOCK_MARKERS = listOf(
+    "just a moment",
+    "um momento",
+    "cf-browser-verification",
+    "challenge-platform",
+    "__cf_chl_",
+    "attention required",
+    "sorry, you have been blocked",
+)
