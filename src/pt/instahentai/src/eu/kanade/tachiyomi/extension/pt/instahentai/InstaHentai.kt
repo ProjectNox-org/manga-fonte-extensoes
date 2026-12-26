@@ -12,13 +12,19 @@ import keiyoushi.source.model.SManga
 import keiyoushi.utils.asJsoup
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.nodes.Document
+import java.util.concurrent.TimeUnit
 
 @Source
 abstract class InstaHentai : KeiSource() {
 
     override val supportsLatest = true
+
+    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = this
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
 
     override suspend fun getPopularMangaList(page: Int): MangasPage = client.get("$baseUrl/melhores/page/$page/").asJsoup().toMangasPage()
 
@@ -68,24 +74,32 @@ abstract class InstaHentai : KeiSource() {
         .sortedWith(compareByDescending<SChapter> { it.chapterNumber }.thenByDescending { it.dateUpload })
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
-        val echoUrl = getChapterUrl(chapter).toHttpUrl().newBuilder()
-            .setQueryParameter("echo", "true")
-            .build()
-        val response = client.get(echoUrl)
-        Log.d(DEBUG_TAG, "stage=ECHO_RESPONSE status=${response.code} contentType=${response.header("Content-Type")}")
-        val document = response.asJsoup()
-        val echoUrlString = echoUrl.toString()
-        val images = document.select(".cap img[src*=/static/], .cap img[data-src*=/static/]")
-            .map { it.attr("data-src").ifBlank { it.attr("src") }.absoluteUrl(baseUrl) }
-            .filter { it.contains("cdn.instahentai.com/static/") }
-            .distinct()
-        Log.d(DEBUG_TAG, "stage=ECHO_PARSE pages=${images.size}")
-        if (images.isEmpty()) throw IllegalStateException("Nenhuma página encontrada na resposta echo=true")
+        val chapterUrl = getChapterUrl(chapter)
+        val initialResponse = client.get(chapterUrl)
+        Log.d(DEBUG_TAG, "stage=CHAPTER_RESPONSE status=${initialResponse.code} contentType=${initialResponse.header("Content-Type")}")
+        val initialDocument = initialResponse.asJsoup()
+
+        val directImages = parsePageUrls(initialDocument, baseUrl)
+        if (directImages.isNotEmpty()) {
+            Log.d(DEBUG_TAG, "stage=DIRECT_PARSE pages=${directImages.size}")
+            return directImages.mapIndexed { index, image -> Page(index, url = chapterUrl, imageUrl = image) }
+        }
+
+        val tokenUrl = extractProtectorTokenUrl(initialDocument, baseUrl)
+            ?: throw IllegalStateException("Nenhuma página ou token de leitura encontrado no capítulo")
+
+        val tokenHeaders = headers.newBuilder().set("Referer", chapterUrl).build()
+        val tokenResponse = client.get(tokenUrl, headers = tokenHeaders)
+        Log.d(DEBUG_TAG, "stage=TOKEN_RESPONSE status=${tokenResponse.code} contentType=${tokenResponse.header("Content-Type")}")
+        val images = parsePageUrls(tokenResponse.asJsoup(), baseUrl)
+        Log.d(DEBUG_TAG, "stage=TOKEN_PARSE pages=${images.size}")
+        if (images.isEmpty()) throw IllegalStateException("Nenhuma página encontrada após resolver o token do capítulo")
+
         images.forEachIndexed { index, image ->
             val url = image.toHttpUrl()
             Log.d(DEBUG_TAG, "stage=PAGE index=$index host=${url.host} path=${url.encodedPath}")
         }
-        return images.mapIndexed { index, image -> Page(index, url = echoUrlString, imageUrl = image) }
+        return images.mapIndexed { index, image -> Page(index, url = tokenUrl, imageUrl = image) }
     }
 
     override fun getImageRequest(page: Page): Request = Request.Builder()
