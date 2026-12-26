@@ -29,6 +29,8 @@ import keiyoushi.utils.toJsonRequestBody
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
@@ -90,7 +92,7 @@ abstract class Kagane :
         }
 
         response.close()
-        if (response.code == 403 && response.header("Content-Type").orEmpty().startsWith("text/html")) {
+        if (response.code == 403 && isHtmlContentType(response.header("Content-Type"))) {
             throw IOException("${url.host} is blocking this network, try another connection")
         }
 
@@ -487,11 +489,12 @@ abstract class Kagane :
     // Tokens are valid for one book only
     private val pageTokens = LruCache<String, PageToken>(16)
 
+    private val integrityMutex = Mutex()
     private var integrityToken: String = ""
     private var integrityExp = Instant.DISTANT_PAST
 
-    private suspend fun getIntegrityToken(): String {
-        if (integrityExp < Clock.System.now()) {
+    private suspend fun getIntegrityToken(): String = integrityMutex.withLock {
+        if (integrityExp <= Clock.System.now() || integrityToken.isBlank()) {
             val res = client.post(
                 "$baseUrl/api/integrity",
                 Fetch.XHR,
@@ -501,7 +504,7 @@ abstract class Kagane :
             integrityExp = Instant.fromEpochSeconds(res.exp)
         }
 
-        return integrityToken
+        integrityToken
     }
 
     private suspend fun getChallengeResponse(chapterId: String): ChallengeDto {
@@ -709,6 +712,8 @@ abstract class Kagane :
     companion object {
         private const val HUB_URL = "https://kagane.org/"
         private const val HUB_BYTES = 128 * 1024L
+
+        internal fun isHtmlContentType(contentType: String?): Boolean = contentType.orEmpty().contains("text/html", ignoreCase = true)
 
         private val TOKEN_REFRESH_INTERVAL = 1.minutes
         private val LINK_HOSTS = setOf("kagane.cx", "kagane.moe", "kagane.net")
