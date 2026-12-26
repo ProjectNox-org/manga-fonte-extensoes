@@ -124,38 +124,44 @@ abstract class TheHentai : KeiSource() {
 
     // ============================== Helpers ==============================
 
-    private fun parseMangaList(document: Document): MangasPage {
-        val mangas = mutableListOf<SManga>()
-        val seenUrls = mutableSetOf<String>()
+    private fun parseMangaList(document: Document): MangasPage = parseTheHentaiMangaList(document, baseUrl)
+}
 
-        val elements = document.select(".gridPosts h3 a[href]")
-        for (element in elements) {
-            val href = element.attr("href").trim()
-            if (href.startsWith("http://") || href.startsWith("https://track") || href.contains("candy.ai")) continue
-            if (seenUrls.contains(href)) continue
-            seenUrls.add(href)
-
-            val titleText = element.text().trim()
-            if (titleText.isBlank()) continue
-
-            val imgCage = element.parent()?.previousElementSibling()?.takeIf { it.hasClass("img_cage") }
-                ?: element.closest("div")?.previousElementSibling()
-            val coverUrl = imgCage?.selectFirst("img")?.let { img ->
-                img.attr("data-src").ifBlank { img.attr("data-lazy-src") }.ifBlank { img.attr("src") }
-            }?.let { if (it.startsWith("/")) "$baseUrl$it" else it }
-
-            mangas.add(
-                SManga.create().apply {
-                    title = Parser.unescapeEntities(titleText, false)
-                    setUrlWithoutDomain(href)
-                    thumbnailUrl = coverUrl
-                },
-            )
-        }
-
-        val hasNextPage = document.selectFirst(".pagination a[href]:contains(>)") != null ||
-            document.select(".pagination a[href]").any { it.text().contains(">") || it.text().contains("Próxima") }
-
-        return MangasPage(mangas, hasNextPage)
+internal fun parseTheHentaiMangaList(document: Document, baseUrl: String): MangasPage {
+    if (document.select("h2").any { it.text().contains("Mostrando 0 resultados", ignoreCase = true) }) {
+        return MangasPage(emptyList(), false)
     }
+
+    val mangas = mutableListOf<SManga>()
+    val seenUrls = mutableSetOf<String>()
+
+    val elements = document.select(".gridPosts h3 a[href]")
+    for (element in elements) {
+        val href = element.attr("href").trim()
+        if (href.startsWith("http://") || href.startsWith("https://track") || href.contains("candy.ai")) continue
+        if (seenUrls.contains(href)) continue
+        seenUrls.add(href)
+
+        val titleText = element.text().trim()
+        if (titleText.isBlank()) continue
+
+        val imgCage = element.parent()?.previousElementSibling()?.takeIf { it.hasClass("img_cage") }
+            ?: element.closest("div")?.previousElementSibling()
+        val coverUrl = imgCage?.selectFirst("img")?.let { img ->
+            img.attr("data-src").ifBlank { img.attr("data-lazy-src") }.ifBlank { img.attr("src") }
+        }?.let { if (it.startsWith("/")) "$baseUrl$it" else it }
+
+        mangas.add(
+            SManga.create().apply {
+                title = Parser.unescapeEntities(titleText, false)
+                setUrlWithoutDomain(href)
+                thumbnailUrl = coverUrl
+            },
+        )
+    }
+
+    val hasNextPage = document.selectFirst(".pagination a[href]:contains(>)") != null ||
+        document.select(".pagination a[href]").any { it.text().contains(">") || it.text().contains("Próxima") }
+
+    return MangasPage(mangas, hasNextPage)
 }
