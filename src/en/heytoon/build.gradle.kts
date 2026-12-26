@@ -6,12 +6,12 @@ plugins {
 
 keiyoushi {
     name = "ToonHey"
-    versionCode = 3
+    versionCode = 4
     contentWarning = ContentWarning.NSFW
 
     source {
         lang = "en"
-        baseUrl = "https://toonhey.com"
+        baseUrl = "https://toonhey.net"
         id = 5192468917881435636L
     }
 }
