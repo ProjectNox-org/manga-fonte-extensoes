@@ -68,7 +68,7 @@ abstract class Auratoons : KeiSource() {
                 val id = m.groupValues[1]
                 val number = m.groupValues[2]
                 url = "${manga.url}/capitulo/$id"
-                name = listOf("Capítulo $number", m.groupValues[3].trim().takeUnless { it.isEmpty() || it.equals("null", true) })
+                name = listOfNotNull("Capítulo $number", m.groupValues[3].trim().takeUnless { it.isEmpty() || it.equals("null", true) })
                     .joinToString(" - ")
                 chapterNumber = number.replace(',', '.').toFloatOrNull() ?: -1F
                 dateUpload = m.groupValues[4].let { runCatching { Instant.parse(it).toEpochMilli() }.getOrDefault(0L) }
