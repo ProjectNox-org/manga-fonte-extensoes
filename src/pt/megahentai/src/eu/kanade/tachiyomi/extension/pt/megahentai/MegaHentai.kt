@@ -21,6 +21,7 @@ import keiyoushi.utils.tryParse
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -158,9 +159,20 @@ abstract class MegaHentai : KeiSource() {
         }
     }
 
-    override suspend fun getPageList(chapter: SChapter): List<Page> = client.get(getChapterUrl(chapter), Fetch.DOCUMENT).asJsoup()
-        .select("#content.cap > img")
-        .mapIndexed { index, img -> Page(index, imageUrl = img.absUrl("src")) }
+    override suspend fun getPageList(chapter: SChapter): List<Page> {
+        val chapterUrl = getChapterUrl(chapter)
+        val document = client.get(chapterUrl, Fetch.DOCUMENT).asJsoup()
+        val pages = parsePageUrls(document)
+        if (pages.isNotEmpty()) {
+            return pages.toPages()
+        }
+
+        val token = extractUnlockToken(document) ?: return emptyList()
+        val unlockedDocument = client.get(buildUnlockedChapterUrl(chapterUrl, token), Fetch.DOCUMENT).asJsoup()
+        return parsePageUrls(unlockedDocument).toPages()
+    }
+
+    private fun List<String>.toPages(): List<Page> = mapIndexed { index, url -> Page(index, imageUrl = url) }
 
     override suspend fun fetchFilterData(): JsonElement = client.get("$baseUrl/$LIST_PATH/", Fetch.DOCUMENT).asJsoup()
         .select("#filter_form select[name=genero] option")
@@ -189,3 +201,26 @@ abstract class MegaHentai : KeiSource() {
         private val thumbnailSizeRegex = Regex("""-\d+x\d+(?=\.\w+$)""")
     }
 }
+
+private val unlockTokenRegex = Regex("""[?&]token=([^&#]+)""")
+
+internal fun parsePageUrls(document: Document): List<String> = document
+    .select("#content.cap > img")
+    .mapNotNull { img -> img.takeIf { it.attr("src").isNotBlank() }?.absUrl("src")?.takeIf(String::isNotBlank) }
+
+internal fun extractUnlockToken(document: Document): String? {
+    for (link in document.select("#content.cap a[href]")) {
+        val url = link.absUrl("href").toHttpUrlOrNull() ?: continue
+        url.queryParameter("token")?.takeIf(String::isNotBlank)?.let { return it }
+        for (param in listOf("a", "u")) {
+            val value = url.queryParameter(param) ?: continue
+            unlockTokenRegex.find(value)?.groupValues?.get(1)?.takeIf(String::isNotBlank)?.let { return it }
+        }
+    }
+    return null
+}
+
+internal fun buildUnlockedChapterUrl(chapterUrl: String, token: String): HttpUrl = chapterUrl.toHttpUrl()
+    .newBuilder()
+    .setQueryParameter("token", token)
+    .build()
