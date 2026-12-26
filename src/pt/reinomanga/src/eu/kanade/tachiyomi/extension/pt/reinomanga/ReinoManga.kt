@@ -104,59 +104,15 @@ abstract class ReinoManga : KeiSource() {
         fetchChapters: Boolean,
     ): SMangaUpdate {
         val document = client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup()
-        return SMangaUpdate(document.toSManga(manga.url), document.toSChapters())
-    }
-
-    private fun Document.toSManga(mangaUrl: String) = SManga.create().apply {
-        url = mangaUrl
-        title = selectFirst("[data-abas] > h1")!!.text()
-        thumbnailUrl = selectFirst("aside img")?.absUrl("src")
-        author = selectFirst("#painel-detalhes dt:containsOwn(Autor) + dd")?.textOrNull()
-        artist = selectFirst("#painel-detalhes dt:containsOwn(Artista) + dd")?.textOrNull()
-        genre = select("#painel-detalhes a[href^=/genero/]")
-            .mapNotNull { it.textOrNull() }
-            .distinct()
-            .joinToString()
-            .ifEmpty { null }
-        status = when (selectLast("aside .flex-wrap > span")?.text()?.lowercase()) {
-            "em andamento" -> SManga.Status.ONGOING
-            "completo" -> SManga.Status.COMPLETED
-            "hiato" -> SManga.Status.ON_HIATUS
-            "cancelado" -> SManga.Status.CANCELLED
-            else -> SManga.Status.UNKNOWN
+        val extraDocument = if (fetchChapters) {
+            document.selectFirst("#painel-capitulos li[data-cl-resto]")
+                ?.absUrl("data-cl-resto")
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { client.get(it, Fetch.DOCUMENT).asJsoup() }
+        } else {
+            null
         }
-        description = MarkdownDescription.Builder()
-            .info(
-                selectFirst("#painel-detalhes dt:containsOwn(Ano) + dd")?.textOrNull(),
-                selectFirst("aside span.bg-sakura-hot")?.textOrNull(),
-            )
-            .description(selectFirst("#painel-detalhes h2:containsOwn(Sinopse) + p"), keepNewlines = true)
-            .altTitles(
-                selectFirst("#painel-detalhes h2:containsOwn(Títulos alternativos) + p")
-                    ?.textOrNull()
-                    ?.split(",")
-                    .orEmpty(),
-                "Títulos alternativos",
-            )
-            .build()
-    }
-
-    // Chapters are listed oldest first on the page
-    private fun Document.toSChapters(): List<SChapter> {
-        val scanlator = select(".cs-credito .cs-scan .cs-texto strong")
-            .eachText()
-            .joinToString()
-            .ifEmpty { null }
-
-        return select("#painel-capitulos ul > li").map { item ->
-            val link = item.selectFirst("a[href]")!!
-            SChapter.create().apply {
-                setUrlWithoutDomain(link.absUrl("href"))
-                name = link.selectFirst("span.truncate")!!.text()
-                dateUpload = Instant.tryParse(link.selectFirst("time[datetime]")?.attr("datetime"))
-                this.scanlator = scanlator
-            }
-        }.reversed()
+        return SMangaUpdate(document.toSManga(manga.url), document.toSChapters(extraDocument))
     }
 
     override val imageFetch = Fetch.IMAGE
@@ -186,4 +142,66 @@ abstract class ReinoManga : KeiSource() {
         val genres = data?.parseAs<Map<String, String>>().orEmpty()
         return getFilters(genres)
     }
+}
+
+internal fun Document.toSManga(mangaUrl: String) = SManga.create().apply {
+    url = mangaUrl
+    title = selectFirst(".ob-info > h1, [data-abas] h1, h1")!!.text()
+    thumbnailUrl = selectFirst(".ob-capa img, aside img")?.absUrl("src")
+    author = selectFirst(".ob-ficha dt:containsOwn(Autor) + dd, #painel-detalhes dt:containsOwn(Autor) + dd")?.textOrNull()
+    artist = selectFirst(".ob-ficha dt:containsOwn(Artista) + dd, #painel-detalhes dt:containsOwn(Artista) + dd")?.textOrNull()
+    genre = select("#painel-detalhes a[href^=/genero/]")
+        .mapNotNull { it.textOrNull() }
+        .distinct()
+        .joinToString()
+        .ifEmpty { null }
+    val statusText = selectFirst(".ob-ficha dt:containsOwn(Status) + dd")?.textOrNull()
+        ?: selectLast(".ob-tags > span, aside .flex-wrap > span")?.text()
+    status = when (statusText?.lowercase()) {
+        "em andamento" -> SManga.Status.ONGOING
+        "completo" -> SManga.Status.COMPLETED
+        "hiato" -> SManga.Status.ON_HIATUS
+        "cancelado" -> SManga.Status.CANCELLED
+        else -> SManga.Status.UNKNOWN
+    }
+    description = MarkdownDescription.Builder()
+        .info(
+            selectFirst(".ob-ficha dt:containsOwn(Ano) + dd, #painel-detalhes dt:containsOwn(Ano) + dd")?.textOrNull(),
+            selectFirst(".ob-ficha dt:containsOwn(Tipo) + dd, aside span.bg-sakura-hot")?.textOrNull(),
+        )
+        .description(selectFirst("#painel-detalhes h2:containsOwn(Sinopse) + p"), keepNewlines = true)
+        .altTitles(
+            selectFirst("#painel-detalhes h2:containsOwn(Títulos alternativos) + p")
+                ?.textOrNull()
+                ?.split(",")
+                .orEmpty(),
+            "Títulos alternativos",
+        )
+        .build()
+}
+
+// Chapters are listed oldest first on the page
+internal fun Document.toSChapters(extraDocument: Document? = null): List<SChapter> {
+    val scanlator = select(".cs-credito .cs-scan .cs-texto strong")
+        .eachText()
+        .joinToString()
+        .ifEmpty { null }
+
+    fun Element.parseChapterItem(): SChapter? {
+        val link = selectFirst("a[href]") ?: return null
+        val nameText = link.selectFirst("span.cl-t, span.truncate")?.textOrNull() ?: return null
+        return SChapter.create().apply {
+            setUrlWithoutDomain(link.absUrl("href"))
+            name = nameText
+            dateUpload = Instant.tryParse(link.selectFirst("time[datetime]")?.attr("datetime"))
+            this.scanlator = scanlator
+        }
+    }
+
+    val extraChapters = extraDocument?.select("li")?.mapNotNull { it.parseChapterItem() }.orEmpty()
+    val mainChapters = select("#painel-capitulos ul > li").mapNotNull { it.parseChapterItem() }
+
+    return (extraChapters + mainChapters)
+        .distinctBy { it.url }
+        .reversed()
 }
