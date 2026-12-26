@@ -10,15 +10,17 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import okhttp3.Call
 import java.io.IOException
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
 /** A chapter open in the site's reader, which hands over its pages one at a time. Closes after a while without use. */
@@ -71,25 +73,43 @@ internal class ReaderSession(scope: CoroutineScope, private val sitePages: SiteP
         }
     }
 
-    suspend fun pageCount(): Int = reader.await(null).pages
+    suspend fun pageCount(): Int = reader.await(null, SESSION_READY_TIMEOUT).pages
 
-    suspend fun page(index: Int, call: Call): ByteArray = pageMutex.withLock {
-        val reader = reader.await(call)
-        val page = CompletableDeferred<String>()
-        wanted = index to page
-        reader.proxy.postMessage(index.toString())
-        Base64.decode(page.await(call), Base64.DEFAULT)
+    suspend fun page(index: Int, call: Call): ByteArray {
+        val lockTimeout = if (reader.isCompleted) PAGE_TIMEOUT else SESSION_READY_TIMEOUT
+        return withCancellablePageLock(
+            mutex = pageMutex,
+            timeout = lockTimeout,
+            pollInterval = LOCK_POLL_INTERVAL,
+            isCanceled = call::isCanceled,
+            checkClosed = ::ensureSessionOpen,
+        ) {
+            val reader = reader.await(call, SESSION_READY_TIMEOUT)
+            val page = CompletableDeferred<String>()
+            wanted = index to page
+            try {
+                reader.proxy.postMessage(index.toString())
+                Base64.decode(page.await(call, PAGE_TIMEOUT), Base64.DEFAULT)
+            } finally {
+                if (wanted?.second === page) wanted = null
+            }
+        }
     }
 
-    private suspend fun <T> Deferred<T>.await(call: Call?): T {
-        lastUsed = TimeSource.Monotonic.markNow()
+    private suspend fun ensureSessionOpen() {
+        if (run.isCompleted) {
+            run.await()
+            throw IOException("The reader was closed, open the chapter again")
+        }
+    }
+
+    private suspend fun <T> Deferred<T>.await(call: Call?, timeout: Duration): T {
+        val started = TimeSource.Monotonic.markNow()
+        lastUsed = started
         while (withTimeoutOrNull(CHECK_INTERVAL) { join() } == null) {
             if (call?.isCanceled() == true) throw IOException("Canceled")
-            if (run.isCompleted) {
-                run.await()
-                throw IOException("The reader was closed, open the chapter again")
-            }
-            if (lastUsed.elapsedNow() > PAGE_TIMEOUT) throw IOException("The site's reader did not show the page")
+            ensureSessionOpen()
+            if (started.elapsedNow() > timeout) throw IOException("The site's reader did not show the page")
         }
         return await()
     }
@@ -110,10 +130,38 @@ internal class ReaderSession(scope: CoroutineScope, private val sitePages: SiteP
 
         private val IDLE_TIMEOUT = 5.minutes
 
-        private val PAGE_TIMEOUT = 2.minutes
+        private val SESSION_READY_TIMEOUT = 2.minutes
+
+        private val PAGE_TIMEOUT = 45.seconds
 
         private val ANSWER_TIMEOUT = 1.minutes
 
         private val CHECK_INTERVAL = 500.milliseconds
+
+        private val LOCK_POLL_INTERVAL = 100.milliseconds
+    }
+}
+
+internal suspend fun <T> withCancellablePageLock(
+    mutex: Mutex,
+    timeout: Duration,
+    pollInterval: Duration = 100.milliseconds,
+    isCanceled: () -> Boolean,
+    checkClosed: suspend () -> Unit,
+    block: suspend () -> T,
+): T {
+    val started = TimeSource.Monotonic.markNow()
+    while (!mutex.tryLock()) {
+        if (isCanceled()) throw IOException("Canceled")
+        checkClosed()
+        if (started.elapsedNow() > timeout) throw IOException("The site's reader is busy, try again")
+        delay(pollInterval)
+    }
+    try {
+        if (isCanceled()) throw IOException("Canceled")
+        checkClosed()
+        return block()
+    } finally {
+        mutex.unlock()
     }
 }

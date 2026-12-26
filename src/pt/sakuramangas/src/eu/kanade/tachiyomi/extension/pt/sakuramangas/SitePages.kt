@@ -16,6 +16,7 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -75,7 +76,7 @@ internal class SitePages(
         var startedAt: TimeMark? = null
         var shown = false
         return runWebView(timeout) {
-            webViewPatches.await()
+            awaitWebViewPatchesSafely { webViewPatches.await() }
             userAgent = this@SitePages.userAgent()
             interceptRequest { request ->
                 if (request.url.host == host && request.url.path.orEmpty().startsWith("/dist/")) opened.set(true)
@@ -120,6 +121,16 @@ internal class SitePages(
         private val CHECK_WAIT = 30.seconds
 
         private const val SOLVE_MANUALLY = "Abra o site na WebView para passar pela verificação"
+    }
+}
+
+internal suspend fun awaitWebViewPatchesSafely(awaitPatches: suspend () -> Unit) {
+    try {
+        awaitPatches()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: IOException) {
+        // Continue with stock WebView when Keiyoushi Runtime is missing, outdated, or unsupported.
     }
 }
 

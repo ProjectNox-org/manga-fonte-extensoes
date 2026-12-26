@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.extension.pt.sakuramangas
 
 import android.util.LruCache
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
 import keiyoushi.lib.webviewpatch.webViewPatches
@@ -30,6 +31,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import okhttp3.FormBody
+import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
@@ -57,17 +59,15 @@ abstract class SakuraMangas : KeiSource() {
         scope.launch { runCatching { webViewPatches.await() } }
     }
 
-    override fun OkHttpClient.Builder.configureClient() = rateLimit(2) { !it.encodedPath.endsWith(COVER_NAME) }
-        .addInterceptor { chain ->
-            runBlocking { webViewPatches.await() }
-            chain.proceed(chain.request())
-        }
-        .addInterceptor(::readerPage)
+    override fun OkHttpClient.Builder.configureClient() = configureSakuraClient(this, ::readerPage)
 
     override suspend fun getPopularMangaList(page: Int): MangasPage = catalogue(page, "", FilterList())
 
     override suspend fun getLatestMangaList(page: Int): MangasPage {
-        val token = client.get("$baseUrl/", Fetch.DOCUMENT).asJsoup().selectFirst("meta[csrf-token]")!!.attr("csrf-token")
+        if (page > 1) return MangasPage(emptyList(), false)
+        val token = client.get("$baseUrl/", Fetch.DOCUMENT).asJsoup()
+            .selectFirst("meta[csrf-token]")?.attr("csrf-token")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: throw IOException("CSRF token not found")
         val form = FormBody.Builder().add("csrf_home", token).build()
         val updates = client.post("$baseUrl/dist/sakura/models/home/__.home_ultimo.php", ajaxHeaders().build(), Fetch.XHR, form)
             .parseAs<List<UpdateDto>>()
@@ -80,7 +80,6 @@ abstract class SakuraMangas : KeiSource() {
     @Volatile private var catalogueToken = ""
 
     private suspend fun catalogue(page: Int, query: String, filters: FilterList): MangasPage {
-        if (page == 1) catalogueToken = cataloguePage().selectFirst("meta[name=csrf-token]")!!.attr("content")
         val form = FormBody.Builder().apply {
             add("search", query)
             filters.filterIsInstance<TagFilter>().flatMap { it.state }.forEach {
@@ -95,17 +94,34 @@ abstract class SakuraMangas : KeiSource() {
             add("offset", ((page - 1) * PAGE_SIZE).toString())
             add("limit", PAGE_SIZE.toString())
         }.build()
-        val headers = ajaxHeaders().set("X-CSRF-Token", catalogueToken).build()
-        val catalogue = client.post("$baseUrl/dist/sakura/models/obras/obras__buscar.php", headers, Fetch.XHR.from("$baseUrl/obras/"), form)
-            .parseAs<PayloadDto>().decode().parseAs<CatalogueDto>()
+        val response = executeWithCsrfToken(
+            page = page,
+            cachedToken = catalogueToken,
+            fetchToken = ::fetchCatalogueToken,
+        ) { token ->
+            val headers = ajaxHeaders(csrfToken = token).build()
+            client.post(
+                "$baseUrl/dist/sakura/models/obras/obras__buscar.php",
+                headers,
+                Fetch.XHR.from("$baseUrl/obras/"),
+                form,
+                ensureSuccess = false,
+            )
+        }
+        val catalogue = response.parseAs<PayloadDto>().decode().parseAs<CatalogueDto>()
         return MangasPage(catalogue.data.map { it.toSManga(baseUrl) }, catalogue.hasMore)
+    }
+
+    private suspend fun fetchCatalogueToken(): String {
+        val token = cataloguePage().selectFirst("meta[name=csrf-token]")?.attr("content")?.trim().orEmpty()
+        if (token.isEmpty()) throw IOException("CSRF token not found")
+        catalogueToken = token
+        return token
     }
 
     private suspend fun cataloguePage(): Document = client.get("$baseUrl/obras/", Fetch.DOCUMENT).asJsoup()
 
-    private fun ajaxHeaders() = headersBuilder()
-        .set("Accept", "application/json, text/javascript, */*; q=0.01")
-        .set("X-Requested-With", "XMLHttpRequest")
+    private fun ajaxHeaders(csrfToken: String? = null) = buildSakuraAjaxHeaders(headersBuilder(), csrfToken)
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         if (url.host != baseUrl.toHttpUrl().host || url.pathSegments[0] != "obras") return null
@@ -222,8 +238,10 @@ abstract class SakuraMangas : KeiSource() {
     private fun readerPage(chain: Interceptor.Chain): Response {
         val request = chain.request()
         if (request.url.host != PAGE_HOST) return chain.proceed(request)
+        if (chain.call().isCanceled()) throw IOException("Canceled")
+        val pageIndex = parsePageIndex(request.url.fragment)
         val image = try {
-            runBlocking { session(request.url.encodedPath).page(request.url.fragment!!.toInt(), chain.call()) }
+            runBlocking { session(request.url.encodedPath).page(pageIndex, chain.call()) }
         } catch (e: Exception) {
             // An interceptor may only throw IOException
             throw e as? IOException ?: IOException(e)
@@ -283,4 +301,78 @@ abstract class SakuraMangas : KeiSource() {
 
         private val AGE_REGEX = Regex("""(\d+) (${AGE_UNITS.keys.joinToString("|")})""")
     }
+}
+
+internal fun configureSakuraClient(
+    builder: OkHttpClient.Builder,
+    readerPageInterceptor: Interceptor,
+): OkHttpClient.Builder = builder
+    .rateLimit(2) { !it.encodedPath.endsWith(COVER_NAME) }
+    .addInterceptor(readerPageInterceptor)
+
+internal fun buildSakuraAjaxHeaders(
+    base: Headers.Builder,
+    csrfToken: String? = null,
+): Headers.Builder = base
+    .set("Accept", "application/json, text/javascript, */*; q=0.01")
+    .set("X-Requested-With", "XMLHttpRequest")
+    .apply {
+        if (!csrfToken.isNullOrBlank()) set("X-CSRF-Token", csrfToken)
+    }
+
+internal fun parsePageIndex(fragment: String?): Int {
+    val index = fragment?.toIntOrNull()
+    if (index == null || index < 0) throw IOException("Invalid page index")
+    return index
+}
+
+internal fun shouldRefreshCatalogueToken(page: Int, cachedToken: String): Boolean = page == 1 || cachedToken.isBlank()
+
+internal fun shouldRetryCatalogueWithFreshToken(
+    statusCode: Int,
+    cfMitigated: String?,
+    alreadyRefreshed: Boolean,
+): Boolean = !alreadyRefreshed &&
+    (statusCode == 403 || statusCode == 419) &&
+    !cfMitigated.equals("challenge", ignoreCase = true)
+
+internal suspend fun executeWithCsrfToken(
+    page: Int,
+    cachedToken: String,
+    fetchToken: suspend () -> String,
+    post: suspend (token: String) -> Response,
+): Response {
+    var refreshed = false
+    var token = if (shouldRefreshCatalogueToken(page, cachedToken)) {
+        refreshed = true
+        fetchToken().trim()
+    } else {
+        cachedToken.trim()
+    }
+    if (token.isEmpty()) throw IOException("CSRF token not found")
+
+    val firstResponse = post(token)
+    if (firstResponse.isSuccessful) return firstResponse
+
+    val shouldRetry = shouldRetryCatalogueWithFreshToken(
+        statusCode = firstResponse.code,
+        cfMitigated = firstResponse.header("cf-mitigated"),
+        alreadyRefreshed = refreshed,
+    )
+    if (!shouldRetry) {
+        val code = firstResponse.code
+        firstResponse.close()
+        throw HttpException(code)
+    }
+
+    firstResponse.close()
+    token = fetchToken().trim()
+    if (token.isEmpty()) throw IOException("CSRF token not found")
+
+    val retryResponse = post(token)
+    if (retryResponse.isSuccessful) return retryResponse
+
+    val code = retryResponse.code
+    retryResponse.close()
+    throw HttpException(code)
 }

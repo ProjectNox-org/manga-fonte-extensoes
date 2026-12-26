@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Sakura Mangás"
-    versionCode = 7
+    versionCode = 8
     contentWarning = ContentWarning.NSFW
 
     source {
@@ -19,6 +19,22 @@ keiyoushi {
     }
 }
 
+android {
+    sourceSets.named("test") {
+        kotlin.directories.add("test")
+    }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+}
+
 dependencies {
     implementation(project(":lib:webviewpatch"))
+    testImplementation(libs.junit)
+    testImplementation(libs.bundles.common)
+    testImplementation(libs.tachiyomi.lib.v16)
+}
+
+tasks.matching { it.name.startsWith("ksp") && it.name.contains("UnitTest") }.configureEach {
+    enabled = false
 }
