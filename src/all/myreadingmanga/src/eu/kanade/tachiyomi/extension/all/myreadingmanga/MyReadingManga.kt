@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
+import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
 import keiyoushi.source.model.MangasPage
 import keiyoushi.source.model.Page
@@ -29,6 +30,8 @@ import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 private val dateFormat = DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US)
 
@@ -42,9 +45,7 @@ abstract class MyReadingManga : KeiSource() {
     // Random value for the WebView, stripped from the app's own requests
     override fun Headers.Builder.configureHeaders(): Headers.Builder = set("X-Requested-With", List((1..20).random()) { (('a'..'z') + ('A'..'Z')).random() }.joinToString(""))
 
-    override fun OkHttpClient.Builder.configureClient() = addInterceptor { chain ->
-        chain.proceed(chain.request().newBuilder().removeHeader("X-Requested-With").build())
-    }
+    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = applyMyReadingMangaClient(baseUrl.toHttpUrl().host)
 
     override suspend fun getPopularMangaList(page: Int): MangasPage {
         val termId = langTermId ?: client.get(
@@ -268,5 +269,16 @@ abstract class MyReadingManga : KeiSource() {
         private val THUMBNAIL_SIZE_REGEX = Regex("""-\d+x\d+(?=\.\w+$)""")
         private val EXTENSION_REGEX = Regex("""\.(jpg|png|jpeg|webp)""")
         private val TITLE_REGEX = Regex("""\[[^]]*]""")
+    }
+}
+
+internal fun shouldRateLimitMyReadingManga(url: HttpUrl, baseHost: String): Boolean = url.host == baseHost
+
+internal fun OkHttpClient.Builder.applyMyReadingMangaClient(baseHost: String): OkHttpClient.Builder = apply {
+    addInterceptor { chain ->
+        chain.proceed(chain.request().newBuilder().removeHeader("X-Requested-With").build())
+    }
+    rateLimit(permits = 2, period = 1.seconds, interval = 500.milliseconds) { url ->
+        shouldRateLimitMyReadingManga(url, baseHost)
     }
 }
