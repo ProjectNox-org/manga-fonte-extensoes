@@ -37,9 +37,9 @@ class AuthorSchemaDto(
 )
 
 fun GoMangasChapterDto.toSChapter(): SChapter = SChapter.create().apply {
-    this.name = formatChapterName(numberLabel, number, title)
+    this.name = formatChapterName(numberLabel, this@toSChapter.number, title)
     this.url = "/ler/$slug"
-    this.chapterNumber = numberLabel?.toFloatOrNull() ?: number?.toFloat() ?: -1f
+    this.chapterNumber = numberLabel?.toFloatOrNull() ?: this@toSChapter.number?.toFloat() ?: -1f
     this.dateUpload = parseIsoDate(sourcePublishedAt ?: createdAt)
 }
 
