@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "SayManhwa"
-    versionCode = 6
+    versionCode = 7
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
 
     listOf(
         "ar", "de", "en", "es", "fil", "fr", "id", "ja", "pt", "th", "vi", "zh-Hans", "zh-Hant",

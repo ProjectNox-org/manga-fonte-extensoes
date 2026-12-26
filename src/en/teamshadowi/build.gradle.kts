@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Team Shadowi"
-    versionCode = 6
+    versionCode = 7
     contentWarning = ContentWarning.MIXED
 
     source {

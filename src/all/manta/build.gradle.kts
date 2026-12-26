@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Manta Comics"
-    versionCode = 14
+    versionCode = 15
     contentWarning = ContentWarning.MIXED
 
     listOf("en", "es").forEach {

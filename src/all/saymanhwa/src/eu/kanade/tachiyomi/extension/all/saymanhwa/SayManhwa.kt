@@ -13,6 +13,7 @@ import keiyoushi.source.model.SManga
 import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.asJsoup
+import keiyoushi.utils.comicTypeLanguage
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonElement
@@ -130,10 +131,9 @@ abstract class SayManhwa : KeiSource() {
 
         val type = document.selectFirst(".series-v72-meta-pair > div:nth-child(2) strong")?.ownText()
         val genresContent = document.select(".series-v72-genres a").map { it.text() }
-        genre = (listOfNotNull(type) + genresContent)
+        genres = (listOfNotNull(type) + genresContent)
             .distinct()
-            .joinToString()
-            .ifEmpty { null }
+        originalLanguage = comicTypeLanguage(type)
 
         val altTitles = document.selectFirst(".series-v72-alt")?.text()?.let { altText ->
             val separator = ALT_TITLE_SEPARATORS.firstOrNull { it in altText } ?: ", "
@@ -141,8 +141,8 @@ abstract class SayManhwa : KeiSource() {
         }
         description = MarkdownDescription.Builder()
             .description(document.selectFirst(".series-v72-description"))
-            .altTitles(altTitles.orEmpty())
             .build()
+        this.altTitles = altTitles.orEmpty()
     }
 
     private fun Element.creators(): String? = select("a")
@@ -190,7 +190,8 @@ abstract class SayManhwa : KeiSource() {
         val dateStr = element.selectFirst("time")?.attr("datetime")
         return SChapter.create().apply {
             setUrlWithoutDomain(element.absUrl("href"))
-            name = if (isVip) "🔒 " + chapterName else chapterName
+            name = chapterName
+            if (isVip) contentAccess = SChapter.ContentAccess.Locked
             dateUpload = Instant.tryParse(dateStr)
         }
     }

@@ -16,13 +16,11 @@ import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
 import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
+import keiyoushi.utils.comicTypeLanguage
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
-import keiyoushi.utils.ratingStars
 import keiyoushi.utils.string
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -53,11 +51,8 @@ abstract class Desu :
 
     // ============================== Manga Details ===============================
     private fun MangaDetDto.toSManga(
-        genresStr: String? = genres?.joinToString { it.name } ?: "",
         authorsStr: String? = authors?.joinToString { it.name },
     ): SManga {
-        val ratingValue = score?.value ?: 0.0f
-
         val rawAgeStop = when (content_rating) {
             "no" -> ""
             else -> content_rating?.replace("_plus", "+") ?: ""
@@ -72,14 +67,6 @@ abstract class Desu :
             else -> "Манга"
         }
 
-        var altName = ""
-
-        if (!synonyms.isNullOrEmpty()) {
-            altName = "Альтернативные названия:\n" +
-                synonyms.joinToString(separator = " / ") +
-                "\n\n"
-        }
-
         return SManga.create().also { manga ->
             manga.title = if (isEng.equals("rus")) {
                 russian
@@ -88,14 +75,11 @@ abstract class Desu :
             }
             manga.url = "/$id"
             manga.thumbnailUrl = cover.preview
-            val totalVotes = score?.votes ?: 0L
-            manga.description = if (isEng.equals("rus")) {
-                name
-            } else {
-                russian
-            } + "\n" + ratingStars(ratingValue.toDouble()) + " " + ratingValue + " (голосов: " +
-                totalVotes + ")\n" + altName + description
-            manga.genre = ("$category, $rawAgeStop, $genresStr").split(", ").filter { it.isNotEmpty() }.joinToString { it.trim() }
+            manga.description = description
+            manga.altTitles = listOf(if (isEng.equals("rus")) name else russian) + synonyms.orEmpty()
+            manga.rating = SManga.Rating.of(score?.value, max = 10, votes = score?.votes)
+            manga.genres = listOf(category, rawAgeStop).filter { it.isNotEmpty() } + genres?.map { it.name }.orEmpty()
+            manga.originalLanguage = comicTypeLanguage(kind)
             manga.status = when (trans_status) {
                 "continued" -> SManga.Status.ONGOING
 
@@ -246,18 +230,17 @@ abstract class Desu :
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
-        val mangaDeferred = if (fetchDetails) {
-            async {
+    ): SMangaUpdate = SMangaUpdate(
+        manga = {
+            if (fetchDetails) {
                 val responseManga = client.get("$baseUrl$API_URL${manga.url}/", Fetch.XHR)
                 responseManga.parseAs<InfoWrapperDto<MangaDetDto>>().manga.toSManga()
+            } else {
+                manga
             }
-        } else {
-            null
-        }
-
-        val chaptersDeferred = if (fetchChapters) {
-            async {
+        },
+        chapters = {
+            if (fetchChapters) {
                 val responseChapter = client.get("$baseUrl$API_URL${manga.url}/chapters", Fetch.XHR)
                 val objChapter = responseChapter.parseAs<SeriesWrapperDto<List<ChaptersDto>>>().chapters
                 objChapter.map { chapter ->
@@ -269,20 +252,16 @@ abstract class Desu :
                             put("mangaUrl", manga.url)
                             put("viewUrl", chapter.view_url)
                         }
-                        chapterNumber = chapter.number.toFloatOrNull() ?: -1f
+                        volume = chapter.volume.toIntOrNull()
+                        number = chapter.number.toDoubleOrNull() ?: Double.NaN
                         dateUpload = chapter.publish_date.times(1000L)
                     }
                 }
+            } else {
+                chapters
             }
-        } else {
-            null
-        }
-
-        val finalManga = mangaDeferred?.await() ?: manga
-        val finalChapters = chaptersDeferred?.await() ?: chapters
-
-        SMangaUpdate(finalManga, finalChapters)
-    }
+        },
+    )
 
     override fun getMangaUrl(manga: SManga): String = "$baseUrl/manga${manga.url}"
 

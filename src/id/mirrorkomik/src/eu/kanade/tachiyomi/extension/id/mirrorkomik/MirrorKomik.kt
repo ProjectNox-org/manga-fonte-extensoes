@@ -13,6 +13,7 @@ import keiyoushi.source.model.SManga
 import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.attrOrNull
+import keiyoushi.utils.comicTypeLanguage
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.textOrNull
@@ -133,10 +134,11 @@ abstract class MirrorKomik : KeiSource() {
         thumbnailUrl = document.selectFirst(".thumb img")?.imgUrl()
         description = document.selectFirst(".entry-content[itemprop=description]")?.textOrNull()
         author = document.selectFirst(".fmed:has(b:contains(Author)) span")?.textOrNull()
-        genre = buildList {
+        genres = buildList {
             document.select(".mgen a").mapTo(this) { it.text() }
             document.selectFirst(".tsinfo .imptdt:contains(Type) a")?.textOrNull()?.let(::add)
-        }.joinToString()
+        }
+        originalLanguage = comicTypeLanguage(document.selectFirst(".tsinfo .imptdt:contains(Type) a")?.text())
         status = when (document.selectFirst(".tsinfo .imptdt:contains(Status) i")?.text()?.lowercase()) {
             "ongoing" -> SManga.Status.ONGOING
             "completed" -> SManga.Status.COMPLETED

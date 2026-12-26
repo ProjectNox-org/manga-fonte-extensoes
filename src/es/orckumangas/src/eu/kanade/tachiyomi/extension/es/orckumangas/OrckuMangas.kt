@@ -13,6 +13,7 @@ import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
 import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
+import keiyoushi.utils.comicTypeLanguage
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.textOrNull
 import keiyoushi.utils.toJsonElement
@@ -107,10 +108,11 @@ abstract class OrckuMangas : KeiSource() {
             artist = info?.selectFirst("div:has(dt:containsOwn(Artista)) dd")?.textOrNull()
             status = info?.selectFirst("div:has(dt:containsOwn(Estado)) dd")?.text().parseStatus()
             description = document.selectFirst("#syn")?.wholeText()?.trim()?.ifEmpty { null }
-            genre = buildList {
+            genres = buildList {
                 info?.selectFirst("div:has(dt:containsOwn(Tipo)) dd")?.textOrNull()?.let(::add)
                 document.select("a[href*=biblioteca?genre=]").mapTo(this) { it.text() }
-            }.joinToString().ifEmpty { null }
+            }
+            originalLanguage = comicTypeLanguage(info?.selectFirst("div:has(dt:containsOwn(Tipo)) dd")?.text())
         }
     }
 
@@ -144,7 +146,7 @@ abstract class OrckuMangas : KeiSource() {
             name = it.selectFirst("span.font-semibold")!!.text()
             setUrlWithoutDomain(it.attr("abs:href"))
             val info = it.selectFirst("span.text-ink-dim")?.text()
-            scanlator = info?.substringBefore(" · ")
+            scanlators = listOfNotNull(info?.substringBefore(" · "))
             dateUpload = info?.substringAfter(" · ").parseDate()
         }
     }

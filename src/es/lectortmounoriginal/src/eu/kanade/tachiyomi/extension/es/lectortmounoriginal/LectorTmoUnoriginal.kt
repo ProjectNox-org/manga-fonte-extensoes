@@ -14,6 +14,7 @@ import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
 import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
+import keiyoushi.utils.comicTypeLanguage
 import keiyoushi.utils.firstInstance
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
@@ -111,7 +112,7 @@ abstract class LectorTmoUnoriginal : KeiSource() {
                 url = row.absUrl("href").toHttpUrl().pathSegments[1]
                 name = row.selectFirst("span.font-bold")!!.text()
                 dateUpload = dateFormat.tryParseDate(row.selectFirst("> div:last-child > span")?.text())
-                this.scanlator = scanlator
+                this.scanlators = listOfNotNull(scanlator)
             }
         }
 
@@ -127,23 +128,18 @@ abstract class LectorTmoUnoriginal : KeiSource() {
 
         val badges = select("main div:has(> h1) > div:first-child > span").map { it.text() }
         status = badges.firstNotNullOfOrNull { statuses[it.lowercase(Locale.ROOT)] } ?: SManga.Status.UNKNOWN
-        genre = (
+        genres = (
             badges.filter { it.lowercase(Locale.ROOT) !in statuses } +
                 select("main div:has(> h1) ~ div a[href*=/manga-genre/]").map { it.text() }
-            ).joinToString()
+            )
+
+        originalLanguage = comicTypeLanguage(badges.firstOrNull()?.lowercase(Locale.ROOT))
 
         val synopsis = selectFirst("main h2:contains(Sinopsis) + div")
-        description = buildString {
-            (synopsis?.selectFirst("[data-syn-full]") ?: synopsis)
-                ?.select("p")
-                ?.joinTo(this, "\n\n") { it.wholeText().trim() }
-            selectFirst("main h1 + p")?.textOrNull()
-                ?.takeIf { it != title }
-                ?.let {
-                    if (isNotEmpty()) append("\n\n")
-                    append("Título original: ", it)
-                }
-        }.ifEmpty { null }
+        description = (synopsis?.selectFirst("[data-syn-full]") ?: synopsis)
+            ?.select("p")
+            ?.joinToString("\n\n") { it.wholeText().trim() }
+        altTitles = listOfNotNull(selectFirst("main h1 + p")?.textOrNull()?.takeIf { it != title })
     }
 
     override fun getChapterUrl(chapter: SChapter) = "$baseUrl/manga-chapter/${chapter.url}/"

@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.extension.id.keikomik
 import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
 import keiyoushi.utils.MarkdownDescription
+import keiyoushi.utils.comicTypeLanguage
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -56,18 +57,19 @@ class SeriesDto(
         title = name
         thumbnailUrl = image
         author = this@SeriesDto.author?.takeUnless { it.isBlank() }
-        genre = (this@SeriesDto.genre + themes + demographic).distinct().joinToString().ifEmpty { null }
+        genres = (this@SeriesDto.genre + themes + demographic).distinct()
+        originalLanguage = comicTypeLanguage(type)
         status = when (this@SeriesDto.status?.lowercase()) {
             "ongoing" -> SManga.Status.ONGOING
             "completed" -> SManga.Status.COMPLETED
             "hiatus" -> SManga.Status.ON_HIATUS
             else -> SManga.Status.UNKNOWN
         }
+        rating = SManga.Rating.of(rate, max = 10)
+        altTitles = name2?.split(",").orEmpty()
         description = MarkdownDescription.Builder()
-            .rating(rate)
             .info(type, rilis)
             .description(this@SeriesDto.description)
-            .altTitles(name2?.split(",").orEmpty())
             .build()
     }
 }
@@ -78,10 +80,10 @@ class ChapterDto(
     @SerialName("CreateAt") private val createAt: Long? = null,
 ) {
     fun toSChapter(slug: String) = SChapter.create().apply {
-        val number = id.toString().removeSuffix(".0")
-        url = "/chapter/$slug-chapter-$number"
-        name = "Chapter $number"
-        chapterNumber = id.toFloat()
+        val numberString = id.toString().removeSuffix(".0")
+        url = "/chapter/$slug-chapter-$numberString"
+        name = "Chapter $numberString"
+        number = id
         dateUpload = createAt ?: 0L
     }
 }

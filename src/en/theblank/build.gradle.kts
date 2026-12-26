@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "The Blank"
-    versionCode = 9
+    versionCode = 10
     contentWarning = ContentWarning.NSFW
 
     source {

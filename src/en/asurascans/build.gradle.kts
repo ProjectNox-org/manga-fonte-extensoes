@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Asura Scans"
-    versionCode = 74
+    versionCode = 75
     contentWarning = ContentWarning.SAFE
 
     source {
