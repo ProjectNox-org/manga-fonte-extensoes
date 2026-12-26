@@ -15,4 +15,7 @@ abstract class Amuy : MadaraNoAjax() {
     override fun OkHttpClient.Builder.configureClient() = rateLimit(1, 2.seconds)
 
     override val chapterMode = ChapterMode.MangaAjax
+
+    // Avoid unnecessary POST /wp-admin/admin-ajax.php (action=manga_views) beacons behind Cloudflare.
+    override val sendViewCount get() = false
 }
