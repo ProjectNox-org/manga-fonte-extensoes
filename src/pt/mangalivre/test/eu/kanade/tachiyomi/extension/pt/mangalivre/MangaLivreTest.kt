@@ -11,7 +11,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.buildJsonObject
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.Headers
@@ -35,7 +34,6 @@ import org.junit.Test
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.addSingleton
 import java.io.IOException
-import java.lang.reflect.Proxy
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -149,7 +147,7 @@ class MangaLivreTest {
                         jsonResponse(
                             request,
                             403,
-                            """{"error":"Reader verification required","requiresTurnstile":true}""",
+                            """{"error":"Reader verification required","requiresTurnstile":true,"turnstileCData":"cdata-ok"}""",
                         )
                     } else {
                         if (bodyStr.contains("turnstile-ok")) {
@@ -205,7 +203,8 @@ class MangaLivreTest {
             clientProvider = { client },
             headersProvider = { Headers.headersOf("User-Agent", "TestBrowser/1.0") },
             baseUrlProvider = { "https://toonlivre.net" },
-            turnstileSolver = {
+            turnstileSolver = { _, cData ->
+                assertEquals("cdata-ok", cData)
                 turnstileCalls.incrementAndGet()
                 "turnstile-ok"
             },
@@ -354,7 +353,7 @@ class MangaLivreTest {
                 )
             },
             baseUrlProvider = { "https://toonlivre.net" },
-            turnstileSolver = { "unused" },
+            turnstileSolver = { _, _ -> "unused" },
             transientRetryBaseDelayMs = 1L,
             enableBackgroundTasks = false,
             callExecutor = syncExecutor,
@@ -433,7 +432,7 @@ class MangaLivreTest {
             clientProvider = { client },
             headersProvider = { Headers.headersOf("User-Agent", "Test/1.0") },
             baseUrlProvider = { "https://toonlivre.net" },
-            turnstileSolver = { "unused" },
+            turnstileSolver = { _, _ -> "unused" },
             transientRetryBaseDelayMs = 1L,
             enableBackgroundTasks = false,
             callExecutor = syncExecutor,
@@ -503,7 +502,7 @@ class MangaLivreTest {
             clientProvider = { client },
             headersProvider = { Headers.headersOf("User-Agent", "Test/1.0") },
             baseUrlProvider = { "https://toonlivre.net" },
-            turnstileSolver = { "unused" },
+            turnstileSolver = { _, _ -> "unused" },
             transientRetryBaseDelayMs = 1L,
             enableBackgroundTasks = true,
             callExecutor = syncExecutor,
@@ -565,7 +564,7 @@ class MangaLivreTest {
                             jsonResponse(
                                 request,
                                 403,
-                                """{"error":"Reader verification required","requiresTurnstile":true}""",
+                                """{"error":"Reader verification required","requiresTurnstile":true,"turnstileCData":"cdata-ok"}""",
                             )
                         } else {
                             verified = true
@@ -630,7 +629,8 @@ class MangaLivreTest {
             clientProvider = { client },
             headersProvider = { Headers.headersOf("User-Agent", "TestBrowser/1.0") },
             baseUrlProvider = { "https://toonlivre.net" },
-            turnstileSolver = {
+            turnstileSolver = { _, cData ->
+                assertEquals("cdata-ok", cData)
                 turnstileCalls.incrementAndGet()
                 "turnstile-ok"
             },
@@ -687,7 +687,7 @@ class MangaLivreTest {
             clientProvider = { client },
             headersProvider = { Headers.headersOf("User-Agent", "Test/1.0") },
             baseUrlProvider = { "https://toonlivre.net" },
-            turnstileSolver = { "unused" },
+            turnstileSolver = { _, _ -> "unused" },
             transientRetryBaseDelayMs = 1L,
             enableBackgroundTasks = false,
             callExecutor = syncExecutor,
@@ -704,39 +704,9 @@ class MangaLivreTest {
         assertEquals(1, accessRequests.get())
     }
 
-    private fun fakeManga(): SManga = createPropertyBagProxy(SManga::class.java)
+    private fun fakeManga(): SManga = SManga.create()
 
-    private fun fakeChapter(): SChapter = createPropertyBagProxy(SChapter::class.java).apply {
-        memo = buildJsonObject {}
-    }
-
-    private fun <T> createPropertyBagProxy(iface: Class<T>): T {
-        val values = HashMap<String, Any?>()
-        @Suppress("UNCHECKED_CAST")
-        return Proxy.newProxyInstance(iface.classLoader, arrayOf(iface)) { _, method, args ->
-            val name = method.name
-            when {
-                name.startsWith("set") && args != null && args.size == 1 -> {
-                    values[name.removePrefix("set").lowercase()] = args[0]
-                    null
-                }
-                name.startsWith("get") && (args == null || args.isEmpty()) -> {
-                    val key = name.removePrefix("get").lowercase()
-                    values[key] ?: defaultPrimitive(method.returnType)
-                }
-                else -> defaultPrimitive(method.returnType)
-            }
-        } as T
-    }
-
-    private fun defaultPrimitive(type: Class<*>): Any? = when (type) {
-        Int::class.javaPrimitiveType -> 0
-        Long::class.javaPrimitiveType -> 0L
-        Float::class.javaPrimitiveType -> 0f
-        Boolean::class.javaPrimitiveType -> false
-        else -> null
-    }
-
+    private fun fakeChapter(): SChapter = SChapter.create()
     private fun createMockClient(handler: (Request) -> Response): OkHttpClient = OkHttpClient.Builder()
         .addInterceptor { chain -> handler(chain.request()) }
         .build()

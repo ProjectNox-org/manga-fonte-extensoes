@@ -89,11 +89,12 @@ abstract class MangaLivre :
             clientProvider = { client },
             headersProvider = { headers },
             baseUrlProvider = { baseUrl },
-            turnstileSolver = { readerUrl ->
+            turnstileSolver = { readerUrl, cData ->
                 getTurnstileToken(
                     url = readerUrl,
                     siteKey = TURNSTILE_SITE_KEY,
                     action = TURNSTILE_ACTION,
+                    cData = cData,
                 )
             },
         )
@@ -398,7 +399,7 @@ internal class ReaderCoordinator(
     private val clientProvider: () -> OkHttpClient,
     private val headersProvider: () -> Headers,
     private val baseUrlProvider: () -> String,
-    private val turnstileSolver: suspend (readerUrl: String) -> String,
+    private val turnstileSolver: suspend (readerUrl: String, cData: String?) -> String,
     private val transientRetryBaseDelayMs: Long = 350L,
     private val enableBackgroundTasks: Boolean = true,
     private val callExecutor: (suspend (OkHttpClient, Request, Boolean) -> Response)? = null,
@@ -1105,6 +1106,12 @@ internal class ReaderCoordinator(
         }
     }
 
+    private sealed interface AccessAttempt {
+        class Allowed(val access: ReaderAccessResponseDto) : AccessAttempt
+
+        class TurnstileChallenge(val cData: String) : AccessAttempt
+    }
+
     private suspend fun requestChapterAccess(
         mangaId: String,
         chapterId: String,
@@ -1112,18 +1119,33 @@ internal class ReaderCoordinator(
         forceVerify: Boolean,
     ): ReaderAccessResponseDto {
         val generationBefore = verificationGeneration.get()
+        var challenge: AccessAttempt.TurnstileChallenge? = null
         if (!forceVerify) {
-            postAccessRequest(mangaId, chapterId, readerUrl, turnstileToken = null)?.let { return it }
+            when (val attempt = postAccessRequest(mangaId, chapterId, readerUrl, turnstileToken = null)) {
+                is AccessAttempt.Allowed -> return attempt.access
+                is AccessAttempt.TurnstileChallenge -> challenge = attempt
+            }
         }
 
         return verificationMutex.withLock {
             if (!forceVerify && verificationGeneration.get() != generationBefore) {
-                postAccessRequest(mangaId, chapterId, readerUrl, turnstileToken = null)?.let { return@withLock it }
+                challenge = null
             }
 
-            val token = turnstileSolver(readerUrl)
-            val verified = postAccessRequest(mangaId, chapterId, readerUrl, turnstileToken = token)
-                ?: throw IOException("Não foi possível validar o acesso ao leitor. Tente novamente.")
+            val pending = challenge ?: when (
+                val attempt = postAccessRequest(mangaId, chapterId, readerUrl, turnstileToken = null)
+            ) {
+                is AccessAttempt.Allowed -> return@withLock attempt.access
+                is AccessAttempt.TurnstileChallenge -> attempt
+            }
+
+            val token = turnstileSolver(readerUrl, pending.cData)
+            val verified = when (
+                val result = postAccessRequest(mangaId, chapterId, readerUrl, turnstileToken = token)
+            ) {
+                is AccessAttempt.Allowed -> result.access
+                is AccessAttempt.TurnstileChallenge -> throw IOException("Verificação anti-bot recusada. Tente novamente.")
+            }
             verificationGeneration.incrementAndGet()
             runCatching { CookieManager.getInstance().flush() }
             verified
@@ -1135,7 +1157,7 @@ internal class ReaderCoordinator(
         chapterId: String,
         readerUrl: String,
         turnstileToken: String?,
-    ): ReaderAccessResponseDto? {
+    ): AccessAttempt {
         val csrf = csrfToken()
         val reqHeaders = headers.newBuilder().apply {
             if (csrf != null) {
@@ -1158,23 +1180,29 @@ internal class ReaderCoordinator(
 
         return executeRequest(request, ensureSuccess = false).use { response ->
             if (response.isSuccessful) {
-                return@use response.parseJson<ReaderAccessResponseDto>()
+                return@use AccessAttempt.Allowed(response.parseJson<ReaderAccessResponseDto>())
             }
+            val error = runCatching { response.parseAs<ReaderAccessErrorDto>() }.getOrNull()
             if (response.code == 429) {
-                val error = runCatching { response.parseAs<ReaderAccessErrorDto>() }.getOrNull()
-                throw IOException(error?.error ?: "Muitas tentativas de verificação. Tente novamente mais tarde.")
+                throw IOException(
+                    error?.error ?: error?.message ?: "Muitas tentativas de verificação. Tente novamente mais tarde.",
+                )
             }
             if (response.code == 403) {
-                val error = runCatching { response.parseAs<ReaderAccessErrorDto>() }.getOrNull()
-                if (turnstileToken == null &&
-                    (error?.requiresTurnstile == true || error?.error == MangaLivre.READER_VERIFICATION_REQUIRED)
-                ) {
-                    return@use null
+                val requiresTurnstile = error?.requiresTurnstile == true ||
+                    error?.error == MangaLivre.READER_VERIFICATION_REQUIRED
+                if (!requiresTurnstile) {
+                    throw IOException(error?.error ?: error?.message ?: "Acesso recusado ao capítulo (HTTP 403).")
                 }
                 if (error?.interactivePending == true) {
-                    throw IOException("A verificação anti-bot está pendente. Aguarde alguns instantes e tente novamente.")
+                    throw IOException("A verificação interativa já foi iniciada. Aguarde antes de tentar novamente.")
                 }
-                throw IOException(error?.error ?: "Acesso recusado ao capítulo (HTTP 403).")
+                if (turnstileToken.isNullOrEmpty()) {
+                    val cData = error?.turnstileCData?.takeIf(String::isNotBlank)
+                        ?: throw IOException(error?.message ?: "Verificação indisponível no momento.")
+                    return@use AccessAttempt.TurnstileChallenge(cData)
+                }
+                throw IOException(error?.message ?: "A verificação expirou. Tente novamente.")
             }
             throw HttpException(response.code)
         }

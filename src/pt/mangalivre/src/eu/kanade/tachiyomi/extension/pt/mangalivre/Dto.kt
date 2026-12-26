@@ -161,7 +161,9 @@ class PageResponseDto(
 @Serializable
 class ReaderAccessErrorDto(
     val error: String? = null,
+    val message: String? = null,
     val requiresTurnstile: Boolean = false,
+    val turnstileCData: String? = null,
     val interactivePending: Boolean = false,
 )
 
