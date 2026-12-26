@@ -28,7 +28,7 @@ abstract class SaikaiScan : KeiSource() {
 
     override fun OkHttpClient.Builder.configureClient() = apply {
         rateLimit(1, 2.seconds) { it.host == apiUrl.toHttpUrl().host }
-        rateLimit(1, 1.seconds) { it.host == storageUrl.toHttpUrl().host }
+        rateLimit(3, 1.seconds) { it.host == storageUrl.toHttpUrl().host }
     }
 
     val apiHeaders get() = headersBuilder()
@@ -59,26 +59,16 @@ abstract class SaikaiScan : KeiSource() {
     }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
-        val apiEndpointUrl = "$apiUrl/api/stories".toHttpUrl().newBuilder()
-            .addQueryParameter("format", COMIC_FORMAT_ID)
-            .addQueryParameter("q", query)
-            .addQueryParameter("sortProperty", "pageViews")
-            .addQueryParameter("sortDirection", "desc")
-            .addQueryParameter("page", page.toString())
-            .addQueryParameter("per_page", PER_PAGE)
-            .addQueryParameter("relationships", "language,type,format")
-
-        filters.filterIsInstance<UrlQueryFilter>()
-            .forEach { it.addQueryParameter(apiEndpointUrl) }
+        val apiEndpointUrl = buildSearchUrl(apiUrl, page, query, filters)
 
         return parseSearch(
-            client.get(apiEndpointUrl.build(), apiHeaders, Fetch.XHR),
+            client.get(apiEndpointUrl, apiHeaders, Fetch.XHR),
         )
     }
 
     private fun parseSearch(response: Response): MangasPage {
         val result = response.parseAs<PaginatedStories>()
-        val mangaList = result.data!!.map { it.toSManga(storageUrl) }
+        val mangaList = result.data.orEmpty().map { it.toSManga(storageUrl) }
         return MangasPage(mangaList, result.hasNextPage)
     }
 
@@ -105,7 +95,8 @@ abstract class SaikaiScan : KeiSource() {
             Fetch.XHR,
         ).parseAs<PaginatedStories>()
 
-        val story = result.data!![0]
+        val story = result.data?.firstOrNull()
+            ?: error("Story not found: $storySlug")
 
         val updatedChapters = story.releases
             .filter { it.isActive == 1 }
@@ -137,6 +128,7 @@ abstract class SaikaiScan : KeiSource() {
 
     override suspend fun fetchFilterData() = client.get(
         "$apiUrl/api/genres",
+        apiHeaders,
         Fetch.XHR,
     ).parseAs<GenresResult>().data.toJsonElement()
 
@@ -157,6 +149,27 @@ abstract class SaikaiScan : KeiSource() {
         private const val PER_PAGE = "12"
         private const val READER_RELATIONSHIPS =
             "story.separators.releases,story.separatorType,editors,translators,revisors,checkers,releaseImages"
+
+        internal fun buildSearchUrl(
+            apiUrl: String,
+            page: Int,
+            query: String,
+            filters: FilterList = FilterList(),
+        ): HttpUrl = "$apiUrl/api/stories".toHttpUrl().newBuilder()
+            .addQueryParameter("format", COMIC_FORMAT_ID)
+            .apply {
+                if (query.isNotBlank()) addQueryParameter("q", query)
+            }
+            .addQueryParameter("sortProperty", "pageViews")
+            .addQueryParameter("sortDirection", "desc")
+            .addQueryParameter("page", page.toString())
+            .addQueryParameter("per_page", PER_PAGE)
+            .addQueryParameter("relationships", "language,type,format")
+            .also { builder ->
+                filters.filterIsInstance<UrlQueryFilter>()
+                    .forEach { it.addQueryParameter(builder) }
+            }
+            .build()
 
         // The site's nginx blocks bare /api/releases/{id}?relationships=releaseImages with 403
         // and requires the exact query set sent by the web reader.

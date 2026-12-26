@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.extension.pt.saikaiscan
 
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SaikaiScanTest {
@@ -46,5 +47,27 @@ class SaikaiScanTest {
         assertEquals(2, images.size)
         assertEquals("media/manhuas/tdg/cap-01/01.webp", images[0].image)
         assertEquals("media/manhuas/tdg/cap-01/02.webp", images[1].image)
+    }
+
+    @Test
+    fun `buildSearchUrl omits empty or blank q parameter and keeps non-blank query`() {
+        val emptyQuery = SaikaiScan.buildSearchUrl("https://api.housesaikai.net", 1, "")
+        assertNull(emptyQuery.queryParameter("q"))
+
+        val blankQuery = SaikaiScan.buildSearchUrl("https://api.housesaikai.net", 1, "   ")
+        assertNull(blankQuery.queryParameter("q"))
+
+        val nonBlankQuery = SaikaiScan.buildSearchUrl("https://api.housesaikai.net", 2, "demons")
+        assertEquals("demons", nonBlankQuery.queryParameter("q"))
+        assertEquals("2", nonBlankQuery.queryParameter("page"))
+    }
+
+    @Test
+    fun `PaginatedStories allows empty or missing data without crashing`() {
+        val empty = json.decodeFromString<PaginatedStories>("""{"data":[]}""")
+        assertNull(empty.data?.firstOrNull())
+
+        val missing = json.decodeFromString<PaginatedStories>("""{}""")
+        assertNull(missing.data?.firstOrNull())
     }
 }
