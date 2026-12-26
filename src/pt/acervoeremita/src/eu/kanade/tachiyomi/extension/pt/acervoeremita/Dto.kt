@@ -12,17 +12,16 @@ import kotlin.time.Instant
 
 @Serializable
 class MangaDto(
-    private val workId: Long,
     private val title: String,
-    private val coverUrl: String,
-    private val tagNames: List<String>,
     private val slug: String,
+    private val coverUrl: String? = null,
+    private val categoryNames: List<String> = emptyList(),
 ) {
     fun toSManga() = SManga.create().apply {
-        url = workId.toString()
+        url = slug
         title = this@MangaDto.title
         thumbnailUrl = coverUrl
-        genre = tagNames.joinToString()
+        genre = categoryNames.joinToString()
         memo = buildJsonObject {
             put("slug", slug)
         }
@@ -39,11 +38,7 @@ class PageableMangas(
 class Page(
     @JsonNames("hasMore")
     val hasNext: Boolean,
-)
-
-@Serializable
-class WorkId(
-    val workId: Long,
+    val nextCursor: String? = null,
 )
 
 @Serializable
@@ -54,14 +49,14 @@ class PageableChapters(
 
 @Serializable
 class ChapterDto(
-    private val chapterId: Long,
+    val chapterId: Long,
     private val chapterNumber: String,
     private val name: String,
     private val releasedAt: String,
 ) {
     fun toSChapter(manga: SManga) = SChapter.create().apply {
         name = this@ChapterDto.name
-        chapterNumber = chapterNumber.toFloat()
+        chapterNumber = this@ChapterDto.chapterNumber.toFloatOrNull() ?: -1f
         dateUpload = Instant.tryParse(releasedAt)
         url = chapterId.toString()
         memo = buildJsonObject {

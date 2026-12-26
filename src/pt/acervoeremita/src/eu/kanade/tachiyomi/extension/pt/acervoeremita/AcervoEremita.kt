@@ -55,7 +55,7 @@ abstract class AcervoEremita : KeiSource() {
         .build().toString()
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
-        if (url.host != baseUrl.toHttpUrl().host || !url.pathSegments.contains(mangaSubString)) {
+        if (url.host != baseUrl.toHttpUrl().host || extractWorkSlug(url) == null) {
             return null
         }
         return parseSManga(client.get(url, Fetch.DOCUMENT).asJsoup()).apply {
@@ -80,27 +80,45 @@ abstract class AcervoEremita : KeiSource() {
     }
 
     private fun parseSManga(document: Document) = SManga.create().apply {
+        val slug = extractWorkSlug(document.location().toHttpUrl())
+            ?: error("Could not extract work slug from ${document.location()}")
         title = document.selectFirst("h1")!!.text()
         thumbnailUrl = document.selectFirst("img[data-component*=cover]")?.absUrl("src")
         description = document.selectFirst("p[data-component*=description]")?.text()
-        genre = document.select("[data-component*=tags] > span").joinToString { it.text() }
-        url = document.extractNextJs<WorkId>()!!.workId.toString()
+        genre = document.select("[data-component*=__hero__categories] > span").joinToString { it.text() }
+        url = slug
         memo = buildJsonObject {
-            put("slug", document.location().toHttpUrl().pathSegments.last())
+            put("slug", slug)
         }
     }
 
     private suspend fun fetchChaptersList(manga: SManga): List<SChapter> {
-        val offset = 30.0
-        var cursor = 0.0
+        val slug = manga.memo["slug"]!!.string
+        val seenIds = mutableSetOf<Long>()
         val chapters = mutableListOf<SChapter>()
+        var cursor: String? = null
         do {
-            val dto = client.get("$baseUrl/api/$mangaSubString/chapters?workId=${manga.url}&cursor=$cursor&limit=30", Fetch.XHR)
-                .parseAs<PageableChapters>()
-            cursor += offset
-            chapters += dto.chapters.map { it.toSChapter(manga) }
-        } while (dto.pagination.hasNext)
-        return chapters.reversed()
+            val url = "$baseUrl/api/$mangaSubString/chapters".toHttpUrl().newBuilder()
+                .addQueryParameter("workSlug", slug)
+                .addQueryParameter("limit", CHAPTER_PAGE_LIMIT.toString())
+                .addQueryParameter("order", "desc")
+                .apply {
+                    if (cursor != null) {
+                        addQueryParameter("cursor", cursor)
+                    }
+                }
+                .build()
+            val dto = client.get(url, Fetch.XHR).parseAs<PageableChapters>()
+            dto.chapters.forEach { chapter ->
+                if (seenIds.add(chapter.chapterId)) {
+                    chapters += chapter.toSChapter(manga)
+                }
+            }
+            val nextCursor = dto.pagination.nextCursor
+            val hasNext = dto.pagination.hasNext && nextCursor != null && nextCursor != cursor
+            cursor = nextCursor
+        } while (hasNext)
+        return chapters
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
@@ -119,4 +137,13 @@ abstract class AcervoEremita : KeiSource() {
             .headers(headers)
             .build()
     }
+}
+
+internal const val CHAPTER_PAGE_LIMIT = 80
+
+internal fun extractWorkSlug(url: HttpUrl): String? {
+    val segments = url.pathSegments
+    val workIndex = segments.indexOf("work")
+    if (workIndex == -1) return null
+    return segments.getOrNull(workIndex + 1)?.takeIf { it.isNotBlank() }
 }
