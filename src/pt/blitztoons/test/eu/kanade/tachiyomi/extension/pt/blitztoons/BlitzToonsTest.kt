@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.extension.pt.blitztoons
 
+import keiyoushi.network.Fetch
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -17,10 +18,12 @@ class BlitzToonsTest {
     private val baseUrl = "https://blitztoons.com"
 
     @Test
-    fun imageRequestStrikesOriginAndSetsCdnHeaders() {
+    fun imageRequestStrikesOriginPreservesUserAgentAndUsesFetchImage() {
+        val webViewUa = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         val baseHeaders = Headers.Builder()
             .set("Origin", "https://blitztoons.com")
             .set("Referer", "https://blitztoons.com/")
+            .set("User-Agent", webViewUa)
             .build()
 
         val request = buildBlitzImageRequest(
@@ -31,11 +34,25 @@ class BlitzToonsTest {
 
         assertNull("Image request must NOT contain Origin header (prevents CDN 403)", request.header("Origin"))
         assertEquals("https://blitztoons.com/", request.header("Referer"))
-        assertEquals("image", request.header("Sec-Fetch-Dest"))
-        assertEquals("no-cors", request.header("Sec-Fetch-Mode"))
-        assertEquals("same-site", request.header("Sec-Fetch-Site"))
-        assertTrue("Accept header must request image types", request.header("Accept")?.contains("image/") == true)
-        assertEquals(BLITZTOONS_USER_AGENT, request.header("User-Agent"))
+        assertEquals(webViewUa, request.header("User-Agent"))
+        assertEquals(Fetch.Kind.IMAGE, request.tag(Fetch.Kind::class.java))
+        assertNull("Sec-Fetch-Site must be computed by BrowserHeadersInterceptor", request.header("Sec-Fetch-Site"))
+        assertNull("Sec-Fetch-Mode must be computed by BrowserHeadersInterceptor", request.header("Sec-Fetch-Mode"))
+        assertNull("Sec-Fetch-Dest must be computed by BrowserHeadersInterceptor", request.header("Sec-Fetch-Dest"))
+    }
+
+    @Test
+    fun imageRequestWithoutUserAgentDoesNotInjectDesktopUa() {
+        val request = buildBlitzImageRequest(
+            imageUrl = "https://cdn.blitztoons.com/covers/solsticio-a3b60c347712.webp",
+            baseUrl = baseUrl,
+            baseHeaders = null,
+        )
+
+        assertNull("Must not inject hardcoded desktop User-Agent", request.header("User-Agent"))
+        assertNull(request.header("Origin"))
+        assertEquals("https://blitztoons.com/", request.header("Referer"))
+        assertEquals(Fetch.Kind.IMAGE, request.tag(Fetch.Kind::class.java))
     }
 
     @Test
@@ -230,6 +247,7 @@ class BlitzToonsTest {
 
         val request = buildBlitzImageRequest(pages[0].imageUrl!!, baseUrl)
         assertEquals(DATA_URI_PROXY_HOST, request.url.host)
+        assertEquals(Fetch.Kind.NONE, request.tag(Fetch.Kind::class.java))
 
         val client = OkHttpClient.Builder()
             .addInterceptor(BlitzDataUriInterceptor())

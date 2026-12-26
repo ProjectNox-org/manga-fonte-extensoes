@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.extension.pt.blitztoons
 
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
+import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
@@ -12,7 +13,6 @@ import keiyoushi.source.model.SManga
 import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import kotlinx.serialization.json.JsonElement
-import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -21,7 +21,6 @@ import org.jsoup.nodes.Document
 import java.io.IOException
 import java.time.Instant
 
-const val BLITZTOONS_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 private val CHAPTER_NUMBER_REGEX = Regex("""(?:Capítulo|Cap\.?|Ch\.?)\s*(\d+(?:[.,]\d+)?)""", RegexOption.IGNORE_CASE)
 
 @Source
@@ -35,10 +34,6 @@ abstract class BlitzToons : KeiSource() {
         rateLimit(permits = 2) { it.host == "blitztoons.com" }
     }
 
-    override fun Headers.Builder.configureHeaders(): Headers.Builder = apply {
-        set("User-Agent", BLITZTOONS_USER_AGENT)
-    }
-
     override fun getImageRequest(page: Page): Request = buildBlitzImageRequest(page.imageUrl!!, baseUrl, headers)
 
     override suspend fun getPopularMangaList(page: Int): MangasPage {
@@ -47,7 +42,7 @@ abstract class BlitzToons : KeiSource() {
             .addQueryParameter("p", page.toString())
             .build()
 
-        val doc = client.get(url).asJsoup()
+        val doc = client.get(url, Fetch.DOCUMENT).asJsoup()
         return parseMangasPage(doc)
     }
 
@@ -57,7 +52,7 @@ abstract class BlitzToons : KeiSource() {
             .addQueryParameter("p", page.toString())
             .build()
 
-        val doc = client.get(url).asJsoup()
+        val doc = client.get(url, Fetch.DOCUMENT).asJsoup()
         return parseMangasPage(doc)
     }
 
@@ -96,7 +91,7 @@ abstract class BlitzToons : KeiSource() {
 
         urlBuilder.addQueryParameter("p", page.toString())
 
-        val doc = client.get(urlBuilder.build()).asJsoup()
+        val doc = client.get(urlBuilder.build(), Fetch.DOCUMENT).asJsoup()
         return parseMangasPage(doc)
     }
 
@@ -113,7 +108,7 @@ abstract class BlitzToons : KeiSource() {
         fetchDetails: Boolean,
         fetchChapters: Boolean,
     ): SMangaUpdate {
-        val doc = client.get("$baseUrl${manga.url}").asJsoup()
+        val doc = client.get("$baseUrl${manga.url}", Fetch.DOCUMENT).asJsoup()
 
         val updatedManga = if (fetchDetails) {
             parseMangaDetails(doc, manga)

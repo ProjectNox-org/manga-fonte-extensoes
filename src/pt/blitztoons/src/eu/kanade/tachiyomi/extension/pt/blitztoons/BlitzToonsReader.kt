@@ -1,7 +1,9 @@
 package eu.kanade.tachiyomi.extension.pt.blitztoons
 
 import android.util.Log
+import keiyoushi.network.Fetch
 import keiyoushi.network.call
+import keiyoushi.network.fetch
 import keiyoushi.source.model.Page
 import keiyoushi.utils.runWebView
 import kotlinx.coroutines.sync.Mutex
@@ -263,6 +265,7 @@ private suspend fun executePagesApiCall(
         .url(apiUrl)
         .headers(apiHeaders)
         .cacheControl(CacheControl.FORCE_NETWORK)
+        .fetch(Fetch.XHR.from(chapterUrl))
         .get()
         .build()
 
@@ -289,6 +292,7 @@ private suspend fun fetchKeyFromReaderScript(
     val request = Request.Builder()
         .url(validated.url)
         .headers(headers)
+        .fetch(Fetch.SCRIPT.from(chapterUrl))
         .get()
         .build()
 
@@ -509,20 +513,12 @@ private fun encodePathSegment(segment: String): String = URLEncoder.encode(segme
 
 internal fun buildBlitzImageRequest(imageUrl: String, baseUrl: String, baseHeaders: Headers? = null): Request {
     val builder = baseHeaders?.newBuilder() ?: Headers.Builder()
-    if (builder["User-Agent"] == null) {
-        builder.set("User-Agent", BLITZTOONS_USER_AGENT)
-    }
-
     val validated = classifyImageUrl(imageUrl)
     val sanitizedReferer = baseUrl.trimEnd('/') + "/"
 
     return when (validated) {
         is ImageUrlValidation.HttpImage -> {
             val finalHeaders = builder
-                .set("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
-                .set("Sec-Fetch-Dest", "image")
-                .set("Sec-Fetch-Mode", "no-cors")
-                .set("Sec-Fetch-Site", "same-site")
                 .set("Referer", sanitizedReferer)
                 .removeAll("Origin")
                 .build()
@@ -530,6 +526,7 @@ internal fun buildBlitzImageRequest(imageUrl: String, baseUrl: String, baseHeade
             Request.Builder()
                 .url(validated.url)
                 .headers(finalHeaders)
+                .fetch(Fetch.IMAGE.from(sanitizedReferer))
                 .get()
                 .build()
         }
@@ -542,6 +539,7 @@ internal fun buildBlitzImageRequest(imageUrl: String, baseUrl: String, baseHeade
             Request.Builder()
                 .url("https://$DATA_URI_PROXY_HOST/image")
                 .headers(finalHeaders)
+                .fetch(Fetch.NONE)
                 .get()
                 .build()
         }
