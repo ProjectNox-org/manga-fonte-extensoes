@@ -90,19 +90,7 @@ abstract class HentaiFusion : KeiSource() {
         client.get(if (page == 1) listingUrl else "${listingUrl.trimEnd('/')}/page/$page/").asJsoup(),
     )
 
-    private fun parseListing(document: Document): MangasPage {
-        val mangas = document.select(".lista > ul > li > .thumb-conteudo")
-            .mapNotNull { card ->
-                val link = card.selectFirst("a[href]") ?: return@mapNotNull null
-                val url = link.absUrl("href").takeIf { it.startsWith(baseUrl) } ?: return@mapNotNull null
-                SManga.create().apply {
-                    this.url = url.toHttpUrl().encodedPath
-                    title = link.selectFirst(".thumb-titulo")?.text() ?: link.attr("title")
-                    thumbnailUrl = card.selectFirst("img")?.imageUrl()
-                }
-            }
-        return MangasPage(mangas, document.selectFirst("ul.paginacao li.next a") != null)
-    }
+    private fun parseListing(document: Document): MangasPage = parseHentaiFusionListing(document, baseUrl)
 
     private fun parseDetails(document: Document, manga: SManga) = SManga.create().apply {
         url = manga.url
@@ -131,12 +119,32 @@ abstract class HentaiFusion : KeiSource() {
         dateUpload = document.selectFirst("meta[property=article:published_time]")?.attr("content")?.let(Instant::parse)?.toEpochMilli() ?: 0L
     }
 
-    private fun Element.imageUrl(): String? = sequenceOf("data-src", "data-lazy-src", "src")
-        .map { absUrl(it) }
-        .firstOrNull { it.isNotEmpty() }
-
     private fun String.urlEncoded() = java.net.URLEncoder.encode(this, Charsets.UTF_8.name())
 }
+
+internal fun parseHentaiFusionListing(document: Document, baseUrl: String): MangasPage {
+    val hasNoResults = document.select(".pagina-titulo, h1, h2")
+        .any { heading -> heading.ownText().contains("Nenhum resultado", ignoreCase = true) }
+    if (hasNoResults) {
+        return MangasPage(emptyList(), false)
+    }
+
+    val mangas = document.select(".lista > ul > li > .thumb-conteudo")
+        .mapNotNull { card ->
+            val link = card.selectFirst("a[href]") ?: return@mapNotNull null
+            val url = link.absUrl("href").takeIf { it.startsWith(baseUrl) } ?: return@mapNotNull null
+            SManga.create().apply {
+                this.url = url.toHttpUrl().encodedPath
+                title = link.selectFirst(".thumb-titulo")?.text() ?: link.attr("title")
+                thumbnailUrl = card.selectFirst("img")?.imageUrl()
+            }
+        }
+    return MangasPage(mangas, document.selectFirst("ul.paginacao li.next a") != null)
+}
+
+private fun Element.imageUrl(): String? = sequenceOf("data-src", "data-lazy-src", "src")
+    .map { absUrl(it) }
+    .firstOrNull { it.isNotEmpty() }
 
 @Serializable
 private class FilterOption(val name: String, val value: String)
