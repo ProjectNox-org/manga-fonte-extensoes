@@ -6,11 +6,16 @@ plugins {
 
 keiyoushi {
     name = "emaqi"
-    versionCode = 6
+    versionCode = 7
     contentWarning = ContentWarning.MIXED
 
     source {
         lang = "en"
         baseUrl = "https://emaqi.com"
+    }
+
+    deeplink {
+        path("/manga/..*")
+        path("/reader/..*")
     }
 }

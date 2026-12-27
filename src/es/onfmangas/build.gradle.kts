@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "ONF MANGAS"
-    versionCode = 15
+    versionCode = 16
     contentWarning = ContentWarning.MIXED
 
     source {
@@ -18,5 +18,6 @@ keiyoushi {
         host("onfmangas.com")
         host("www.onfmangas.com")
         path("/manga/..*")
+        path("/lector/..*")
     }
 }

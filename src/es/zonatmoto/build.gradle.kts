@@ -8,7 +8,7 @@ keiyoushi {
     name = "Zonatmo.to (unoriginal)"
     versionCode = 3
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
+    theme = "zonatmo"
 
     source {
         lang = "es"

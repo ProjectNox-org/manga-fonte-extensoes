@@ -14,22 +14,38 @@ import kotlinx.serialization.json.jsonPrimitive
 class MangaDto(
     private val id: Int,
     private val title: String,
+    private val aliasName: String?,
+    private val realName: String?,
     private val cover: String?,
     private val description: String?,
     private val types: List<TagDto>?,
     private val status: List<TagDto>?,
     private val authors: List<TagDto>?,
+    @SerialName("islong")
+    private val isLong: Int?,
+    @SerialName("hit_num")
+    private val hitNum: Long?,
+    @SerialName("subscribe_num")
+    private val subscribeNum: Long?,
 ) {
-    fun toSManga() = SManga.create().apply {
-        url = id.toString()
-        title = this@MangaDto.title
-        author = authors?.joinToString { it.name }
-        description = this@MangaDto.description
-        genre = types?.joinToString { it.name }
-        status = parseStatus(this@MangaDto.status?.firstOrNull()?.name.orEmpty())
-        thumbnailUrl = cover
-        initialized = true
-    }
+    fun toSManga() = SManga(
+        url = id.toString(),
+        title = title,
+        altTitles = (listOfNotNull(realName) + aliasName?.split(',', '，').orEmpty())
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .distinct(),
+        thumbnailUrl = cover,
+        author = authors?.joinToString { it.name },
+        status = parseStatus(status?.firstOrNull()?.name.orEmpty()),
+        description = description,
+        genres = types?.map { it.name }.orEmpty(),
+        stats = SManga.Stats(
+            views = hitNum,
+            followers = subscribeNum,
+        ),
+        readingMode = if (isLong == 1) SManga.ReadingMode.LongStrip else null,
+    )
 }
 
 @Serializable
@@ -67,7 +83,7 @@ class ChapterGroupDto(
         val current = System.currentTimeMillis()
         return data.map {
             it.toSChapterInternal().apply {
-                scanlator = groupName
+                scanlators = listOf(groupName)
                 // For some chapters, api will always return current time as upload time
                 // Therefore upload times that differ too little from the current time will be ignored
                 // When the chapter is the latest chapter, use the last update time as the upload time
@@ -91,15 +107,17 @@ class ChapterDto(
     @SerialName("chapter_id")
     private val id: Int,
     @SerialName("chapter_title")
-    private val name: String,
+    private val chapterTitle: String,
+    @SerialName("chapter_name")
+    private val chapterName: String?,
     @SerialName("updatetime")
     private val updateTime: Long?,
 ) {
-    fun toSChapterInternal() = SChapter.create().apply {
-        url = id.toString()
-        name = this@ChapterDto.name.formatChapterName()
-        dateUpload = updateTime?.times(1000) ?: 0L
-    }
+    fun toSChapterInternal() = SChapter(
+        url = id.toString(),
+        name = (chapterName?.ifBlank { null } ?: chapterTitle).trim().formatChapterName(),
+        dateUpload = updateTime?.times(1000) ?: 0L,
+    )
 }
 
 @Serializable
@@ -152,7 +170,7 @@ class PageItemDto(
         url = (this@PageItemDto.comicId?.takeIf { it != 0 } ?: this@PageItemDto.id)!!.toString()
         title = this@PageItemDto.title
         author = authors?.formatList()
-        genre = types?.formatList()
+        genres = types?.split("/")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
         status = parseStatus(this@PageItemDto.status ?: "")
         thumbnailUrl = cover
     }

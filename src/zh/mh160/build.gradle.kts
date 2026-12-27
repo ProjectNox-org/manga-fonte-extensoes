@@ -6,9 +6,9 @@ plugins {
 
 keiyoushi {
     name = "Manhua160"
+    theme = "qtcms"
     versionCode = 4
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
 
     source {
         name = "漫画160"
@@ -17,6 +17,7 @@ keiyoushi {
     }
 
     deeplink {
+        host("m.mh160mh.com")
         path("/kanmanhua/..*")
     }
 }

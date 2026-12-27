@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Zaimanhua"
-    versionCode = 4
+    versionCode = 5
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
 
     source {
         name = "再漫画"
