@@ -17,7 +17,7 @@ import kotlin.time.Instant
 
 private const val CDN_URL = "https://cdn.laranjatoons.com"
 
-fun coverUrl(id: Int, image: String?) = image?.let { "$CDN_URL/obras/$id/$it" }
+internal fun coverUrl(id: Int, image: String?) = image?.let { "$CDN_URL/obras/$id/$it" }
 
 @Serializable
 class LoginRequestDto(
@@ -26,18 +26,8 @@ class LoginRequestDto(
 )
 
 @Serializable
-class LoginResponseDto(
-    val message: String? = null,
-    val statusCode: Int? = null,
-    @SerialName("usr_id") private val usrId: Int? = null,
-    @SerialName("usr_nome") private val usrNome: String? = null,
-    @SerialName("usr_nick") private val usrNick: String? = null,
-    @SerialName("usr_titulo") private val usrTitulo: String? = null,
-    @SerialName("usr_imagem") private val usrImagem: String? = null,
-    @SerialName("usr_banner") private val usrBanner: String? = null,
-    @SerialName("vip_acabaem") private val vipAcabaEm: String? = null,
-    val token: String? = null,
-    @SerialName("refresh_token") private val refreshToken: String? = null,
+class LoginDto(
+    val token: String?,
 )
 
 @Serializable
@@ -62,12 +52,9 @@ class MangaListDto(
 class MangaDto(
     private val id: Int,
     private val nome: String,
-    private val imagem: String? = null,
+    private val imagem: String?,
 ) {
-    fun toSManga() = SManga.create().apply {
-        // Same url format as 1.4, so existing library entries and chapters keep matching
-        url = "/obra/$id"
-        title = nome
+    fun toSManga() = SManga("/obra/$id", nome).apply {
         thumbnailUrl = coverUrl(id, imagem)
     }
 }
@@ -76,19 +63,18 @@ class MangaDto(
 class MangaDetailsDto(
     @SerialName("obr_id") private val id: Int,
     @SerialName("obr_nome") private val nome: String,
-    @SerialName("obr_imagem") private val imagem: String? = null,
-    @SerialName("obr_descricao") private val descricao: String? = null,
-    @SerialName("obr_status") private val status: String? = null,
-    @SerialName("obr_titulos_alternativos") private val alternativeTitles: JsonElement? = null,
+    @SerialName("obr_imagem") private val imagem: String?,
+    @SerialName("obr_descricao") private val descricao: String?,
+    @SerialName("obr_status") private val status: String?,
+    @SerialName("obr_titulos_alternativos") private val alternativeTitles: JsonElement?,
     private val tags: List<TagDto> = emptyList(),
+    @SerialName("obr_ia") private val aiWork: Boolean = false,
     private val capitulos: List<ChapterDto>,
 ) {
-    fun toSManga() = SManga.create().apply {
-        url = "/obra/$id"
-        title = nome
+    fun toSManga() = SManga("/obra/$id", nome).apply {
         thumbnailUrl = coverUrl(id, imagem)
         description = descriptionMarkdown()
-        genre = tags.joinToString { it.nome }
+        genres = tags.map { it.nome }
         this.status = when (this@MangaDetailsDto.status?.lowercase()) {
             "em_lancamento" -> SManga.Status.ONGOING
             "finalizado" -> SManga.Status.COMPLETED
@@ -103,7 +89,7 @@ class MangaDetailsDto(
         .altTitles(parseAltTitles(alternativeTitles), "Nomes alternativos")
         .build()
 
-    fun toChapterList() = capitulos.map(ChapterDto::toSChapter).sortedByDescending(SChapter::chapterNumber)
+    fun toChapterList() = capitulos.map { it.toSChapter(aiWork) }.sortedByDescending(SChapter::number)
 
     @Serializable
     class TagDto(
@@ -114,14 +100,15 @@ class MangaDetailsDto(
     class ChapterDto(
         @SerialName("cap_id") private val id: Int,
         @SerialName("cap_nome") private val nome: String,
-        @SerialName("cap_num") private val num: Float,
-        @SerialName("cap_lancado_em") private val lancadoEm: String? = null,
-        @SerialName("cap_criado_em") private val criadoEm: String? = null,
+        @SerialName("cap_ia") private val aiChapter: Boolean = false,
+        @SerialName("cap_num") private val num: Double,
+        @SerialName("cap_lancado_em") private val lancadoEm: String?,
+        @SerialName("cap_criado_em") private val criadoEm: String?,
     ) {
-        fun toSChapter() = SChapter.create().apply {
-            url = "/capitulo/$id"
-            name = nome
-            chapterNumber = num
+        fun displayName(aiWork: Boolean) = if (aiWork || aiChapter) "$nome [IA]" else nome
+
+        fun toSChapter(aiWork: Boolean) = SChapter("/capitulo/$id", displayName(aiWork)).apply {
+            number = num
             dateUpload = Instant.tryParse(lancadoEm ?: criadoEm)
         }
     }
@@ -129,15 +116,21 @@ class MangaDetailsDto(
 
 @Serializable
 class ChapterDetailsDto(
-    @SerialName("cap_id") private val id: Int = 0,
-    @SerialName("cap_uuid") private val uuid: String,
-    @SerialName("cap_num") private val num: Float,
-    @SerialName("cap_tipo") val tipo: String? = null,
-    @SerialName("cap_paginas_count") private val paginasCount: Int = 0,
-    @SerialName("cap_conteudo_texto") val conteudoTexto: String? = null,
+    @SerialName("cap_tipo") private val tipo: String?,
+    @SerialName("cap_conteudo_texto") private val texto: String?,
+    @SerialName("cap_uuid") private val uuid: String?,
+    @SerialName("cap_num") private val num: Double,
     @SerialName("obr_id") private val mangaId: Int,
 ) {
-    val pageListUrl get() = "$CDN_URL/obras/$mangaId/capitulos/${num.toString().removeSuffix(".0")}/$uuid.json"
+    fun textPages(): List<Page>? {
+        if (!tipo.equals("markdown", ignoreCase = true)) return null
+        if (texto.isNullOrBlank()) return emptyList()
+        return listOf(Page(0, imageUrl = "text://$texto"))
+    }
+
+    val pageListUrl get() = uuid?.takeIf { it.isNotBlank() }?.let {
+        "$CDN_URL/obras/$mangaId/capitulos/${num.toString().removeSuffix(".0")}/$it.json"
+    }
 }
 
 @Serializable
@@ -145,10 +138,12 @@ class PageDto(
     val ordem: Int,
     @SerialName("url") private val path: String,
 ) {
-    val imageUrl get() = "$CDN_URL/$path"
+    val imageUrl get() = path.trim().takeIf { it.isNotEmpty() }?.let {
+        if (it.startsWith("https://") || it.startsWith("http://")) it else "$CDN_URL/${it.trimStart('/')}"
+    }
 }
 
-fun List<PageDto>.toPageList() = sortedBy(PageDto::ordem).mapIndexed { index, page -> Page(index, imageUrl = page.imageUrl) }
+fun List<PageDto>.toPageList() = sortedBy(PageDto::ordem).mapNotNull(PageDto::imageUrl).mapIndexed { index, url -> Page(index, imageUrl = url) }
 
 // The site often sends the list serialized into a string, sometimes more than once, with "null" as a placeholder.
 fun parseAltTitles(element: JsonElement?): List<String> = when (element) {
