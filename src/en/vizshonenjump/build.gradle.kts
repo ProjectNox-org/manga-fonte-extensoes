@@ -6,12 +6,10 @@ plugins {
 
 keiyoushi {
     name = "VIZ"
-    versionCode = 32
+    versionCode = 33
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
 
     deeplink {
-        host("www.viz.com")
         path("/..*/chapters/..*")
         path("/..*/..*/chapter/..*")
     }
