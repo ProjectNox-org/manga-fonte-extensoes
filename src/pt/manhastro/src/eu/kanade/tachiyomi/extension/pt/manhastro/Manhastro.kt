@@ -168,22 +168,7 @@ abstract class Manhastro :
         .removePrefix("_")
         .trim()
 
-    private fun MangaDto.toSManga() = SManga.create().apply {
-        url = "/manga/$mangaId"
-        title = if (useEnglishTitle) {
-            titulo.takeIf { it.isNotBlank() } ?: displayTitle
-        } else {
-            displayTitle
-        }
-        description = displayDescription
-        genre = generos.joinToString()
-        this.thumbnailUrl = thumbnailUrl
-        status = when (this@toSManga.status) {
-            "on-going" -> SManga.Status.ONGOING
-            "end" -> SManga.Status.COMPLETED
-            else -> SManga.Status.UNKNOWN
-        }
-    }
+    private fun MangaDto.toSManga(): SManga = toSManga(useEnglishTitle)
 
     private val useEnglishTitle: Boolean
         get() =
@@ -201,5 +186,22 @@ abstract class Manhastro :
     companion object {
         private val DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-M-d H:mm:ss", Locale.ROOT)
         private const val ENGLISH_TITLE_PREF = "englishTitlePref"
+    }
+}
+
+internal fun MangaDto.toSManga(useEnglishTitle: Boolean = false): SManga = SManga.create().apply {
+    url = "/manga/$mangaId"
+    title = if (useEnglishTitle) {
+        titulo.takeIf { it.isNotBlank() } ?: displayTitle
+    } else {
+        displayTitle
+    }
+    description = displayDescription
+    genre = generos.joinToString()
+    thumbnailUrl = this@toSManga.thumbnailUrl
+    status = when (this@toSManga.status) {
+        "on-going" -> SManga.Status.ONGOING
+        "end" -> SManga.Status.COMPLETED
+        else -> SManga.Status.UNKNOWN
     }
 }
