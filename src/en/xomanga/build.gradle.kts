@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "XoManga"
-    versionCode = 5
+    versionCode = 6
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
 
     source {
         lang = "en"
@@ -17,5 +16,8 @@ keiyoushi {
 
     deeplink {
         path("/details")
+        path("/details.html")
+        path("/reader")
+        path("/reader.html")
     }
 }
