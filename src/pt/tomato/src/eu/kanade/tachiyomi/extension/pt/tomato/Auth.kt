@@ -6,11 +6,14 @@ import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.text.InputType
+import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
+import java.security.SecureRandom
+import java.text.Normalizer
 
 internal object Auth {
 
@@ -23,6 +26,33 @@ internal object Auth {
             val model = Build.MODEL ?: "SM-S911B"
             return "$release/$manufacturer/$model".replace("\\s+".toRegex(), "-")
         }
+
+    val deviceModel: String
+        get() = Build.MODEL?.takeIf(String::isNotBlank) ?: "Android"
+
+    fun generateRefreshToken(): String {
+        val bytes = ByteArray(32)
+        SecureRandom().nextBytes(bytes)
+        return Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    }
+
+    internal fun validateRegistration(username: String, email: String, password: String): String? {
+        val normalized = Normalizer.normalize(username, Normalizer.Form.NFD)
+            .replace(Regex("[\\u0300-\\u036f]"), "")
+            .replace(Regex("[^a-zA-Z0-9 ]"), "")
+            .trim()
+        return when {
+            username.isEmpty() -> "Informe um nome de usuário."
+            username.length < 3 -> "O nome de usuário deve ter pelo menos 3 caracteres."
+            username.length > 24 -> "O nome de usuário deve ter no máximo 24 caracteres."
+            normalized.length < 3 -> "O nome de usuário precisa de ao menos 3 letras ou números."
+            email.isEmpty() -> "Informe um e-mail válido."
+            password.isEmpty() -> "Informe uma senha."
+            password.length < 6 -> "A senha deve ter pelo menos 6 caracteres."
+            password.length >= 128 -> "A senha deve ter menos de 128 caracteres."
+            else -> null
+        }
+    }
 
     private val HCAPTCHA_HTML = """
         <!DOCTYPE html>
@@ -167,10 +197,11 @@ internal object Auth {
                 val user = userInput.text.toString().trim()
                 val email = emailInput.text.toString().trim()
                 val pass = passInput.text.toString()
-                if (user.isNotEmpty() && email.isNotEmpty() && pass.isNotEmpty()) {
+                val validationError = validateRegistration(user, email, pass)
+                if (validationError == null) {
                     onConfirmed(user, email, pass)
                 } else {
-                    Toast.makeText(context, "Preencha todos os campos", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, validationError, Toast.LENGTH_LONG).show()
                 }
             }
             .setNegativeButton("Cancelar", null)
