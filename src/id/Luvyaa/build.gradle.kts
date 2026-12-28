@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Luvyaa"
-    versionCode = 7
+    versionCode = 8
     contentWarning = ContentWarning.MIXED
     theme = "mangathemesia"
 

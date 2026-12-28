@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "MinoTruyen"
-    versionCode = 10
+    versionCode = 11
     contentWarning = ContentWarning.MIXED
 
     deeplink {

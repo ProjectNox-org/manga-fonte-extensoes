@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Koakuma"
-    versionCode = 8
+    versionCode = 9
     contentWarning = ContentWarning.NSFW
     pkgName = "all.koharu"
 

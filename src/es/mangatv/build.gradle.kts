@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Manga TV"
-    versionCode = 6
+    versionCode = 7
     contentWarning = ContentWarning.MIXED
     theme = "mangathemesia"
 

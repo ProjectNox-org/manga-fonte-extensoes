@@ -7,7 +7,7 @@ plugins {
 keiyoushi {
     name = "NihonKuni"
     pkgName = "ja.mangagun"
-    versionCode = 3
+    versionCode = 4
     contentWarning = ContentWarning.MIXED
     theme = "fmreader"
 

@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.extension.es.bloomscans
 
 import eu.kanade.tachiyomi.multisrc.mangathemesia.MangaThemesia
-import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
@@ -17,8 +16,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
+import kotlin.time.Clock
 
 @Source
 abstract class Bloomscans : MangaThemesia() {
@@ -82,21 +83,26 @@ abstract class Bloomscans : MangaThemesia() {
     private var refreshed: RefreshedImages? = null
 
     private fun recentImages(chapterId: String) = refreshed
-        ?.takeIf { it.chapterId == chapterId && System.currentTimeMillis() - it.fetchedAt < REFRESHED_TTL }
+        ?.takeIf { it.chapterId == chapterId && Clock.System.now().toEpochMilliseconds() - it.fetchedAt < REFRESHED_TTL }
         ?.urls
 
     @Synchronized
     private fun refreshedImages(chapterId: String): List<HttpUrl> {
         recentImages(chapterId)?.let { return it }
         val url = baseUrl.toHttpUrl().newBuilder().addQueryParameter("p", chapterId).build()
-        val request = POST(url.toString(), headers, FormBody.Builder().build()).newBuilder().fetch(Fetch.DOCUMENT).build()
+        val request = Request.Builder()
+            .url(url.toString())
+            .headers(headers)
+            .post(FormBody.Builder().build())
+            .fetch(Fetch.DOCUMENT)
+            .build()
         val response = client.newCall(request).execute()
         if (!response.isSuccessful) {
             response.close()
             throw IOException("Error HTTP ${response.code}")
         }
         val urls = pageListParse(response.asJsoup()).mapNotNull { it.imageUrl?.toHttpUrlOrNull() }
-        refreshed = RefreshedImages(chapterId, System.currentTimeMillis(), urls)
+        refreshed = RefreshedImages(chapterId, Clock.System.now().toEpochMilliseconds(), urls)
         return urls
     }
 
