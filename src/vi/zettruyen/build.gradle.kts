@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "ZetTruyen"
-    versionCode = 19
+    versionCode = 20
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
 
     source {
         lang = "vi"

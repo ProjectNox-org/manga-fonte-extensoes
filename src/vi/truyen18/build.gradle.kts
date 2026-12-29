@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Truyen18"
-    versionCode = 6
+    versionCode = 7
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
 
     source {
         lang = "vi"

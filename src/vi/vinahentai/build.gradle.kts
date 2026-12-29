@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "VinaHentai"
-    versionCode = 27
+    versionCode = 28
     contentWarning = ContentWarning.NSFW
 
     source {

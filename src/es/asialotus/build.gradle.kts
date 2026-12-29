@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Asia Lotus"
-    versionCode = 2
+    versionCode = 3
     contentWarning = ContentWarning.NSFW
     theme = "mangathemesia"
 

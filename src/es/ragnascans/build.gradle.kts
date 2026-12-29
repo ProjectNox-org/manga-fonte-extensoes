@@ -6,9 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Ragna Scans"
-    versionCode = 3
-    contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
+    versionCode = 4
+    contentWarning = ContentWarning.MIXED
 
     source {
         lang = "es"
@@ -18,5 +17,6 @@ keiyoushi {
     deeplink {
         path("/manga/..*")
         path("/manga.php")
+        path("/leer/..*")
     }
 }

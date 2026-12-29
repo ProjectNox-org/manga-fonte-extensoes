@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "TruyenGGVN"
-    versionCode = 4
+    versionCode = 5
     contentWarning = ContentWarning.SAFE
 
     source {
