@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Tappytoon"
-    versionCode = 8
+    versionCode = 9
     contentWarning = ContentWarning.MIXED
 
     listOf("en", "fr", "de").forEach {
