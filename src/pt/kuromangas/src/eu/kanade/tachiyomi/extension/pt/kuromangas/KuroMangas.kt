@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
+import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
 import keiyoushi.source.model.MangasPage
 import keiyoushi.source.model.Page
@@ -33,6 +34,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import kotlin.time.Duration.Companion.seconds
 
 @Source
 abstract class KuroMangas :
@@ -47,6 +49,23 @@ abstract class KuroMangas :
     private var lastFailedEmail = ""
     private var lastFailedPassword = ""
 
+    @Volatile
+    private var forceRelogin = false
+
+    @Volatile
+    private var lastAuthFailureMessage: String? = null
+
+    private val authClient: OkHttpClient by lazy {
+        network.client.newBuilder()
+            .apply {
+                interceptors().removeAll {
+                    val name = it.javaClass.simpleName
+                    name == "CompressionInterceptor" || name == "CloudflareInterceptor"
+                }
+            }
+            .build()
+    }
+
     override fun OkHttpClient.Builder.configureClient() = apply {
         // Strip Tadami's conflicting application interceptors:
         // - CompressionInterceptor adds Accept-Encoding: zstd, br, gzip and runs AFTER
@@ -58,12 +77,18 @@ abstract class KuroMangas :
             name == "CompressionInterceptor" || name == "CloudflareInterceptor"
         }
 
+        // Conservative rate limit on the API/HTML host (site enforces 2000 req / 900s),
+        // without throttling cdn.kuromangas.com image/cover requests.
+        rateLimit(2, 1.seconds) { it.host == HOSTNAME_PART }
+
         // Require active session/login only for API calls
         addInterceptor { chain ->
             val request = chain.request()
-            val baseHost = runCatching { baseUrl.toHttpUrl().host }.getOrDefault("kuromangas.com")
+            val baseHost = runCatching { baseUrl.toHttpUrl().host }.getOrDefault(HOSTNAME_PART)
             if (request.url.host == baseHost && request.url.encodedPath.startsWith("/api/")) {
-                if (!checkLogin()) throw IOException(LOGIN_REQUIRED_MESSAGE)
+                if (!checkLogin()) {
+                    throw IOException(lastAuthFailureMessage ?: LOGIN_REQUIRED_MESSAGE)
+                }
             }
             chain.proceed(request)
         }
@@ -73,7 +98,8 @@ abstract class KuroMangas :
         addInterceptor { chain ->
             val request = chain.request()
             val host = request.url.host
-            val isCdn = host == "cdn.kuromangas.com" || (host.endsWith(".kuromangas.com") && host != baseUrl.toHttpUrl().host)
+            val baseHost = runCatching { baseUrl.toHttpUrl().host }.getOrDefault(HOSTNAME_PART)
+            val isCdn = host == "cdn.kuromangas.com" || (host.endsWith(".kuromangas.com") && host != baseHost)
             val isImage = request.header("Accept")?.contains("image/") == true ||
                 request.url.encodedPath.matches(IMAGE_EXT_REGEX)
 
@@ -95,9 +121,11 @@ abstract class KuroMangas :
         addInterceptor(
             KuroMangasDecryptor(
                 baseUrl = baseUrl,
-                client = network.client,
+                client = authClient,
                 relogin = ::login,
                 tokenProvider = ::getToken,
+                sessionProvider = { getCookieValue(SESSION_COOKIE) },
+                reauthenticate = ::reauthenticate,
             ).vSecureInterceptor(),
         )
     }
@@ -286,7 +314,24 @@ abstract class KuroMangas :
     }
 
     private fun checkLogin(): Boolean = synchronized(authLock) {
+        if (forceRelogin) {
+            forceRelogin = false
+            val email = preferences.getString(PREF_EMAIL, "").orEmpty().trim()
+            val password = preferences.getString(PREF_PASSWORD, "").orEmpty()
+            if (email.isNotEmpty() && password.isNotEmpty()) {
+                return login()
+            }
+        }
         if (hasSession()) return true
+        return login()
+    }
+
+    private fun reauthenticate(rejectedSession: String?, rejectedToken: String?): Boolean = synchronized(authLock) {
+        // First check if the user refreshed their VIP session in WebView (different cookie pair)
+        if (syncWebViewCookiesIfChanged(rejectedSession, rejectedToken)) {
+            lastAuthFailureMessage = null
+            return true
+        }
         return login()
     }
 
@@ -306,9 +351,30 @@ abstract class KuroMangas :
         val token = extractCookieFromHeader(cookieStr, TOKEN_COOKIE)
         if (session.isNullOrBlank() || token.isNullOrBlank()) return false
 
-        val cookies = listOfNotNull(
-            Cookie.Builder().domain(httpUrl.host).path("/").name(SESSION_COOKIE).value(session).build(),
-            Cookie.Builder().domain(httpUrl.host).path("/").name(TOKEN_COOKIE).value(token).build(),
+        val cookies = listOf(
+            Cookie.Builder().domain(httpUrl.host).path("/").secure().name(SESSION_COOKIE).value(session).build(),
+            Cookie.Builder().domain(httpUrl.host).path("/").secure().name(TOKEN_COOKIE).value(token).build(),
+        )
+        client.cookieJar.saveFromResponse(httpUrl, cookies)
+        cookieManager.flush()
+        return true
+    }
+
+    private fun syncWebViewCookiesIfChanged(rejectedSession: String?, rejectedToken: String?): Boolean {
+        val httpUrl = baseUrl.toHttpUrl()
+        val cookieManager = runCatching { CookieManager.getInstance() }.getOrNull() ?: return false
+        val cookieStr = cookieManager.getCookie(baseUrl) ?: cookieManager.getCookie("$baseUrl/").orEmpty()
+        if (cookieStr.isBlank()) return false
+
+        val session = extractCookieFromHeader(cookieStr, SESSION_COOKIE)
+        val token = extractCookieFromHeader(cookieStr, TOKEN_COOKIE)
+        if (session.isNullOrBlank() || token.isNullOrBlank()) return false
+
+        if (session == rejectedSession && token == rejectedToken) return false
+
+        val cookies = listOf(
+            Cookie.Builder().domain(httpUrl.host).path("/").secure().name(SESSION_COOKIE).value(session).build(),
+            Cookie.Builder().domain(httpUrl.host).path("/").secure().name(TOKEN_COOKIE).value(token).build(),
         )
         client.cookieJar.saveFromResponse(httpUrl, cookies)
         cookieManager.flush()
@@ -345,26 +411,39 @@ abstract class KuroMangas :
         val request = POST("$apiUrl/auth/login", loginHeaders, requestBody)
 
         val success = runCatching {
-            network.client.newCall(request).execute().use { response ->
-                if (response.isSuccessful) {
-                    val cookieManager = runCatching { CookieManager.getInstance() }.getOrNull()
-                    val httpUrl = baseUrl.toHttpUrl()
-                    val parsedCookies = mutableListOf<Cookie>()
-                    response.headers("Set-Cookie").forEach { header ->
-                        cookieManager?.setCookie(baseUrl, header)
-                        Cookie.parse(httpUrl, header)?.let { parsedCookies.add(it) }
+            authClient.newCall(request).execute().use { response ->
+                when {
+                    response.isSuccessful -> {
+                        val cookieManager = runCatching { CookieManager.getInstance() }.getOrNull()
+                        val httpUrl = baseUrl.toHttpUrl()
+                        val parsedCookies = mutableListOf<Cookie>()
+                        response.headers("Set-Cookie").forEach { header ->
+                            cookieManager?.setCookie(baseUrl, header)
+                            Cookie.parse(httpUrl, header)?.let { parsedCookies.add(it) }
+                        }
+                        if (parsedCookies.isNotEmpty()) {
+                            client.cookieJar.saveFromResponse(httpUrl, parsedCookies)
+                        }
+                        cookieManager?.flush()
+                        lastFailedEmail = ""
+                        lastFailedPassword = ""
+                        lastAuthFailureMessage = null
+                        true
                     }
-                    if (parsedCookies.isNotEmpty()) {
-                        client.cookieJar.saveFromResponse(httpUrl, parsedCookies)
+                    isLoginRestricted503(response) -> {
+                        lastAuthFailureMessage = VIP_REQUIRED_MESSAGE
+                        false
                     }
-                    cookieManager?.flush()
-                    lastFailedEmail = ""
-                    lastFailedPassword = ""
-                    true
-                } else {
-                    lastFailedEmail = email
-                    lastFailedPassword = password
-                    false
+                    response.code == 400 || response.code == 401 || response.code == 403 -> {
+                        lastFailedEmail = email
+                        lastFailedPassword = password
+                        lastAuthFailureMessage = null
+                        false
+                    }
+                    else -> {
+                        // Do not permanently blacklist credentials on transient errors (429 / 5xx)
+                        false
+                    }
                 }
             }
         }.getOrDefault(false)
@@ -380,6 +459,12 @@ abstract class KuroMangas :
         if (key == PREF_EMAIL || key == PREF_PASSWORD) {
             lastFailedEmail = ""
             lastFailedPassword = ""
+            lastAuthFailureMessage = null
+            val email = preferences.getString(PREF_EMAIL, "").orEmpty().trim()
+            val password = preferences.getString(PREF_PASSWORD, "").orEmpty()
+            if (email.isNotEmpty() && password.isNotEmpty()) {
+                forceRelogin = true
+            }
         }
     }
 

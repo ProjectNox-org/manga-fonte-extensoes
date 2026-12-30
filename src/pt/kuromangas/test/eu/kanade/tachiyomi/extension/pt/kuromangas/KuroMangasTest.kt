@@ -15,6 +15,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.Base64 as JavaBase64
 
@@ -456,5 +457,210 @@ class KuroMangasTest {
         val decompressed = response.decompressIfNeeded()
         assertNull(decompressed.header("Content-Encoding"))
         assertEquals(originalText, decompressed.body.string())
+    }
+
+    @Test
+    fun parsesEmptySearchResponse() {
+        val sample = """
+            {
+                "data": [],
+                "pagination": {
+                    "page": 1,
+                    "limit": 24,
+                    "total": 0,
+                    "totalPages": 0
+                }
+            }
+        """.trimIndent()
+
+        val parsed = json.decodeFromString<MangaListResponse>(sample)
+        assertTrue(parsed.data.isEmpty())
+        assertFalse(parsed.pagination.hasNextPage())
+    }
+
+    @Test
+    fun detectsLoginRestricted503AndIgnoresCloudflareOrGeneric503() {
+        val req = Request.Builder().url("https://kuromangas.com/api/mangas").build()
+
+        val restricted = Response.Builder()
+            .request(req)
+            .protocol(okhttp3.Protocol.HTTP_1_1)
+            .code(503)
+            .message("Service Unavailable")
+            .body("""{"error":"Acesso restrito a apoiadores","code":"LOGIN_RESTRICTED"}""".toResponseBody("application/json".toMediaType()))
+            .build()
+        assertTrue(isLoginRestricted503(restricted))
+
+        val cloudflare503 = Response.Builder()
+            .request(req)
+            .protocol(okhttp3.Protocol.HTTP_1_1)
+            .code(503)
+            .message("Service Unavailable")
+            .header("cf-mitigated", "challenge")
+            .body("""{"code":"LOGIN_RESTRICTED"}""".toResponseBody("application/json".toMediaType()))
+            .build()
+        assertFalse(isLoginRestricted503(cloudflare503))
+
+        val genericHtml503 = Response.Builder()
+            .request(req)
+            .protocol(okhttp3.Protocol.HTTP_1_1)
+            .code(503)
+            .message("Service Unavailable")
+            .body("<html><body>Maintenance</body></html>".toResponseBody("text/html".toMediaType()))
+            .build()
+        assertFalse(isLoginRestricted503(genericHtml503))
+
+        val other503 = Response.Builder()
+            .request(req)
+            .protocol(okhttp3.Protocol.HTTP_1_1)
+            .code(503)
+            .message("Service Unavailable")
+            .body("""{"error":"Busy","code":"MAINTENANCE"}""".toResponseBody("application/json".toMediaType()))
+            .build()
+        assertFalse(isLoginRestricted503(other503))
+
+        val unauthorized401 = Response.Builder()
+            .request(req)
+            .protocol(okhttp3.Protocol.HTTP_1_1)
+            .code(401)
+            .message("Unauthorized")
+            .body("""{"code":"LOGIN_RESTRICTED"}""".toResponseBody("application/json".toMediaType()))
+            .build()
+        assertFalse(isLoginRestricted503(unauthorized401))
+    }
+
+    @Test
+    fun interceptorRetriesOnceOn503LoginRestrictedWithUpdatedSessionAndToken() {
+        var currentSession = "old_session_stub"
+        var currentToken = "old_token_stub"
+        var calls = 0
+        var reauthCalled = 0
+        var capturedRejectedSession: String? = null
+        var capturedRejectedToken: String? = null
+
+        val decryptor = KuroMangasDecryptor(
+            baseUrl = "https://kuromangas.com",
+            client = OkHttpClient(),
+            relogin = { false },
+            tokenProvider = { currentToken },
+            sessionProvider = { currentSession },
+            reauthenticate = { rejectedSession, rejectedToken ->
+                reauthCalled++
+                capturedRejectedSession = rejectedSession
+                capturedRejectedToken = rejectedToken
+                currentSession = "new_vip_session_stub"
+                currentToken = "new_vip_token_stub"
+                true
+            },
+        )
+
+        val mockClient = OkHttpClient.Builder()
+            .addInterceptor(decryptor.vSecureInterceptor())
+            .addInterceptor { chain ->
+                calls++
+                val req = chain.request()
+                if (req.header(TOKEN_HEADER) == "new_vip_token_stub") {
+                    Response.Builder()
+                        .request(req)
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body("""{"data":[],"pagination":{"page":1,"totalPages":1}}""".toResponseBody("application/json".toMediaType()))
+                        .build()
+                } else {
+                    Response.Builder()
+                        .request(req)
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(503)
+                        .message("Service Unavailable")
+                        .body("""{"error":"Acesso restrito","code":"LOGIN_RESTRICTED"}""".toResponseBody("application/json".toMediaType()))
+                        .build()
+                }
+            }
+            .build()
+
+        mockClient.newCall(Request.Builder().url("https://kuromangas.com/api/mangas?page=1").build()).execute().use { res ->
+            assertEquals(200, res.code)
+        }
+        assertEquals(2, calls)
+        assertEquals(1, reauthCalled)
+        assertEquals("old_session_stub", capturedRejectedSession)
+        assertEquals("old_token_stub", capturedRejectedToken)
+    }
+
+    @Test
+    fun interceptorThrowsCleanVipMessageWhen503LoginRestrictedPersists() {
+        var calls = 0
+        var reauthCalled = 0
+
+        val decryptor = KuroMangasDecryptor(
+            baseUrl = "https://kuromangas.com",
+            client = OkHttpClient(),
+            relogin = { false },
+            tokenProvider = { "token_stub" },
+            sessionProvider = { "session_stub" },
+            reauthenticate = { _, _ ->
+                reauthCalled++
+                true
+            },
+        )
+
+        val mockClient = OkHttpClient.Builder()
+            .addInterceptor(decryptor.vSecureInterceptor())
+            .addInterceptor { chain ->
+                calls++
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(503)
+                    .message("Service Unavailable")
+                    .body("""{"error":"Acesso restrito","code":"LOGIN_RESTRICTED"}""".toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val thrown = runCatching {
+            mockClient.newCall(Request.Builder().url("https://kuromangas.com/api/mangas?page=1").build()).execute()
+        }.exceptionOrNull()
+
+        assertTrue(thrown is IOException)
+        assertEquals(VIP_REQUIRED_MESSAGE, thrown?.message)
+        assertEquals(2, calls)
+        assertEquals(1, reauthCalled)
+    }
+
+    @Test
+    fun interceptorPassesThroughCloudflare503WithoutReauth() {
+        var reauthCalled = 0
+        val decryptor = KuroMangasDecryptor(
+            baseUrl = "https://kuromangas.com",
+            client = OkHttpClient(),
+            relogin = { false },
+            tokenProvider = { "token_stub" },
+            sessionProvider = { "session_stub" },
+            reauthenticate = { _, _ ->
+                reauthCalled++
+                true
+            },
+        )
+
+        val mockClient = OkHttpClient.Builder()
+            .addInterceptor(decryptor.vSecureInterceptor())
+            .addInterceptor { chain ->
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(503)
+                    .message("Service Unavailable")
+                    .header("cf-mitigated", "challenge")
+                    .body("<html>challenge</html>".toResponseBody("text/html".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        mockClient.newCall(Request.Builder().url("https://kuromangas.com/api/mangas?page=1").build()).execute().use { res ->
+            assertEquals(503, res.code)
+        }
+        assertEquals(0, reauthCalled)
     }
 }

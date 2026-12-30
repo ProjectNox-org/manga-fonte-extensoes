@@ -8,6 +8,8 @@ import keiyoushi.utils.readIntBigEndian
 import keiyoushi.utils.readIntLittleEndian
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -31,7 +33,23 @@ const val DEFAULT_ENC_KEY = "8at7vo8l6sai74jyIHfE2oeshoforanuYTusF4jKdqEwhUEftes
 const val TOKEN_COOKIE = "_sq"
 const val TOKEN_HEADER = "X-Ui-Seq"
 const val DATA_KEY_HEADER = "x-rq-tag"
+const val LOGIN_RESTRICTED_CODE = "LOGIN_RESTRICTED"
+const val VIP_REQUIRED_MESSAGE = "Acesso restrito a apoiadores (VIP). Faça login com uma conta VIP ativa no WebView ou nas configurações da extensão."
 private const val LOGIN_EXPIRED_MESSAGE = "Sessão recusada pelo site. Refaça o login no WebView ou revise email e senha nas configurações."
+
+private val errorJson = Json {
+    ignoreUnknownKeys = true
+    isLenient = true
+}
+
+internal fun isLoginRestricted503(response: Response): Boolean {
+    if (response.code != 503) return false
+    if (!response.header("cf-mitigated").isNullOrBlank()) return false
+    val body = runCatching { response.peekBody(4096).string() }.getOrDefault("")
+    if (body.isBlank()) return false
+    val jsonObj = runCatching { errorJson.decodeFromString<JsonObject>(body) }.getOrNull() ?: return false
+    return jsonObj["code"]?.jsonPrimitive?.contentOrNull == LOGIN_RESTRICTED_CODE
+}
 
 private val encKeyRegex = Regex("""ENCRYPTION_KEY\s*[:=]\s*["']([^"']+)["']""")
 
@@ -40,12 +58,30 @@ class KuroMangasDecryptor(
     val client: OkHttpClient,
     val relogin: () -> Boolean,
     val tokenProvider: (() -> String?)? = null,
+    val sessionProvider: (() -> String?)? = null,
+    val reauthenticate: ((rejectedSession: String?, rejectedToken: String?) -> Boolean)? = null,
 ) {
     constructor(baseUrl: String, client: OkHttpClient, relogin: () -> Boolean) : this(
         baseUrl = baseUrl,
         client = client,
         relogin = relogin,
         tokenProvider = null,
+        sessionProvider = null,
+        reauthenticate = null,
+    )
+
+    constructor(
+        baseUrl: String,
+        client: OkHttpClient,
+        relogin: () -> Boolean,
+        tokenProvider: (() -> String?)?,
+    ) : this(
+        baseUrl = baseUrl,
+        client = client,
+        relogin = relogin,
+        tokenProvider = tokenProvider,
+        sessionProvider = null,
+        reauthenticate = null,
     )
 
     private var viteApiEncKey: String? = DEFAULT_ENC_KEY
@@ -77,14 +113,34 @@ class KuroMangasDecryptor(
                 .build()
         }
 
+        fun resolveSession(): String? = sessionProvider?.invoke()
+            ?: client.getCookie(baseUrl, "kuro_session")
+            ?: runCatching {
+                val manager = android.webkit.CookieManager.getInstance()
+                val cookieStr = manager.getCookie(baseUrl) ?: manager.getCookie("$baseUrl/")
+                extractCookieFromHeader(cookieStr, "kuro_session")
+            }.getOrNull()
+
+        fun attemptReauth(sentSession: String?, sentToken: String?): Boolean = reauthenticate?.invoke(sentSession, sentToken) ?: reloadCredentials(true)
+
         fun execute(request: Request, retried: Boolean): Response {
+            val sentSession = resolveSession()
+            val sentToken = request.header(TOKEN_HEADER) ?: resolveToken()
             val rawResponse = chain.proceed(request)
+
+            if (isLoginRestricted503(rawResponse)) {
+                rawResponse.close()
+                if (retried) throw IOException(VIP_REQUIRED_MESSAGE)
+                val relogged = attemptReauth(sentSession, sentToken)
+                if (!relogged) throw IOException(VIP_REQUIRED_MESSAGE)
+                return execute(newRequest(), true)
+            }
 
             if (rawResponse.code == 401 || rawResponse.code == 403) {
                 val reason = runCatching { rawResponse.peekBody(512).string() }.getOrDefault("")
                 rawResponse.close()
                 if (retried) throw IOException("$LOGIN_EXPIRED_MESSAGE (${rawResponse.code}) $reason")
-                val relogged = reloadCredentials(true)
+                val relogged = attemptReauth(sentSession, sentToken)
                 if (!relogged) throw IOException("$LOGIN_EXPIRED_MESSAGE (${rawResponse.code}) $reason")
                 return execute(newRequest(), true)
             }
