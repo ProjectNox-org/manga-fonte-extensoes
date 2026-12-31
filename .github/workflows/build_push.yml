@@ -415,12 +415,22 @@ jobs:
         if: always() && needs.prepare.result == 'success' && steps.ci_guard.outcome != 'skipped'
         env:
           GH_TOKEN: ${{ github.token }}
+          BUILD_MATRIX_JSON: ${{ needs.prepare.outputs.matrix }}
+          FORCE_ALL: ${{ inputs.force_all }}
+          MODULE_COUNT: ${{ needs.prepare.outputs.module_count || '0' }}
         run: |
           if [ -f "$RUNNER_TEMP/ci-guard-report.json" ]; then
+            TOTAL_COUNT="$(jq '. | length' repo/index.min.json 2>/dev/null || echo 0)"
+            FULL_FLAG=""
+            if [ "$FORCE_ALL" = "true" ] || { [ "$TOTAL_COUNT" -gt 0 ] && [ "$MODULE_COUNT" -ge "$TOTAL_COUNT" ]; }; then
+              FULL_FLAG="--is-full-build"
+            fi
             python3 main/.github/scripts/ci_guard.py sync-issue \
               --report "$RUNNER_TEMP/ci-guard-report.json" \
               --repo-root main \
-              --shared-paths "lib,lib-multisrc,core"
+              --shared-paths "lib,lib-multisrc,core" \
+              --matrix-json "$BUILD_MATRIX_JSON" \
+              $FULL_FLAG
           fi
 
   alert_on_build_failure:

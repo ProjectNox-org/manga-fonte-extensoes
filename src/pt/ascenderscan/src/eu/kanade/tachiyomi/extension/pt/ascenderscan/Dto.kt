@@ -166,7 +166,7 @@ class ChapterDto(
         return SChapter(
             url = buildChapterUrl(slug, numero),
             name = name,
-            chapterNumber = numero.toFloat(),
+            number = numero,
             dateUpload = Instant.tryParse(createdAt),
             memo = buildJsonObject {
                 put("slug", slug)

@@ -234,7 +234,7 @@ internal fun buildChapterList(rawChapters: List<CapituloDto>): List<SChapter> {
             SChapter(
                 url = "/capitulo/${cap.id}",
                 name = formatChapterName(cap.numero, cap.temporada, showSeason),
-                chapterNumber = parseChapterNumber(cap.numero) ?: -1f,
+                number = parseChapterNumber(cap.numero)?.toString()?.toDouble() ?: Double.NaN,
                 dateUpload = parseIsoDate(cap.createdAt),
             )
         }

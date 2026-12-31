@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -370,27 +371,119 @@ def build_issue_body(
     return "\n".join(lines)
 
 
-def _gh_request(method: str, url: str, token: str, payload: dict[str, Any] | None = None) -> tuple[int, Any]:
-    data = json.dumps(payload).encode("utf-8") if payload is not None else None
-    req = urllib.request.Request(
-        url,
-        data=data,
-        method=method,
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
-            "Content-Type": "application/json",
-            "User-Agent": "project-nox-ci-guard",
-        },
-    )
+TRANSIENT_HTTP_CODES = frozenset({429, 500, 502, 503, 504})
+ISSUE_TABLE_MODULE_RE = re.compile(
+    r"^\|\s*`((?:src/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+|lib-multisrc/[a-zA-Z0-9_-]+|lib/[a-zA-Z0-9_-]+))`\s*\|",
+    re.MULTILINE,
+)
+GRADLE_MODULE_TASK_RE = re.compile(r"^:?(src|lib-multisrc|lib):([^:\s]+)(?::([^:\s]+))?:")
+
+
+def extract_issue_affected_modules(body: str) -> set[str]:
+    """Extract normalized module paths (e.g. src/pt/lermangas) from the issue markdown table."""
+    if not body:
+        return set()
+    return {m.group(1).strip() for m in ISSUE_TABLE_MODULE_RE.finditer(body)}
+
+
+def extract_modules_from_matrix(matrix_json: str) -> set[str]:
+    """Extract built module paths from build_push.yml prepare.outputs.matrix JSON."""
+    if not matrix_json or not matrix_json.strip():
+        return set()
     try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            raw = resp.read().decode("utf-8")
-            return resp.status, (json.loads(raw) if raw else None)
-    except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", errors="ignore")
-        return exc.code, body
+        data = json.loads(matrix_json)
+    except json.JSONDecodeError:
+        return set()
+    modules: set[str] = set()
+    chunks = data.get("chunk", []) if isinstance(data, dict) else []
+    for chunk in chunks:
+        if not isinstance(chunk, dict):
+            continue
+        for task in chunk.get("modules", []):
+            if not isinstance(task, str):
+                continue
+            m = GRADLE_MODULE_TASK_RE.match(task.strip())
+            if not m:
+                continue
+            root, second, third = m.group(1), m.group(2), m.group(3)
+            if root == "src" and third:
+                modules.add(f"src/{second}/{third}")
+            elif root in ("lib-multisrc", "lib"):
+                modules.add(f"{root}/{second}")
+    return modules
+
+
+def _append_step_summary(lines: list[str]) -> None:
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not summary_path:
+        return
+    try:
+        with open(summary_path, "a", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+    except OSError:
+        pass
+
+
+def _gh_request(
+    method: str,
+    url: str,
+    token: str,
+    payload: dict[str, Any] | None = None,
+    max_attempts: int = 3,
+    backoff_base: float = 2.0,
+) -> tuple[int, Any]:
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "Content-Type": "application/json",
+        "User-Agent": "project-nox-ci-guard",
+    }
+    last_status = 0
+    last_body: Any = ""
+    attempts = max(1, max_attempts)
+    for attempt in range(1, attempts + 1):
+        req = urllib.request.Request(url, data=data, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                raw = resp.read().decode("utf-8")
+                return resp.status, (json.loads(raw) if raw else None)
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="ignore")
+            last_status, last_body = exc.code, body
+            if exc.code in TRANSIENT_HTTP_CODES and attempt < attempts:
+                time.sleep(backoff_base ** (attempt - 1))
+                continue
+            return exc.code, body
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            last_status, last_body = 0, str(exc)
+            if attempt < attempts:
+                time.sleep(backoff_base ** (attempt - 1))
+                continue
+    return last_status, last_body
+
+
+def _parse_existing_issue_rows(body: str) -> dict[str, dict[str, str]]:
+    """Parse existing markdown table rows keyed by module path."""
+    rows: dict[str, dict[str, str]] = {}
+    if not body:
+        return rows
+    for line in body.splitlines():
+        m = ISSUE_TABLE_MODULE_RE.match(line.strip())
+        if not m:
+            continue
+        parts = [p.strip() for p in line.strip().strip("|").split("|")]
+        if len(parts) >= 3:
+            mod = m.group(1).strip()
+            rows[mod] = {
+                "module": mod,
+                "unit": mod,
+                "chunk": parts[1].strip("` "),
+                "task": "pendente",
+                "error_summary": parts[2].replace("\\|", "|"),
+            }
+    return rows
 
 
 def sync_issue(
@@ -400,8 +493,15 @@ def sync_issue(
     token: str,
     shared_paths: list[str],
     repo_root: Path,
+    built_modules: set[str] | None = None,
+    is_full_build: bool = False,
 ) -> str:
-    """Create/update the single deduplicated CI issue, or close it when failed_count == 0."""
+    """Create/update the single deduplicated CI issue.
+
+    Only auto-closes when failed_count == 0, allow_publish == True, AND either:
+      - the run was a full build (is_full_build == True), OR
+      - every previously tracked failing module was actually rebuilt in this run.
+    """
     api_base = f"https://api.github.com/repos/{repo_name}"
     label_q = urllib.parse.quote(ISSUE_LABEL, safe="")
     status, issues = _gh_request("GET", f"{api_base}/issues?state=open&labels={label_q}&per_page=20", token)
@@ -412,17 +512,47 @@ def sync_issue(
     open_issue = next((i for i in issues if "pull_request" not in i), None)
     failed_count = int(report.get("failed_count", 0))
     allow_publish = bool(report.get("allow_publish", True))
+    effective_built = built_modules if built_modules is not None else set()
+    scope_label = "full" if is_full_build else "partial"
 
     if failed_count == 0 and allow_publish:
         if open_issue is None:
             print("ISSUE_SYNC=NO_OPEN_ISSUE")
+            _append_step_summary([
+                "### CI Guard Issue Sync",
+                f"- Escopo: `{scope_label}` (`built={len(effective_built)}`, `failed=0`)",
+                "- Ação: nenhuma issue aberta.",
+            ])
             return "noop"
         num = open_issue["number"]
+        pending_modules = extract_issue_affected_modules(open_issue.get("body") or "")
+        if is_full_build:
+            can_close = True
+            missing_modules: list[str] = []
+        elif pending_modules and built_modules is not None:
+            missing_modules = sorted(pending_modules - effective_built)
+            can_close = len(missing_modules) == 0
+        else:
+            missing_modules = sorted(pending_modules)
+            can_close = False
+
+        if not can_close:
+            print(f"ISSUE_SYNC=KEEP_OPEN_PARTIAL_BUILD #{num} (pending={len(missing_modules)})")
+            summary_lines = [
+                "### CI Guard Issue Sync",
+                f"- Escopo: `{scope_label}` (`built={len(effective_built)}`, `failed=0`)",
+                f"- Ação: issue `#{num}` **mantida aberta** (build parcial não reconstruiu todas as extensões afetadas).",
+            ]
+            if missing_modules:
+                summary_lines.append(f"- Pendentes de rebuild ({len(missing_modules)}): {', '.join(f'`{m}`' for m in missing_modules[:15])}")
+            _append_step_summary(summary_lines)
+            return f"kept_open:#{num}"
+
         _gh_request(
             "POST",
             f"{api_base}/issues/{num}/comments",
             token,
-            {"body": f"Todas as extensões voltaram a compilar e publicar sem falhas (`failed_count = 0`, `allow_publish = true`) no run {run_url}. Fechando automaticamente."},
+            {"body": f"Todas as extensões afetadas voltaram a compilar e publicar sem falhas (`failed_count = 0`, `allow_publish = true`, escopo=`{scope_label}`) no run {run_url}. Fechando automaticamente."},
         )
         c_status, c_body = _gh_request(
             "PATCH",
@@ -432,9 +562,26 @@ def sync_issue(
         )
         if c_status == 200:
             print(f"ISSUE_SYNC=CLOSED #{num}")
+            _append_step_summary([
+                "### CI Guard Issue Sync",
+                f"- Escopo: `{scope_label}` (`built={len(effective_built)}`, `failed=0`)",
+                f"- Ação: issue `#{num}` fechada automaticamente.",
+            ])
             return f"closed:#{num}"
         print(f"::warning::Failed to close issue #{num} (HTTP {c_status}): {str(c_body)[:200]}")
         return "error_close"
+
+    # Preserve un-rebuilt previously failing modules when a partial build reports new failures.
+    effective_report = dict(report)
+    if open_issue is not None and not is_full_build and built_modules is not None:
+        current_failures = {str(f.get("unit") or f.get("module") or ""): f for f in report.get("failures", [])}
+        existing_rows = _parse_existing_issue_rows(open_issue.get("body") or "")
+        merged_failures = list(report.get("failures", []))
+        for mod, row in sorted(existing_rows.items()):
+            if mod not in current_failures and mod not in effective_built:
+                merged_failures.append(row)
+        effective_report["failures"] = merged_failures
+        effective_report["failed_count"] = len(merged_failures)
 
     # Ensure label exists (422 = already exists)
     _gh_request(
@@ -449,7 +596,7 @@ def sync_issue(
     )
 
     shared_commits = detect_recent_shared_lib_commits(repo_root, shared_paths)
-    body = build_issue_body(report, repo_name, run_url, shared_commits)
+    body = build_issue_body(effective_report, repo_name, run_url, shared_commits)
 
     if open_issue is not None:
         num = open_issue["number"]
@@ -461,6 +608,11 @@ def sync_issue(
         )
         if u_status == 200:
             print(f"ISSUE_SYNC=UPDATED #{num}")
+            _append_step_summary([
+                "### CI Guard Issue Sync",
+                f"- Escopo: `{scope_label}` (`built={len(effective_built)}`, `failed={effective_report.get('failed_count', failed_count)}`)",
+                f"- Ação: issue `#{num}` atualizada.",
+            ])
             return f"updated:#{num}"
         print(f"::warning::Failed to update issue #{num} (HTTP {u_status}): {str(u_body)[:200]}")
         return "error_update"
@@ -474,6 +626,11 @@ def sync_issue(
     if c_status in (200, 201) and isinstance(c_body, dict):
         num = c_body.get("number")
         print(f"ISSUE_SYNC=CREATED #{num}")
+        _append_step_summary([
+            "### CI Guard Issue Sync",
+            f"- Escopo: `{scope_label}` (`built={len(effective_built)}`, `failed={effective_report.get('failed_count', failed_count)}`)",
+            f"- Ação: issue `#{num}` criada.",
+        ])
         return f"created:#{num}"
     print(f"::warning::Failed to create issue (HTTP {c_status}): {str(c_body)[:200]}")
     return "error_create"
@@ -813,7 +970,17 @@ def cmd_sync_issue(args: argparse.Namespace) -> int:
     run_id = os.environ.get("GITHUB_RUN_ID", "")
     run_url = f"{server}/{repo_name}/actions/runs/{run_id}" if run_id else f"{server}/{repo_name}/actions"
     shared_paths = [p for p in args.shared_paths.split(",") if p.strip()]
-    sync_issue(report, repo_name, run_url, token, shared_paths, Path(args.repo_root))
+    built_modules = extract_modules_from_matrix(args.matrix_json) if args.matrix_json else None
+    sync_issue(
+        report,
+        repo_name,
+        run_url,
+        token,
+        shared_paths,
+        Path(args.repo_root),
+        built_modules=built_modules,
+        is_full_build=bool(args.is_full_build),
+    )
     return 0
 
 
@@ -854,6 +1021,8 @@ def main() -> int:
     p_issue.add_argument("--repo", default="")
     p_issue.add_argument("--repo-root", default=".")
     p_issue.add_argument("--shared-paths", default="lib,lib-multisrc,core")
+    p_issue.add_argument("--matrix-json", default="")
+    p_issue.add_argument("--is-full-build", action="store_true")
     p_issue.set_defaults(func=cmd_sync_issue)
 
     p_sync_alert = sub.add_parser("sync-alert-issue")

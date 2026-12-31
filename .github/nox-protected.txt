@@ -34,6 +34,7 @@ src/pt/instahentai
 src/pt/jondomingues
 src/pt/kuromangas
 src/pt/leitordemangas
+src/pt/lermangas
 src/pt/lermangaonline
 src/pt/littletyrant
 src/pt/lycantoons
