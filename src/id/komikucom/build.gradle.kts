@@ -6,12 +6,11 @@ plugins {
 
 keiyoushi {
     name = "Komiku.com"
-    versionCode = 39
+    versionCode = 40
     contentWarning = ContentWarning.SAFE
-    libVersion = "1.6"
 
     source {
         lang = "id"
-        baseUrl = "https://01.komiku.asia"
+        baseUrl = "https://02.komiku.asia"
     }
 }

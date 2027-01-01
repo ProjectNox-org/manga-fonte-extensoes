@@ -6,14 +6,19 @@ plugins {
 
 keiyoushi {
     name = "Luvyaa"
-    versionCode = 8
+    versionCode = 12
     contentWarning = ContentWarning.MIXED
-    theme = "mangathemesia"
 
     source {
         lang = "id"
         baseUrl {
-            custom("https://v6.luvyaa.co")
+            custom("https://v7.luvyaa.co")
         }
+    }
+
+    deeplink {
+        host("v6.luvyaa.co")
+        host("v7.luvyaa.co")
+        path("/..*")
     }
 }

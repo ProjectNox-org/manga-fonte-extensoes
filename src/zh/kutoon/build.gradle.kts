@@ -7,7 +7,7 @@ plugins {
 keiyoushi {
     name = "Kutoon"
     pkgName = "zh.favcomic"
-    versionCode = 8
+    versionCode = 9
     contentWarning = ContentWarning.MIXED
 
     source {

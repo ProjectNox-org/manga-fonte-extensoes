@@ -6,6 +6,7 @@ import keiyoushi.source.model.SManga
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlin.time.Clock
 
 @Serializable
 class ComicListResponse(
@@ -42,7 +43,7 @@ class ComicDto(
             thumbnailUrl = comicThumbnail
             author = listOfNotNull(comicAuthor, comicArtist).filter { it.isNotBlank() }.joinToString()
             description = comicSynopsis
-            genre = comicGenres?.joinToString()
+            genres = comicGenres.orEmpty()
             status = when (lowerStatus) {
                 "ongoing" -> SManga.Status.ONGOING
                 "completed" -> SManga.Status.COMPLETED
@@ -114,7 +115,7 @@ class SortDto(
 
 fun parseRelativeLabel(label: String?): Long {
     if (label.isNullOrBlank()) return 0L
-    val now = System.currentTimeMillis()
+    val now = Clock.System.now().toEpochMilliseconds()
     when {
         "baru saja" in label -> return now
         "menit" in label -> return now - (label.filter { it.isDigit() }.toLongOrNull() ?: 0L) * 60_000L
