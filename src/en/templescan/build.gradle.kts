@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Temple Scan"
-    versionCode = 76
+    versionCode = 77
     contentWarning = ContentWarning.NSFW
 
     source {

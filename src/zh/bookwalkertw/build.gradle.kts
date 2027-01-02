@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "BookWalker Taiwan"
-    versionCode = 3
+    versionCode = 4
     contentWarning = ContentWarning.MIXED
 
     source {
