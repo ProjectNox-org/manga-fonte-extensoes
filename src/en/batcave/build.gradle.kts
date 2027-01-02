@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "BatCave"
-    versionCode = 21
+    versionCode = 22
     contentWarning = ContentWarning.MIXED
 
     source {
